@@ -76,12 +76,12 @@ export function HiddenWordsView({
             value={newWord}
             onChange={(e) => setNewWord(e.target.value)}
             placeholder={g.customHiddenWordsPlaceholder}
-            className="flex-1 h-[44px] px-4 rounded-[12px] border border-[var(--ig-separator)] bg-transparent text-[14px] outline-none focus:border-[var(--ig-primary-text)]"
+            className="flex-1 min-w-0 h-[44px] px-4 rounded-[12px] border border-[var(--ig-separator)] bg-transparent text-[14px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)]"
           />
           <button
             type="submit"
             disabled={saving || !newWord.trim()}
-            className="px-5 h-[44px] rounded-[12px] bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] disabled:opacity-40 text-white text-[14px] font-semibold cursor-pointer"
+            className="shrink-0 px-4 sm:px-5 h-[44px] rounded-[12px] bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] disabled:opacity-40 text-white text-[14px] font-semibold cursor-pointer whitespace-nowrap"
           >
             {g.hiddenWordsAddWord}
           </button>
@@ -295,7 +295,7 @@ export function WebsitePermissionsView({
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`h-[42px] text-[14px] font-semibold border-b-2 transition-colors cursor-pointer ${
+              className={`h-[42px] px-1 text-[13px] sm:text-[14px] font-semibold border-b-2 transition-colors cursor-pointer truncate ${
                 tab === item.id
                   ? "border-[var(--ig-primary-text)] text-[var(--ig-primary-text)]"
                   : "border-transparent text-[var(--ig-secondary-text)]"
@@ -591,13 +591,13 @@ export function QrCodeView({
       <h2 className="hidden lg:block text-[21px] font-bold leading-[25px]">{m.qrCode}</h2>
 
       <div
-        className="rounded-[24px] p-8 flex flex-col items-center justify-center text-center space-y-5"
+        className="rounded-[24px] p-5 sm:p-8 flex flex-col items-center justify-center text-center space-y-5"
         style={{ background: QR_GRADIENTS[themeIdx] }}
       >
-        <div className="bg-white p-5 rounded-[20px] shadow-xl flex flex-col items-center gap-3">
+        <div className="bg-white p-4 sm:p-5 rounded-[20px] shadow-xl flex flex-col items-center gap-3 max-w-full">
           <svg
             viewBox="0 0 21 21"
-            className="w-[184px] h-[184px]"
+            className="w-[168px] h-[168px] sm:w-[184px] sm:h-[184px]"
             role="img"
             aria-label={`@${user.username} QR`}
           >
@@ -618,7 +618,7 @@ export function QrCodeView({
               )
             )}
           </svg>
-          <div className="text-[16px] font-bold tracking-wide text-[#0c1014]">
+          <div className="text-[15px] sm:text-[16px] font-bold tracking-wide text-[#0c1014] break-all max-w-[200px]">
             @{user.username.toUpperCase()}
           </div>
         </div>
@@ -697,6 +697,7 @@ export function HelpSectionView({
           <button
             type="button"
             onClick={() => setSub(null)}
+            aria-label={t.more.back}
             className="p-1 -ml-1.5 rounded-full hover:bg-[var(--ig-hover-bg)] cursor-pointer"
           >
             <SettingsBackChevronIcon size={22} />
@@ -726,6 +727,7 @@ export function HelpSectionView({
           <button
             type="button"
             onClick={() => setSub(null)}
+            aria-label={t.more.back}
             className="p-1 -ml-1.5 rounded-full hover:bg-[var(--ig-hover-bg)] cursor-pointer"
           >
             <SettingsBackChevronIcon size={22} />
@@ -747,6 +749,7 @@ export function HelpSectionView({
           <button
             type="button"
             onClick={() => setSub(null)}
+            aria-label={t.more.back}
             className="p-1 -ml-1.5 rounded-full hover:bg-[var(--ig-hover-bg)] cursor-pointer"
           >
             <SettingsBackChevronIcon size={22} />
@@ -803,6 +806,7 @@ export function HelpSectionView({
           <button
             type="button"
             onClick={() => setSub(null)}
+            aria-label={t.more.back}
             className="p-1 -ml-1.5 rounded-full hover:bg-[var(--ig-hover-bg)] cursor-pointer"
           >
             <SettingsBackChevronIcon size={22} />

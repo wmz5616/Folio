@@ -2,7 +2,13 @@ import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { readJsonBody, handlePrismaRouteError } from "@/lib/security";
+import {
+  checkRateLimit,
+  cleanupExpiredVerificationCodes,
+  getClientIp,
+  handlePrismaRouteError,
+  readJsonBody,
+} from "@/lib/security";
 import { sendPasswordResetEmail } from "@/lib/email";
 import { getAuthError, normalizeLocale } from "@/lib/auth-errors";
 
@@ -13,6 +19,10 @@ const forgotSchema = z.object({
 
 const COOLDOWN_MS = 60 * 1000;
 const EXPIRES_MS = 10 * 60 * 1000;
+const HOURLY_WINDOW_MS = 60 * 60 * 1000;
+const MAX_CODES_PER_HOUR = 5;
+const IP_WINDOW_MS = 15 * 60 * 1000;
+const MAX_IP_REQUESTS = 10;
 
 function maskEmail(email: string): string {
   const [local, domain] = email.split("@");
@@ -34,6 +44,19 @@ export async function POST(req: Request) {
       );
     }
 
+    const clientIp = getClientIp(req);
+    const ipLimit = checkRateLimit(
+      `forgot-password:ip:${clientIp}`,
+      MAX_IP_REQUESTS,
+      IP_WINDOW_MS
+    );
+    if (!ipLimit.allowed) {
+      return NextResponse.json(
+        { error: getAuthError(locale, "RATE_LIMITED", { seconds: ipLimit.retryAfterSec }) },
+        { status: 429 }
+      );
+    }
+
     const idLower = parsed.data.identifier.toLowerCase();
     const user = await prisma.user.findFirst({
       where: { OR: [{ email: idLower }, { username: idLower }] },
@@ -47,12 +70,14 @@ export async function POST(req: Request) {
       );
     }
 
-    const latestCode = await prisma.emailVerificationCode.findFirst({
-      where: { email: user.email },
+    const windowStart = new Date(Date.now() - HOURLY_WINDOW_MS);
+    const recentCodes = await prisma.emailVerificationCode.findMany({
+      where: { email: user.email, createdAt: { gt: windowStart } },
       orderBy: { createdAt: "desc" },
       select: { createdAt: true },
     });
 
+    const latestCode = recentCodes[0];
     if (latestCode) {
       const elapsed = Date.now() - latestCode.createdAt.getTime();
       if (elapsed < COOLDOWN_MS) {
@@ -63,6 +88,26 @@ export async function POST(req: Request) {
         );
       }
     }
+
+    if (recentCodes.length >= MAX_CODES_PER_HOUR) {
+      const oldestInWindow = recentCodes[recentCodes.length - 1];
+      const waitSec = Math.max(
+        60,
+        Math.ceil((oldestInWindow.createdAt.getTime() + HOURLY_WINDOW_MS - Date.now()) / 1000)
+      );
+      return NextResponse.json(
+        { error: getAuthError(locale, "RATE_LIMITED", { seconds: waitSec }) },
+        { status: 429 }
+      );
+    }
+
+    await Promise.all([
+      cleanupExpiredVerificationCodes(HOURLY_WINDOW_MS),
+      prisma.emailVerificationCode.updateMany({
+        where: { email: user.email, used: false },
+        data: { used: true },
+      }),
+    ]);
 
     const code = crypto.randomInt(100000, 1000000).toString();
     const record = await prisma.emailVerificationCode.create({
@@ -76,12 +121,12 @@ export async function POST(req: Request) {
     try {
       await sendPasswordResetEmail(user.email, code, locale);
     } catch (mailErr) {
+      console.error("POST /api/auth/forgot-password mail error:", mailErr);
       await prisma.emailVerificationCode.delete({ where: { id: record.id } }).catch(() => {});
-      const message =
-        mailErr instanceof Error
-          ? mailErr.message
-          : getAuthError(locale, "EMAIL_SEND_FAILED");
-      return NextResponse.json({ error: message }, { status: 500 });
+      return NextResponse.json(
+        { error: getAuthError(locale, "EMAIL_SEND_FAILED") },
+        { status: 500 }
+      );
     }
 
     return NextResponse.json({

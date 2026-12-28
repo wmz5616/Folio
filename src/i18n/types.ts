@@ -342,6 +342,9 @@ export interface Messages {
     sendingCode: string;
     resendCode: string;
     enterEmailFirst: string;
+    enterVerificationCode: string;
+    fillAllFields: string;
+    passwordTooShort: string;
     codeSentNotice: string;
     sendCodeFailed: string;
     resetPasswordTitle: string;

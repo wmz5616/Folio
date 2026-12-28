@@ -10,30 +10,42 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { Link } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
 
 export default function LoginScreen() {
   const { login } = useAuth();
   const { theme, t, locale } = useTheme();
+  const insets = useSafeAreaInsets();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async () => {
-    if (!identifier.trim() || !password) return;
+    if (!identifier.trim() || !password) {
+      setError(t.fillAllFields);
+      return;
+    }
     setError("");
     setSubmitting(true);
     const res = await login(identifier.trim(), password, locale);
-    if (!res.ok) setError(res.error || "Login failed");
+    if (!res.ok) setError(res.error || t.loginFailed);
     setSubmitting(false);
   };
 
   return (
     <KeyboardAvoidingView
-      style={[styles.container, { backgroundColor: theme.bg }]}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      style={[
+        styles.container,
+        {
+          backgroundColor: theme.bg,
+          paddingTop: insets.top + 16,
+          paddingBottom: insets.bottom + 16,
+        },
+      ]}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
       <View style={styles.card}>
         <Text style={[styles.brand, { color: theme.text }]}>Instagram</Text>

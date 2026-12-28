@@ -350,7 +350,7 @@ export function CreatePostModal() {
       </button>
 
       <div
-        className={`rounded-none md:rounded-[16px] bg-[var(--ig-elevated-bg)] border-0 md:border border-[var(--ig-subtle-border)] overflow-hidden flex flex-col transition-all duration-200 ios-safe-pt ios-safe-pb md:pt-0 md:pb-0 ${
+        className={`rounded-none md:rounded-[16px] bg-[var(--ig-elevated-bg)] border-0 md:border border-[var(--ig-subtle-border)] overflow-hidden flex flex-col transition-all duration-200 ${
           step <= 2
             ? "w-full h-[100dvh] md:max-w-[608px] md:h-[651px]"
             : "w-full h-[100dvh] md:max-w-[940px] md:h-[651px]"
@@ -358,55 +358,57 @@ export function CreatePostModal() {
         style={{ boxShadow: "var(--ig-shadow)" }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="h-[43px] px-4 border-b border-[var(--ig-elevated-separator)] flex items-center justify-between shrink-0 bg-[var(--ig-primary-bg)]">
-          <div className="w-16 flex items-center">
-            {step > 1 ? (
-              <button
-                type="button"
-                onClick={handleBack}
-                aria-label={t.more.back}
-                className="p-1 -ml-1 hover:opacity-60"
-              >
-                <SettingsBackChevronIcon size={24} />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={closeCreateModal}
-                aria-label={t.feed.cancel}
-                className="md:hidden p-1 -ml-1 hover:opacity-60"
-              >
-                <CloseIcon size={20} />
-              </button>
-            )}
-          </div>
+        <header className="safe-pt border-b border-[var(--ig-elevated-separator)] shrink-0 bg-[var(--ig-primary-bg)]">
+          <div className="h-[43px] px-4 flex items-center justify-between gap-2">
+            <div className="w-16 flex items-center shrink-0">
+              {step > 1 ? (
+                <button
+                  type="button"
+                  onClick={handleBack}
+                  aria-label={t.more.back}
+                  className="p-1 -ml-1 hover:opacity-60"
+                >
+                  <SettingsBackChevronIcon size={24} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={closeCreateModal}
+                  aria-label={t.feed.cancel}
+                  className="md:hidden p-1 -ml-1 hover:opacity-60"
+                >
+                  <CloseIcon size={20} />
+                </button>
+              )}
+            </div>
 
-          <h2 className="font-semibold text-[16px] text-[var(--ig-primary-text)] truncate">
-            {headerTitle}
-          </h2>
+            <h2 className="font-semibold text-[16px] text-[var(--ig-primary-text)] truncate min-w-0 text-center">
+              {headerTitle}
+            </h2>
 
-          <div className="w-16 text-right">
-            {(step === 2 || step === 3) && (
-              <button
-                type="button"
-                onClick={() => setStep(step === 2 ? 3 : 4)}
-                className="text-[14px] font-semibold text-[var(--ig-link-text)] hover:text-[var(--ig-link-hover)]"
-              >
-                {t.createModal.next}
-              </button>
-            )}
-            {step === 4 && (
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handlePublish}
-                className="text-[14px] font-semibold text-[var(--ig-link-text)] hover:text-[var(--ig-link-hover)] disabled:opacity-40"
-              >
-                {submitting ? t.createModal.sharing : t.createModal.share}
-              </button>
-            )}
+            <div className="w-16 text-right shrink-0">
+              {(step === 2 || step === 3) && (
+                <button
+                  type="button"
+                  onClick={() => setStep(step === 2 ? 3 : 4)}
+                  className="text-[14px] font-semibold text-[var(--ig-link-text)] hover:text-[var(--ig-link-hover)] whitespace-nowrap"
+                >
+                  {t.createModal.next}
+                </button>
+              )}
+              {step === 4 && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={handlePublish}
+                  className="text-[14px] font-semibold text-[var(--ig-link-text)] hover:text-[var(--ig-link-hover)] disabled:opacity-40 whitespace-nowrap"
+                >
+                  {submitting ? t.createModal.sharing : t.createModal.share}
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        </header>
 
         {/* STEP 1: Official Drag & Drop / Select Media */}
         {step === 1 && (
@@ -421,41 +423,47 @@ export function CreatePostModal() {
               setDragging(false);
               handleFiles(e.dataTransfer.files);
             }}
-            className={`flex-1 flex flex-col items-center justify-center p-8 text-center transition-colors ${
+            className={`flex-1 flex flex-col items-center justify-center safe-pb transition-colors ${
               dragging ? "bg-[var(--ig-primary-button)]/10" : ""
             }`}
           >
-            <MediaUploadIllustration className="mb-4 text-[var(--ig-primary-text)]" />
-            <p className="text-[20px] font-normal leading-[25px] mb-5 text-[var(--ig-primary-text)]">
-              {t.createModal.dragPrompt}
-            </p>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*,video/mp4,video/webm"
-              multiple={mode === "post"}
-              onChange={(e) => handleFiles(e.target.files)}
-              className="hidden"
-            />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="h-[32px] px-4 rounded-[8px] bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] text-white text-[14px] font-semibold transition-colors"
-            >
-              {t.createModal.selectFromComputer}
-            </button>
-            {error && (
-              <p className="mt-4 text-[13px] text-[var(--ig-destructive)]">{error}</p>
-            )}
+            <div className="p-8 flex flex-col items-center text-center">
+              <MediaUploadIllustration className="mb-4 text-[var(--ig-primary-text)]" />
+              <p className="text-[20px] font-normal leading-[25px] mb-5 text-[var(--ig-primary-text)]">
+                {t.createModal.dragPrompt}
+              </p>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*,video/mp4,video/webm"
+                multiple={mode === "post"}
+                onChange={(e) => handleFiles(e.target.files)}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="h-[32px] px-4 rounded-[8px] bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] text-white text-[14px] font-semibold transition-colors"
+              >
+                {t.createModal.selectFromComputer}
+              </button>
+              {error && (
+                <p className="mt-4 text-[13px] text-[var(--ig-destructive)]">{error}</p>
+              )}
+            </div>
           </div>
         )}
 
         {/* STEP 2, 3, 4: Preview Canvas + Right Inspector */}
         {step >= 2 && currentItem && (
-          <div className="flex-1 flex flex-col md:flex-row min-h-0">
+          <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
             {/* Media Preview Canvas */}
             <div
-              className="relative flex-1 bg-black flex items-center justify-center overflow-hidden min-h-[260px]"
+              className={`relative bg-black flex items-center justify-center overflow-hidden ${
+                step >= 3
+                  ? "h-[36dvh] max-h-[280px] min-h-[170px] shrink-0 md:h-auto md:max-h-none md:min-h-0 md:flex-1"
+                  : "flex-1 min-h-0"
+              }`}
               style={
                 mode === "story"
                   ? { background: STORY_GRADIENTS[storyBgIdx] }
@@ -607,7 +615,7 @@ export function CreatePostModal() {
 
               {/* Step 2 Official Floating Circular Controls: Aspect Ratio, Zoom, Multi-Photo */}
               {step === 2 && mode === "post" && (
-                <div className="absolute inset-x-4 bottom-4 flex flex-col gap-2.5 pointer-events-none">
+                <div className="absolute inset-x-4 bottom-4 safe-pb flex flex-col gap-2.5 pointer-events-none">
                   {/* Popover: Aspect Ratio Menu */}
                   {cropTray === "ratio" && (
                     <div className="pointer-events-auto self-start flex flex-col bg-black/80 backdrop-blur-md rounded-[12px] overflow-hidden text-white min-w-[116px] shadow-xl border border-white/10">
@@ -772,11 +780,11 @@ export function CreatePostModal() {
             </div>
 
             {step >= 3 && (
-              <div className="w-full md:w-[340px] border-t md:border-t-0 md:border-l border-[var(--ig-elevated-separator)] overflow-y-auto shrink-0 max-h-[50vh] md:max-h-none bg-[var(--ig-elevated-bg)]">
+              <div className="flex-1 min-h-0 w-full md:w-[340px] md:flex-none md:shrink-0 border-t md:border-t-0 md:border-l border-[var(--ig-elevated-separator)] overflow-y-auto overscroll-contain bg-[var(--ig-elevated-bg)]">
                 {step === 3 ? (
-                  <div className="flex flex-col h-full">
+                  <div className="flex flex-col safe-pb">
                     {/* Official 2-Tab Bar: 滤镜 | 调整 */}
-                    <div className="grid grid-cols-2 border-b border-[var(--ig-elevated-separator)]">
+                    <div className="sticky top-0 z-10 grid grid-cols-2 border-b border-[var(--ig-elevated-separator)] bg-[var(--ig-elevated-bg)] shrink-0">
                       <button
                         type="button"
                         onClick={() => setEditTab("filters")}
@@ -802,13 +810,13 @@ export function CreatePostModal() {
                     </div>
 
                     {editTab === "filters" ? (
-                      <div className="p-4 grid grid-cols-3 gap-3">
+                      <div className="p-3 sm:p-4 pb-6 grid grid-cols-3 gap-2.5 sm:gap-3">
                         {IG_FILTERS.map((f) => (
                           <button
                             key={f.name}
                             type="button"
                             onClick={() => setSelectedFilter(f)}
-                            className="flex flex-col items-center gap-1.5"
+                            className="flex flex-col items-center gap-1.5 min-w-0"
                           >
                             <div
                               className={`w-full aspect-square rounded-[6px] overflow-hidden border-2 ${
@@ -834,7 +842,7 @@ export function CreatePostModal() {
                               )}
                             </div>
                             <span
-                              className={`text-[12px] ${
+                              className={`text-[12px] truncate max-w-full ${
                                 selectedFilter.name === f.name
                                   ? "font-semibold text-[var(--ig-link-text)]"
                                   : "text-[var(--ig-secondary-text)]"
@@ -846,7 +854,7 @@ export function CreatePostModal() {
                         ))}
                       </div>
                     ) : (
-                      <div className="p-4 space-y-5">
+                      <div className="p-4 pb-6 space-y-5">
                         {(
                           [
                             { key: "brightness", label: t.createModal.brightness, min: 50, max: 150, def: 100 },
@@ -895,7 +903,8 @@ export function CreatePostModal() {
                   </div>
                 ) : (
                   /* STEP 4: Caption, Emoji, Location, Accessibility, Advanced Settings (with IgSwitch) */
-                  <div className="divide-y divide-[var(--ig-elevated-separator)]">
+                  <div className="safe-pb">
+                    <div className="divide-y divide-[var(--ig-elevated-separator)] pb-4">
                     <div className="p-4 space-y-3">
                       <div className="flex items-center gap-3">
                         <UserAvatar src={user.avatarUrl} alt={user.username} size={28} />
@@ -1053,6 +1062,7 @@ export function CreatePostModal() {
                     {error && (
                       <p className="p-4 text-[13px] text-[var(--ig-destructive)]">{error}</p>
                     )}
+                    </div>
                   </div>
                 )}
               </div>

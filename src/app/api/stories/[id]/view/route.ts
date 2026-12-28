@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { NotificationType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
+import { emitRealtimeEvent } from "@/lib/realtime";
 import { canAccessUserContent, handlePrismaRouteError } from "@/lib/security";
 import type { UserSettingsData } from "@/types/instagram";
 
@@ -51,21 +52,24 @@ export async function POST(
       }
     }
 
-    const existing = await prisma.storyView.findUnique({
-      where: { storyId_viewerId: { storyId, viewerId: userId } },
-    });
-
-    let liked = existing?.liked ?? false;
-    if (!existing) {
-      liked = toggleLike;
-      await prisma.storyView.create({
-        data: { storyId, viewerId: userId, liked },
+    let liked: boolean;
+    if (!toggleLike) {
+      const view = await prisma.storyView.upsert({
+        where: { storyId_viewerId: { storyId, viewerId: userId } },
+        update: {},
+        create: { storyId, viewerId: userId, liked: false },
+        select: { liked: true },
       });
-    } else if (toggleLike) {
-      liked = !existing.liked;
-      await prisma.storyView.update({
-        where: { id: existing.id },
-        data: { liked },
+      liked = view.liked;
+    } else {
+      const existing = await prisma.storyView.findUnique({
+        where: { storyId_viewerId: { storyId, viewerId: userId } },
+      });
+      liked = existing ? !existing.liked : true;
+      await prisma.storyView.upsert({
+        where: { storyId_viewerId: { storyId, viewerId: userId } },
+        update: { liked },
+        create: { storyId, viewerId: userId, liked },
       });
     }
 
@@ -80,12 +84,17 @@ export async function POST(
         select: { id: true },
       });
       if (!recentNotif) {
-        await prisma.notification.create({
+        const notif = await prisma.notification.create({
           data: {
             recipientId: story.authorId,
             actorId: userId,
             type: NotificationType.STORY_LIKE,
           },
+        });
+        emitRealtimeEvent({
+          type: "notification",
+          recipientId: story.authorId,
+          payload: { id: notif.id, type: "STORY_LIKE" },
         });
       }
     }

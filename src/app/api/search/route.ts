@@ -50,15 +50,27 @@ export async function GET(req: Request) {
     ]);
 
     let followingSet = new Set<string>();
+    let requestedSet = new Set<string>();
     if (currentUserId && users.length > 0) {
-      const follows = await prisma.follow.findMany({
-        where: {
-          followerId: currentUserId,
-          followingId: { in: users.map((u) => u.id) },
-        },
-        select: { followingId: true },
-      });
+      const userIds = users.map((u) => u.id);
+      const [follows, requests] = await Promise.all([
+        prisma.follow.findMany({
+          where: {
+            followerId: currentUserId,
+            followingId: { in: userIds },
+          },
+          select: { followingId: true },
+        }),
+        prisma.followRequest.findMany({
+          where: {
+            requesterId: currentUserId,
+            targetId: { in: userIds },
+          },
+          select: { targetId: true },
+        }),
+      ]);
       followingSet = new Set(follows.map((f) => f.followingId));
+      requestedSet = new Set(requests.map((r) => r.targetId));
     }
 
     return NextResponse.json({
@@ -70,6 +82,7 @@ export async function GET(req: Request) {
         isVerified: u.isVerified,
         followerCount: u._count.followers,
         isFollowing: followingSet.has(u.id),
+        isRequested: requestedSet.has(u.id),
       })),
       hashtags: hashtags.map((h) => ({
         id: h.id,

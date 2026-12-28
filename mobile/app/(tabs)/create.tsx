@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { apiFetch } from "@/lib/api";
 import { uploadMediaNative } from "@/lib/upload";
 import { useTheme } from "@/context/ThemeContext";
@@ -19,6 +20,7 @@ import { useTheme } from "@/context/ThemeContext";
 export default function CreatePostScreen() {
   const router = useRouter();
   const { theme, t } = useTheme();
+  const insets = useSafeAreaInsets();
   const [mode, setMode] = useState<"post" | "story">("post");
   const [assets, setAssets] = useState<Array<{ uri: string; mimeType: string }>>([]);
   const [aspectRatio, setAspectRatio] = useState<"1:1" | "4:5" | "16:9">("1:1");
@@ -27,6 +29,11 @@ export default function CreatePostScreen() {
   const [submitting, setSubmitting] = useState(false);
 
   const pickImage = async () => {
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert(t.permissionTitle, t.libraryPermissionRequired);
+      return;
+    }
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
       allowsMultipleSelection: mode === "post",
@@ -37,7 +44,7 @@ export default function CreatePostScreen() {
     });
     if (!result.canceled && result.assets.length > 0) {
       setAssets(
-        result.assets.slice(0, 10).map((a) => ({
+        result.assets.slice(0, mode === "post" ? 10 : 1).map((a) => ({
           uri: a.uri,
           mimeType: a.mimeType || "image/jpeg",
         }))
@@ -48,7 +55,7 @@ export default function CreatePostScreen() {
   const takePhoto = async () => {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert("Permission", "Camera access is required");
+      Alert.alert(t.permissionTitle, t.cameraPermissionRequired);
       return;
     }
     const result = await ImagePicker.launchCameraAsync({
@@ -63,7 +70,7 @@ export default function CreatePostScreen() {
   };
 
   const handlePublish = async () => {
-    if (assets.length === 0) return;
+    if (assets.length === 0 || submitting) return;
     setSubmitting(true);
     try {
       const uploadedList = await Promise.all(
@@ -71,6 +78,7 @@ export default function CreatePostScreen() {
       );
       if (mode === "story") {
         const first = uploadedList[0];
+        if (!first?.url) throw new Error(t.uploadFailed);
         const { ok, data } = await apiFetch<{ error?: string }>("/api/stories", {
           method: "POST",
           body: JSON.stringify({
@@ -79,7 +87,7 @@ export default function CreatePostScreen() {
             caption: caption.trim() || undefined,
           }),
         });
-        if (!ok) throw new Error(data.error || "Story publish failed");
+        if (!ok) throw new Error(data.error || t.storyPublishFailed);
       } else {
         const { ok, data } = await apiFetch<{ error?: string }>("/api/posts", {
           method: "POST",
@@ -94,7 +102,7 @@ export default function CreatePostScreen() {
             })),
           }),
         });
-        if (!ok) throw new Error(data.error || "Post publish failed");
+        if (!ok) throw new Error(data.error || t.postPublishFailed);
       }
 
       setAssets([]);
@@ -102,7 +110,7 @@ export default function CreatePostScreen() {
       setLocation("");
       router.replace("/(tabs)");
     } catch (err) {
-      Alert.alert("Error", err instanceof Error ? err.message : "Upload failed");
+      Alert.alert(t.errorTitle, err instanceof Error && err.message ? err.message : t.uploadFailed);
     } finally {
       setSubmitting(false);
     }
@@ -110,7 +118,14 @@ export default function CreatePostScreen() {
 
   return (
     <ScrollView
-      contentContainerStyle={[styles.container, { backgroundColor: theme.bg }]}
+      style={{ flex: 1, backgroundColor: theme.bg }}
+      contentContainerStyle={[
+        styles.container,
+        {
+          backgroundColor: theme.bg,
+          paddingBottom: Math.max(116, insets.bottom + 100),
+        },
+      ]}
       keyboardShouldPersistTaps="handled"
     >
       <View style={[styles.modeRow, { backgroundColor: theme.secondaryBg }]}>
@@ -122,7 +137,10 @@ export default function CreatePostScreen() {
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.modeBtn, mode === "story" && { backgroundColor: theme.bg }]}
-          onPress={() => setMode("story")}
+          onPress={() => {
+            setMode("story");
+            setAssets((prev) => prev.slice(0, 1));
+          }}
         >
           <Text style={[styles.modeText, { color: theme.text }]}>{t.story}</Text>
         </TouchableOpacity>

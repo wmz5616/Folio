@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
+import { removeUploadedFile } from "@/lib/storage";
 import {
   readJsonBody,
   normalizeWebsiteUrl,
@@ -66,39 +67,46 @@ export async function PATCH(req: Request) {
       }
     }
 
+    let nextAvatarUrl: string | undefined;
     if (avatarUrl !== undefined) {
       if (!isSafeMediaUrl(avatarUrl, true)) {
         return NextResponse.json({ error: "Invalid avatar URL" }, { status: 400 });
       }
-      data.avatarUrl = avatarUrl.trim();
+      nextAvatarUrl = avatarUrl.trim();
+      data.avatarUrl = nextAvatarUrl;
     }
 
-    if (settingsJson !== undefined) {
-      const sanitizedPatch: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(settingsJson)) {
-        if (!RESERVED_SETTINGS_KEYS.has(k) && k.length <= 64) {
-          sanitizedPatch[k] = v;
-        }
-      }
-
+    let previousAvatarUrl: string | null = null;
+    if (settingsJson !== undefined || avatarUrl !== undefined) {
       const existing = await prisma.user.findUnique({
         where: { id: userId },
-        select: { settingsJson: true },
+        select: { settingsJson: true, avatarUrl: true },
       });
       if (!existing) {
         return NextResponse.json({ error: "User not found" }, { status: 404 });
       }
-      const prev =
-        existing.settingsJson &&
-        typeof existing.settingsJson === "object" &&
-        !Array.isArray(existing.settingsJson)
-          ? (existing.settingsJson as Record<string, unknown>)
-          : {};
-      const merged = { ...prev, ...sanitizedPatch };
-      if (Buffer.byteLength(JSON.stringify(merged), "utf8") > MAX_SETTINGS_JSON_BYTES) {
-        return NextResponse.json({ error: "Settings payload too large" }, { status: 400 });
+      previousAvatarUrl = existing.avatarUrl || null;
+
+      if (settingsJson !== undefined) {
+        const sanitizedPatch: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(settingsJson)) {
+          if (!RESERVED_SETTINGS_KEYS.has(k) && k.length <= 64) {
+            sanitizedPatch[k] = v;
+          }
+        }
+
+        const prev =
+          existing.settingsJson &&
+          typeof existing.settingsJson === "object" &&
+          !Array.isArray(existing.settingsJson)
+            ? (existing.settingsJson as Record<string, unknown>)
+            : {};
+        const merged = { ...prev, ...sanitizedPatch };
+        if (Buffer.byteLength(JSON.stringify(merged), "utf8") > MAX_SETTINGS_JSON_BYTES) {
+          return NextResponse.json({ error: "Settings payload too large" }, { status: 400 });
+        }
+        data.settingsJson = merged as Prisma.InputJsonValue;
       }
-      data.settingsJson = merged as Prisma.InputJsonValue;
     }
 
     const updated = await prisma.user.update({
@@ -124,6 +132,18 @@ export async function PATCH(req: Request) {
         settingsJson: true,
       },
     });
+
+    if (
+      nextAvatarUrl !== undefined &&
+      previousAvatarUrl &&
+      previousAvatarUrl !== nextAvatarUrl
+    ) {
+      try {
+        await removeUploadedFile(previousAvatarUrl);
+      } catch {
+        // Best-effort cleanup; never fail profile update
+      }
+    }
 
     return NextResponse.json({ user: updated });
   } catch (err) {

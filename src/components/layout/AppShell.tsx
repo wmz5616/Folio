@@ -103,8 +103,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ? "pt-0 pb-0"
     : isIOS
     ? isHome
-      ? "pt-[calc(44px+env(safe-area-inset-top,0px))] pb-[calc(84px+env(safe-area-inset-bottom,0px))]"
-      : "pt-0 pb-[calc(84px+env(safe-area-inset-bottom,0px))]"
+      ? "pt-[calc(44px+env(safe-area-inset-top,0px))] pb-[calc(92px+env(safe-area-inset-bottom,0px))]"
+      : "pt-0 pb-[calc(92px+env(safe-area-inset-bottom,0px))]"
     : isHome
     ? "pt-[calc(44px+env(safe-area-inset-top,0px))] pb-[calc(49px+env(safe-area-inset-bottom,0px))]"
     : "pt-0 pb-[calc(49px+env(safe-area-inset-bottom,0px))]";

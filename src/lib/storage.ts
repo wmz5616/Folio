@@ -28,11 +28,25 @@ const ALLOWED_IMAGE_MIMES = new Set([
   "image/gif",
 ]);
 
+const ALLOWED_MOBILE_IMAGE_MIMES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "image/heic",
+  "image/heif",
+]);
+
 const ALLOWED_VIDEO_MIMES = new Set([
   "video/mp4",
   "video/webm",
   "video/quicktime",
 ]);
+
+export function isAllowedMobileUploadMime(mime: string): boolean {
+  const normalized = mime.trim().toLowerCase();
+  return ALLOWED_MOBILE_IMAGE_MIMES.has(normalized) || ALLOWED_VIDEO_MIMES.has(normalized);
+}
 
 const EXT_MAP: Record<string, string> = {
   "image/jpeg": ".jpg",
@@ -49,9 +63,10 @@ const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25MB
 /**
  * Verifies binary magic bytes match the claimed media MIME type to prevent MIME spoofing / polyglots.
  */
-function verifyMagicBytes(buffer: Buffer, mime: string): boolean {
+export function verifyMagicBytes(buffer: Buffer, mime: string): boolean {
   if (buffer.length < 12) return false;
-  switch (mime) {
+  const normalized = mime.trim().toLowerCase();
+  switch (normalized) {
     case "image/jpeg":
       return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
     case "image/png":
@@ -71,10 +86,15 @@ function verifyMagicBytes(buffer: Buffer, mime: string): boolean {
         buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
         buffer.subarray(8, 12).toString("ascii") === "WEBP"
       );
+    case "image/heic":
+    case "image/heif":
     case "video/mp4":
-    case "video/quicktime":
       // ISO Base Media File Format: ftyp box at bytes 4..7
       return buffer.subarray(4, 8).toString("ascii") === "ftyp";
+    case "video/quicktime": {
+      const box = buffer.subarray(4, 8).toString("ascii");
+      return box === "ftyp" || box === "moov" || box === "wide" || box === "mdat" || box === "free";
+    }
     case "video/webm":
       return (
         buffer[0] === 0x1a &&
@@ -187,7 +207,10 @@ function extractUploadThingKey(url: string): string | null {
 }
 
 export async function removeUploadedFile(url: string): Promise<void> {
-  const utKey = extractUploadThingKey(url);
+  if (!url || typeof url !== "string") return;
+  const trimmed = url.trim();
+  if (!trimmed) return;
+  const utKey = extractUploadThingKey(trimmed);
   if (utKey && process.env.UPLOADTHING_TOKEN) {
     try {
       const utapi = new UTApi();
@@ -198,8 +221,8 @@ export async function removeUploadedFile(url: string): Promise<void> {
     return;
   }
   const s3Cfg = process.env.STORAGE_DRIVER === "s3" ? getS3Config() : null;
-  if (s3Cfg && url.startsWith(`${s3Cfg.publicUrl}/`)) {
-    const key = url.slice(s3Cfg.publicUrl.length + 1);
+  if (s3Cfg && trimmed.startsWith(`${s3Cfg.publicUrl}/`)) {
+    const key = trimmed.slice(s3Cfg.publicUrl.length + 1);
     try {
       await s3Request("DELETE", key, Buffer.alloc(0));
     } catch {
@@ -207,9 +230,9 @@ export async function removeUploadedFile(url: string): Promise<void> {
     }
     return;
   }
-  if (!url.startsWith("/uploads/") || url.includes("..")) return;
+  if (!trimmed.startsWith("/uploads/") || trimmed.includes("..")) return;
   try {
-    const abs = path.join(process.cwd(), "public", url.replace(/^\/+/, ""));
+    const abs = path.join(process.cwd(), "public", trimmed.replace(/^\/+/, ""));
     await fs.unlink(abs);
   } catch {
     // Ignore cleanup errors

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import {
   View,
   Text,
@@ -7,17 +7,19 @@ import {
   Image,
   TouchableOpacity,
   StyleSheet,
-  Dimensions,
-  SafeAreaView,
+  Animated,
+  RefreshControl,
+  useWindowDimensions,
 } from "react-native";
 import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { apiFetch, resolveMediaUrl } from "@/lib/api";
 import { useTheme } from "@/context/ThemeContext";
 
 interface ExplorePost {
   id: string;
-  media: Array<{ mediaUrl: string }>;
+  media?: Array<{ mediaUrl: string; thumbnailUrl?: string | null }>;
 }
 
 interface SearchUser {
@@ -33,51 +35,107 @@ interface SearchTag {
   postCount: number;
 }
 
-const TILE = Dimensions.get("window").width / 3;
+const SKELETON_ROWS = [0, 1, 2, 3, 4];
+
+function ExploreGridSkeleton() {
+  const { theme } = useTheme();
+  const pulse = useRef(new Animated.Value(0.5)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1, duration: 750, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0.45, duration: 750, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+
+  return (
+    <Animated.View style={{ opacity: pulse }}>
+      {SKELETON_ROWS.map((row) => (
+        <View key={row} style={styles.skeletonRow}>
+          {[0, 1, 2].map((col) => (
+            <View
+              key={col}
+              style={[
+                styles.skeletonTile,
+                { backgroundColor: theme.secondaryBg, borderColor: theme.bg },
+              ]}
+            />
+          ))}
+        </View>
+      ))}
+    </Animated.View>
+  );
+}
 
 export default function ExploreScreen() {
   const router = useRouter();
   const { theme, t } = useTheme();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const tileSize = width / 3;
+
   const [query, setQuery] = useState("");
   const [posts, setPosts] = useState<ExplorePost[]>([]);
   const [users, setUsers] = useState<SearchUser[]>([]);
   const [tags, setTags] = useState<SearchTag[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  const loadExplore = useCallback(async () => {
-    setRefreshing(true);
-    const { ok, data } = await apiFetch<{ posts?: ExplorePost[] }>("/api/explore");
-    if (ok && Array.isArray(data.posts)) {
-      setPosts(data.posts);
+  const loadExplore = useCallback(async (isRefresh = false) => {
+    if (isRefresh) {
+      setRefreshing(true);
     }
-    setRefreshing(false);
+    try {
+      const { ok, data } = await apiFetch<{ posts?: ExplorePost[] }>("/api/explore");
+      if (ok && Array.isArray(data.posts)) {
+        setPosts(data.posts);
+      }
+    } finally {
+      setInitialLoading(false);
+      setRefreshing(false);
+    }
   }, []);
 
   useEffect(() => {
-    loadExplore();
+    loadExplore(false);
   }, [loadExplore]);
 
   useEffect(() => {
+    let active = true;
     const trimmed = query.trim();
     if (!trimmed) {
       setUsers([]);
       setTags([]);
+      setSearching(false);
       return;
     }
+    setSearching(true);
     const timer = setTimeout(async () => {
       const { ok, data } = await apiFetch<{ users?: SearchUser[]; hashtags?: SearchTag[] }>(
         `/api/search?q=${encodeURIComponent(trimmed)}`
       );
+      if (!active) return;
       if (ok) {
         setUsers(Array.isArray(data.users) ? data.users : []);
         setTags(Array.isArray(data.hashtags) ? data.hashtags : []);
       }
+      setSearching(false);
     }, 220);
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [query]);
 
+  const bottomPad = Math.max(108, insets.bottom + 96);
+
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]}>
+    <View style={[styles.container, { backgroundColor: theme.bg, paddingTop: insets.top }]}>
       <View style={[styles.searchBar, { backgroundColor: theme.secondaryBg }]}>
         <Ionicons name="search" size={18} color={theme.secondaryText} />
         <TextInput
@@ -98,8 +156,16 @@ export default function ExploreScreen() {
       {query.trim().length > 0 ? (
         <FlatList
           data={users}
-          contentContainerStyle={{ paddingBottom: 108 }}
+          contentContainerStyle={{ paddingBottom: bottomPad }}
+          keyboardShouldPersistTaps="handled"
           keyExtractor={(u) => u.id}
+          ListEmptyComponent={
+            !searching && tags.length === 0 ? (
+              <View style={styles.empty}>
+                <Text style={{ color: theme.secondaryText }}>{t.noResults}</Text>
+              </View>
+            ) : null
+          }
           ListFooterComponent={
             tags.length > 0 ? (
               <View>
@@ -155,31 +221,54 @@ export default function ExploreScreen() {
       ) : (
         <FlatList
           data={posts}
-          contentContainerStyle={{ paddingBottom: 108 }}
+          contentContainerStyle={{ paddingBottom: bottomPad }}
           numColumns={3}
           keyExtractor={(p) => p.id}
-          refreshing={refreshing}
-          onRefresh={loadExplore}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => loadExplore(true)}
+              tintColor={theme.text}
+              colors={[theme.text]}
+              progressBackgroundColor={theme.elevated}
+            />
+          }
           ListEmptyComponent={
-            <View style={styles.empty}>
-              <Text style={{ color: theme.secondaryText }}>{t.noPosts}</Text>
-            </View>
+            initialLoading ? (
+              <ExploreGridSkeleton />
+            ) : (
+              <View style={styles.empty}>
+                <Text style={{ color: theme.secondaryText }}>{t.noPosts}</Text>
+              </View>
+            )
           }
           renderItem={({ item }) => {
-            const uri = resolveMediaUrl(item.media[0]?.mediaUrl);
+            const firstMedia = item.media?.[0];
+            const uri = resolveMediaUrl(firstMedia?.thumbnailUrl || firstMedia?.mediaUrl);
             return (
               <TouchableOpacity onPress={() => router.push(`/post/${item.id}`)}>
                 {uri ? (
-                  <Image source={{ uri }} style={[styles.tile, { borderColor: theme.bg }]} />
+                  <Image
+                    source={{ uri }}
+                    style={{ width: tileSize, height: tileSize, borderWidth: 0.5, borderColor: theme.bg }}
+                  />
                 ) : (
-                  <View style={[styles.tile, { backgroundColor: theme.secondaryBg, borderColor: theme.bg }]} />
+                  <View
+                    style={{
+                      width: tileSize,
+                      height: tileSize,
+                      borderWidth: 0.5,
+                      backgroundColor: theme.secondaryBg,
+                      borderColor: theme.bg,
+                    }}
+                  />
                 )}
               </TouchableOpacity>
             );
           }}
         />
       )}
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -199,6 +288,7 @@ const styles = StyleSheet.create({
   userRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10 },
   avatar: { width: 44, height: 44, borderRadius: 22 },
   username: { fontSize: 14, fontWeight: "600" },
-  tile: { width: TILE, height: TILE, borderWidth: 0.5 },
+  skeletonRow: { flexDirection: "row" },
+  skeletonTile: { flex: 1, aspectRatio: 1, borderWidth: 0.5 },
   empty: { paddingTop: 100, alignItems: "center" },
 });

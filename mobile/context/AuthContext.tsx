@@ -68,7 +68,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     );
     if (!ok || !data.token || !data.user) {
-      return { ok: false, error: data.error || "Login failed" };
+      return { ok: false, error: data.error };
     }
     await setStoredToken(data.token);
     setUser(data.user);
@@ -91,7 +91,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     );
     if (!ok || !data.token || !data.user) {
-      return { ok: false, error: data.error || "Registration failed" };
+      return { ok: false, error: data.error };
     }
     await setStoredToken(data.token);
     setUser(data.user);

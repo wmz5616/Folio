@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
-import { handlePrismaRouteError } from "@/lib/security";
+import { getBidirectionalBlockedIds, handlePrismaRouteError } from "@/lib/security";
 
 export async function GET() {
   try {
@@ -10,8 +10,14 @@ export async function GET() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    const blockedSet = await getBidirectionalBlockedIds(userId);
+    const blockedIds = Array.from(blockedSet);
+
     const requests = await prisma.followRequest.findMany({
-      where: { targetId: userId },
+      where: {
+        targetId: userId,
+        ...(blockedIds.length > 0 ? { requesterId: { notIn: blockedIds } } : {}),
+      },
       orderBy: { createdAt: "desc" },
       take: 50,
       select: {

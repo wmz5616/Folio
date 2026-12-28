@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState, useEffect, Suspense } from "react";
+import React, { useState, useEffect, useCallback, Suspense } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams, useRouter } from "next/navigation";
 import { useApp } from "@/context/AppContext";
+import { usePullToRefresh } from "@/hooks/useMobileGestures";
 import { fmt } from "@/i18n";
 import { UserAvatar } from "@/components/common/UserAvatar";
 import { AccountSwitcherModal } from "@/components/common/AccountSwitcherModal";
@@ -86,7 +87,7 @@ function ProfileContent() {
   const [notFound, setNotFound] = useState(false);
 
   const [connType, setConnType] = useState<null | "followers" | "following">(null);
-  const [connUsers, setConnUsers] = useState<UserSummary[]>([]);
+  const [connUsers, setConnUsers] = useState<Array<UserSummary & { isRequested?: boolean }>>([]);
   const [connQuery, setConnQuery] = useState("");
   const [connLoading, setConnLoading] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -126,24 +127,50 @@ function ProfileContent() {
       });
   }, [user]);
 
-  useEffect(() => {
-    if (!username) return;
-    setLoading(true);
-    setNotFound(false);
-    fetch(`/api/users/${encodeURIComponent(username)}`, { cache: "no-store" })
-      .then(async (res) => {
+  const loadProfile = useCallback(
+    async (silent = false) => {
+      if (!username) return;
+      if (!silent) setLoading(true);
+      setNotFound(false);
+      try {
+        const res = await fetch(`/api/users/${encodeURIComponent(username)}`, {
+          cache: "no-store",
+        });
         if (res.status === 404) {
           setNotFound(true);
           return;
         }
-        const data = await res.json();
-        setProfile(data.profile);
-        setPosts(data.posts || []);
-        setReels(data.reels || []);
-        setSaved(data.saved || []);
-      })
-      .finally(() => setLoading(false));
-  }, [username, feedVersion, user?.id]);
+        if (res.ok) {
+          const data = await res.json();
+          setProfile(data.profile);
+          setPosts(data.posts || []);
+          setReels(data.reels || []);
+          setSaved(data.saved || []);
+        }
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [username]
+  );
+
+  useEffect(() => {
+    void loadProfile(false);
+  }, [loadProfile, feedVersion, user?.id]);
+
+  const { pullDistance, refreshing, pullHandlers } = usePullToRefresh(async () => {
+    await Promise.all([
+      loadProfile(true),
+      user
+        ? fetch("/api/notes", { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => {
+              if (d) setMyNote(d.myNote || null);
+            })
+            .catch(() => {})
+        : Promise.resolve(),
+    ]);
+  });
 
   useEffect(() => {
     const qTab = searchParams.get("tab");
@@ -259,14 +286,22 @@ function ProfileContent() {
       router.push("/login");
       return;
     }
-    setConnUsers((prev) =>
-      prev.map((u) =>
-        u.username === targetUsername ? { ...u, isFollowing: !u.isFollowing } : u
-      )
-    );
-    await fetch(`/api/users/${encodeURIComponent(targetUsername)}/follow`, {
+    const res = await fetch(`/api/users/${encodeURIComponent(targetUsername)}/follow`, {
       method: "POST",
     });
+    if (!res.ok) return;
+    const data = await res.json();
+    setConnUsers((prev) =>
+      prev.map((u) =>
+        u.username === targetUsername
+          ? {
+              ...u,
+              isFollowing: Boolean(data.isFollowing),
+              isRequested: Boolean(data.isRequested),
+            }
+          : u
+      )
+    );
   };
 
   if (loading) {
@@ -303,9 +338,13 @@ function ProfileContent() {
       : [];
 
   return (
-    <div className="max-w-[1440px] mx-auto px-0 md:px-6 pt-0 md:pt-8 pb-8 md:pb-24">
+    <div
+      {...pullHandlers}
+      className="max-w-[1440px] mx-auto px-0 md:px-6 pt-0 md:pt-8 pb-8 md:pb-24"
+    >
       {/* Official 44px Mobile Profile Top Bar */}
-      <div className="md:hidden sticky top-0 z-20 min-h-[44px] ios-liquid-glass-header border-b border-[var(--ig-separator)]/35 px-4 flex items-center justify-between">
+      <div className="md:hidden sticky top-0 z-20 ios-liquid-glass-header border-b border-[var(--ig-separator)]/35">
+        <div className="h-[44px] px-4 flex items-center justify-between">
         {profile.isSelf ? (
           <>
             <Link
@@ -349,9 +388,25 @@ function ProfileContent() {
             <span className="w-8" aria-hidden="true" />
           </>
         )}
+        </div>
       </div>
 
       {/* Official Compact Mobile Profile Info Header (< md) */}
+      {(pullDistance > 4 || refreshing) && (
+        <div
+          className="md:hidden w-full flex items-center justify-center overflow-hidden transition-[height] duration-150"
+          style={{ height: `${Math.max(refreshing ? 44 : 0, pullDistance)}px` }}
+        >
+          <div
+            className={`w-6 h-6 rounded-full border-2 border-[var(--ig-secondary-text)] border-t-[var(--ig-primary-text)] ${
+              refreshing ? "animate-spin" : ""
+            }`}
+            style={
+              !refreshing ? { transform: `rotate(${pullDistance * 4}deg)` } : undefined
+            }
+          />
+        </div>
+      )}
       <header className="md:hidden px-4 pt-3 pb-4">
         <div className="flex items-center gap-6 mb-3">
           <div className="relative shrink-0 pt-3">
@@ -1038,12 +1093,16 @@ function ProfileContent() {
                     type="button"
                     onClick={() => toggleConnFollow(u.username)}
                     className={`min-w-[78px] h-[32px] px-4 rounded-[8px] text-[14px] font-semibold shrink-0 transition-colors ${
-                      u.isFollowing
+                      u.isFollowing || u.isRequested
                         ? "bg-[var(--ig-secondary-bg)] hover:bg-[var(--ig-highlight-hover)] text-[var(--ig-primary-text)]"
                         : "bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] text-white"
                     }`}
                   >
-                    {u.isFollowing ? t.feed.following : t.feed.follow}
+                    {u.isFollowing
+                      ? t.feed.following
+                      : u.isRequested
+                      ? t.auth.requested
+                      : t.feed.follow}
                   </button>
                 )}
               </div>
@@ -1053,21 +1112,23 @@ function ProfileContent() {
         return (
           <>
             {/* Official 2026 Mobile Full-Screen Connections Page (< md, full-bleed inset-0 so nothing peeks behind floating iOS glass nav) */}
-            <div className="md:hidden fixed inset-0 z-[35] bg-[var(--ig-primary-bg)] text-[var(--ig-primary-text)] flex flex-col ios-safe-pt">
+            <div className="md:hidden fixed inset-0 z-[35] bg-[var(--ig-primary-bg)] text-[var(--ig-primary-text)] flex flex-col">
               {/* Official 44px Top Bar: `<` | centered `关注`/`粉丝` | empty right spacer */}
-              <header className="h-[44px] px-4 flex items-center justify-between shrink-0 bg-[var(--ig-primary-bg)]">
-                <button
-                  type="button"
-                  onClick={() => setConnType(null)}
-                  aria-label={t.more.back}
-                  className="w-8 h-8 -ml-1.5 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
-                >
-                  <SettingsBackChevronIcon size={24} />
-                </button>
-                <h1 className="text-[17px] leading-[22px] font-semibold text-[var(--ig-primary-text)]">
-                  {connTitle}
-                </h1>
-                <span className="w-8" aria-hidden="true" />
+              <header className="ios-liquid-glass-header border-b border-[var(--ig-separator)]/35 shrink-0">
+                <div className="h-[44px] px-4 flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={() => setConnType(null)}
+                    aria-label={t.more.back}
+                    className="w-8 h-8 -ml-1.5 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
+                  >
+                    <SettingsBackChevronIcon size={24} />
+                  </button>
+                  <h1 className="text-[17px] leading-[22px] font-semibold text-[var(--ig-primary-text)]">
+                    {connTitle}
+                  </h1>
+                  <span className="w-8" aria-hidden="true" />
+                </div>
               </header>
 
               {/* Official Search Input Bar */}

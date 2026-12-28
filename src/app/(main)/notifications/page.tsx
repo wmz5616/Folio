@@ -13,6 +13,7 @@ import type { NotificationDTO, UserSummary } from "@/types/instagram";
 
 interface SuggestionUser extends UserSummary {
   mutualUsernames?: string[];
+  isRequested?: boolean;
 }
 
 /**
@@ -28,6 +29,7 @@ export default function NotificationsPage() {
   const [followRequests, setFollowRequests] = useState<
     Array<{ id: string; requester: UserSummary }>
   >([]);
+  const [requestedUsers, setRequestedUsers] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
 
   const loadData = useCallback(async () => {
@@ -77,21 +79,28 @@ export default function NotificationsPage() {
   }, [user, authLoading, loadData, router]);
 
   const toggleFollow = async (username: string) => {
+    const res = await fetch(`/api/users/${encodeURIComponent(username)}/follow`, {
+      method: "POST",
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    const nextFollowing = Boolean(data.isFollowing);
+    const nextRequested = Boolean(data.isRequested);
+    setRequestedUsers((prev) => ({ ...prev, [username]: nextRequested }));
     setSuggestions((prev) =>
       prev.map((s) =>
-        s.username === username ? { ...s, isFollowing: !s.isFollowing } : s
+        s.username === username
+          ? { ...s, isFollowing: nextFollowing, isRequested: nextRequested }
+          : s
       )
     );
     setNotifications((prev) =>
       prev.map((n) =>
         n.actor.username === username
-          ? { ...n, actor: { ...n.actor, isFollowing: !n.actor.isFollowing } }
+          ? { ...n, actor: { ...n.actor, isFollowing: nextFollowing } }
           : n
       )
     );
-    await fetch(`/api/users/${encodeURIComponent(username)}/follow`, {
-      method: "POST",
-    });
   };
 
   const describeNotification = (n: NotificationDTO) => {
@@ -166,17 +175,28 @@ export default function NotificationsPage() {
       </div>
 
       {n.type === "FOLLOW" ? (
-        <button
-          type="button"
-          onClick={() => toggleFollow(n.actor.username)}
-          className={`h-[32px] px-4 rounded-[8px] text-[14px] font-semibold shrink-0 transition-colors ${
-            n.actor.isFollowing
-              ? "bg-[var(--ig-secondary-bg)] text-[var(--ig-primary-text)]"
-              : "bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] text-white"
-          }`}
-        >
-          {n.actor.isFollowing ? t.feed.following : t.feed.follow}
-        </button>
+        (() => {
+          const isReq =
+            requestedUsers[n.actor.username] ??
+            Boolean((n.actor as { isRequested?: boolean }).isRequested);
+          return (
+            <button
+              type="button"
+              onClick={() => toggleFollow(n.actor.username)}
+              className={`h-[32px] px-4 rounded-[8px] text-[14px] font-semibold shrink-0 transition-colors ${
+                n.actor.isFollowing || isReq
+                  ? "bg-[var(--ig-secondary-bg)] text-[var(--ig-primary-text)]"
+                  : "bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] text-white"
+              }`}
+            >
+              {n.actor.isFollowing
+                ? t.feed.following
+                : isReq
+                ? t.auth.requested
+                : t.feed.follow}
+            </button>
+          );
+        })()
       ) : n.post?.thumbnailUrl ? (
         <button
           type="button"
@@ -196,19 +216,21 @@ export default function NotificationsPage() {
   return (
     <div className="w-full max-w-[600px] mx-auto pb-8">
       {/* Official 44px Top Header: < | centered 通知 */}
-      <header className="sticky top-0 z-20 min-h-[44px] ios-liquid-glass-header border-b border-[var(--ig-separator)]/35 px-4 flex items-center justify-between">
-        <button
-          type="button"
-          onClick={() => router.back()}
-          aria-label={t.more.back}
-          className="w-8 h-8 -ml-1.5 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
-        >
-          <SettingsBackChevronIcon size={24} />
-        </button>
-        <h1 className="text-[17px] font-semibold text-[var(--ig-primary-text)]">
-          {t.notifications.title}
-        </h1>
-        <span className="w-8" />
+      <header className="sticky top-0 z-20 ios-liquid-glass-header border-b border-[var(--ig-separator)]/35">
+        <div className="h-[44px] px-4 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => router.back()}
+            aria-label={t.more.back}
+            className="w-8 h-8 -ml-1.5 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
+          >
+            <SettingsBackChevronIcon size={24} />
+          </button>
+          <h1 className="text-[17px] font-semibold text-[var(--ig-primary-text)]">
+            {t.notifications.title}
+          </h1>
+          <span className="w-8" />
+        </div>
       </header>
 
       {loading ? (
@@ -238,7 +260,7 @@ export default function NotificationsPage() {
                   >
                     <Link
                       href={`/${encodeURIComponent(req.requester.username)}`}
-                      className="flex items-center gap-3 min-w-0"
+                      className="flex items-center gap-3 min-w-0 flex-1"
                     >
                       <UserAvatar
                         src={req.requester.avatarUrl}
@@ -336,12 +358,17 @@ export default function NotificationsPage() {
                     <button
                       type="button"
                       onClick={() => toggleFollow(s.username)}
-                      className={`h-[32px] px-5 rounded-[8px] text-[14px] font-semibold shrink-0 transition-colors ${s.isFollowing
+                      className={`h-[32px] px-5 rounded-[8px] text-[14px] font-semibold shrink-0 transition-colors ${
+                        s.isFollowing || (requestedUsers[s.username] ?? s.isRequested)
                           ? "bg-[var(--ig-secondary-bg)] text-[var(--ig-primary-text)]"
                           : "bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] text-white"
-                        }`}
+                      }`}
                     >
-                      {s.isFollowing ? t.feed.following : t.feed.follow}
+                      {s.isFollowing
+                        ? t.feed.following
+                        : (requestedUsers[s.username] ?? s.isRequested)
+                        ? t.auth.requested
+                        : t.feed.follow}
                     </button>
                   </div>
                 ))}

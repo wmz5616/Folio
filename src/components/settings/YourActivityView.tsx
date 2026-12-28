@@ -410,17 +410,17 @@ export function YourActivityView({
 
         {data?.account && (
           <div className="rounded-[20px] border border-[var(--ig-separator)] divide-y divide-[var(--ig-separator)]/40">
-            <div className="flex items-center justify-between px-5 py-4 text-[14px]">
-              <span className="text-[var(--ig-secondary-text)]">{g.activityJoinedOn}</span>
-              <span className="font-semibold">{formatDate(data.account.createdAt)}</span>
+            <div className="flex items-center justify-between gap-3 px-5 py-4 text-[14px]">
+              <span className="text-[var(--ig-secondary-text)] shrink-0">{g.activityJoinedOn}</span>
+              <span className="font-semibold truncate">{formatDate(data.account.createdAt)}</span>
             </div>
-            <div className="flex items-center justify-between px-5 py-4 text-[14px]">
-              <span className="text-[var(--ig-secondary-text)]">{t.auth.username}</span>
-              <span className="font-semibold">@{data.account.username}</span>
+            <div className="flex items-center justify-between gap-3 px-5 py-4 text-[14px]">
+              <span className="text-[var(--ig-secondary-text)] shrink-0">{t.auth.username}</span>
+              <span className="font-semibold truncate">@{data.account.username}</span>
             </div>
-            <div className="flex items-center justify-between px-5 py-4 text-[14px]">
-              <span className="text-[var(--ig-secondary-text)]">{t.settings.menu.accountPrivacy}</span>
-              <span className="font-semibold">
+            <div className="flex items-center justify-between gap-3 px-5 py-4 text-[14px]">
+              <span className="text-[var(--ig-secondary-text)] shrink-0">{t.settings.menu.accountPrivacy}</span>
+              <span className="font-semibold truncate">
                 {data.account.isPrivate ? t.settings.privacyPage.privateAccount : t.settings.generic.everyone}
               </span>
             </div>

@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useApp } from "@/context/AppContext";
+import { triggerHaptic } from "@/hooks/useMobileGestures";
 import { UserAvatar } from "@/components/common/UserAvatar";
 import { RichCaption } from "@/components/common/RichCaption";
 import {
@@ -35,14 +36,35 @@ function ReelItem({
   const { user, isIOS, openPostModal, openShareModal, t, locale } = useApp();
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const tapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const heartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [paused, setPaused] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
   const [isLiked, setIsLiked] = useState(reel.isLiked);
   const [likeCount, setLikeCount] = useState(reel.likeCount);
   const [isBookmarked, setIsBookmarked] = useState(reel.isBookmarked);
+  const authorIsRequested = Boolean(
+    (reel.author as { isRequested?: boolean }).isRequested
+  );
   const [isFollowing, setIsFollowing] = useState(Boolean(reel.author.isFollowing));
+  const [isRequested, setIsRequested] = useState(authorIsRequested);
+
+  useEffect(() => {
+    setIsFollowing(Boolean(reel.author.isFollowing));
+    setIsRequested(authorIsRequested);
+  }, [reel.author.isFollowing, authorIsRequested]);
   const [showTranslated, setShowTranslated] = useState(false);
+  const [showHeartBurst, setShowHeartBurst] = useState(false);
+  const [heartBurstId, setHeartBurstId] = useState(0);
+  const [likeAnimating, setLikeAnimating] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (tapTimerRef.current) clearTimeout(tapTimerRef.current);
+      if (heartTimerRef.current) clearTimeout(heartTimerRef.current);
+    };
+  }, []);
 
   const shareCount = Math.max(1, Math.round(likeCount * 0.06) + reel.commentCount);
 
@@ -84,14 +106,20 @@ function ReelItem({
     }
   };
 
-  const toggleLike = async () => {
+  const toggleLike = async (forceLike = false) => {
     if (!user) {
       router.push("/login");
       return;
     }
-    const next = !isLiked;
+    if (forceLike && isLiked) return;
+    const next = forceLike ? true : !isLiked;
+    if (!forceLike) {
+      triggerHaptic(12);
+    }
     setIsLiked(next);
     setLikeCount((c) => Math.max(0, c + (next ? 1 : -1)));
+    setLikeAnimating(true);
+    setTimeout(() => setLikeAnimating(false), 350);
     const res = await fetch(`/api/posts/${reel.id}/like`, { method: "POST" });
     if (res.ok) {
       const data = await res.json();
@@ -100,11 +128,39 @@ function ReelItem({
     }
   };
 
+  const handleDoubleTapLike = () => {
+    triggerHaptic(15);
+    setHeartBurstId((id) => id + 1);
+    setShowHeartBurst(true);
+    if (heartTimerRef.current) clearTimeout(heartTimerRef.current);
+    heartTimerRef.current = setTimeout(() => {
+      setShowHeartBurst(false);
+      heartTimerRef.current = null;
+    }, 850);
+    if (!isLiked) {
+      void toggleLike(true);
+    }
+  };
+
+  const handleMediaTap = () => {
+    if (tapTimerRef.current) {
+      clearTimeout(tapTimerRef.current);
+      tapTimerRef.current = null;
+      handleDoubleTapLike();
+      return;
+    }
+    tapTimerRef.current = setTimeout(() => {
+      tapTimerRef.current = null;
+      togglePlay();
+    }, 250);
+  };
+
   const toggleBookmark = async () => {
     if (!user) {
       router.push("/login");
       return;
     }
+    triggerHaptic(10);
     setIsBookmarked((b) => !b);
     await fetch(`/api/posts/${reel.id}/bookmark`, { method: "POST" });
   };
@@ -114,10 +170,25 @@ function ReelItem({
       router.push("/login");
       return;
     }
-    setIsFollowing((f) => !f);
-    await fetch(`/api/users/${encodeURIComponent(reel.author.username)}/follow`, {
+    const wasFollowing = isFollowing;
+    const wasRequested = isRequested;
+    if (reel.author.isPrivate && !wasFollowing) {
+      setIsRequested(!wasRequested);
+    } else {
+      setIsFollowing(!wasFollowing);
+      setIsRequested(false);
+    }
+    const res = await fetch(`/api/users/${encodeURIComponent(reel.author.username)}/follow`, {
       method: "POST",
     });
+    if (res.ok) {
+      const data = await res.json();
+      setIsFollowing(Boolean(data.isFollowing));
+      setIsRequested(Boolean(data.isRequested));
+    } else {
+      setIsFollowing(wasFollowing);
+      setIsRequested(wasRequested);
+    }
   };
 
   return (
@@ -149,9 +220,17 @@ function ReelItem({
               <button
                 type="button"
                 onClick={toggleFollow}
-                className="text-[14px] font-semibold text-[var(--ig-link-text)] hover:text-[var(--ig-link-hover)] shrink-0 ml-1"
+                className={`text-[14px] font-semibold shrink-0 ml-1 ${
+                  isFollowing || isRequested
+                    ? "text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)]"
+                    : "text-[var(--ig-link-text)] hover:text-[var(--ig-link-hover)]"
+                }`}
               >
-                {isFollowing ? t.feed.following : t.feed.follow}
+                {isFollowing
+                  ? t.feed.following
+                  : isRequested
+                  ? t.auth.requested
+                  : t.feed.follow}
               </button>
             )}
           </div>
@@ -221,7 +300,7 @@ function ReelItem({
                   setVideoReady(true);
                 }
               }}
-              onClick={togglePlay}
+              onClick={handleMediaTap}
               className={`relative z-[1] w-full h-full ${isLandscape ? "object-contain" : "object-cover"
                 } cursor-pointer transition-opacity duration-200 ${videoReady ? "opacity-100" : "opacity-0"
                 }`}
@@ -230,8 +309,29 @@ function ReelItem({
             <img
               src={media?.mediaUrl}
               alt={reel.caption || reel.author.username}
-              className="relative z-[1] w-full h-full object-cover"
+              onClick={handleMediaTap}
+              className="relative z-[1] w-full h-full object-cover cursor-pointer"
             />
+          )}
+
+          {showHeartBurst && (
+            <div
+              key={heartBurstId}
+              className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
+            >
+              <div className="relative animate-ig-heart-burst">
+                <HeartIcon
+                  size={104}
+                  active
+                  className="text-[#ff4d8d]/50 blur-[8px] scale-110"
+                />
+                <HeartIcon
+                  size={96}
+                  active
+                  className="absolute inset-0 m-auto text-white drop-shadow-[0_6px_22px_rgba(255,48,108,0.85)]"
+                />
+              </div>
+            </div>
           )}
 
           {paused && media?.mediaType === "VIDEO" && (
@@ -256,7 +356,9 @@ function ReelItem({
           {/* Official Mobile / Tablet Bottom-Left Info Overlay */}
           <div
             className={`lg:hidden absolute bottom-0 left-0 right-0 pt-24 ${
-              isIOS ? "pb-[calc(86px+env(safe-area-inset-bottom,0px))]" : "pb-4"
+              isIOS
+                ? "pb-[calc(86px+env(safe-area-inset-bottom,0px))] md:pb-4"
+                : "pb-4"
             } pl-4 pr-16 bg-gradient-to-t from-black/80 via-black/30 to-transparent text-white z-[5] pointer-events-none`}
           >
             <div className="flex items-center gap-2.5 mb-2 pointer-events-auto">
@@ -276,7 +378,11 @@ function ReelItem({
                   onClick={toggleFollow}
                   className="h-[30px] px-3.5 rounded-[8px] border border-white/55 text-[14px] font-semibold text-white hover:bg-white/10 shrink-0 ml-1"
                 >
-                  {isFollowing ? t.feed.following : t.feed.follow}
+                  {isFollowing
+                    ? t.feed.following
+                    : isRequested
+                    ? t.auth.requested
+                    : t.feed.follow}
                 </button>
               )}
             </div>
@@ -311,15 +417,17 @@ function ReelItem({
           {/* Official Mobile Right Floating Action Column (inside video frame) */}
           <div
             className={`md:hidden absolute right-3 ${
-              isIOS ? "bottom-[calc(88px+env(safe-area-inset-bottom,0px))]" : "bottom-5"
+              isIOS ? "bottom-[calc(86px+env(safe-area-inset-bottom,0px))]" : "bottom-5"
             } z-10 flex flex-col items-center gap-4 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.75)]`}
           >
             <button
               type="button"
-              onClick={toggleLike}
-              className="flex flex-col items-center gap-1 active:scale-95"
+              onClick={() => toggleLike(false)}
+              className="flex flex-col items-center gap-1 active:scale-90 transition-transform"
             >
-              <HeartIcon size={26} active={isLiked} red={isLiked} />
+              <span className={likeAnimating ? "animate-ig-like-bounce inline-flex" : "inline-flex"}>
+                <HeartIcon size={26} active={isLiked} red={isLiked} />
+              </span>
               <span className="text-[12px] font-semibold">
                 {formatCount(likeCount, locale)}
               </span>
@@ -328,7 +436,7 @@ function ReelItem({
             <button
               type="button"
               onClick={() => openPostModal(reel.id)}
-              className="flex flex-col items-center gap-1 active:scale-95"
+              className="flex flex-col items-center gap-1 active:scale-90 transition-transform"
             >
               <CommentIcon size={26} />
               <span className="text-[12px] font-semibold">
@@ -339,7 +447,7 @@ function ReelItem({
             <button
               type="button"
               onClick={() => openShareModal(reel)}
-              className="flex flex-col items-center gap-1 active:scale-95"
+              className="flex flex-col items-center gap-1 active:scale-90 transition-transform"
             >
               <ShareIcon size={26} />
               <span className="text-[12px] font-semibold">
@@ -350,7 +458,7 @@ function ReelItem({
             <button
               type="button"
               onClick={toggleBookmark}
-              className="flex flex-col items-center gap-1 active:scale-95"
+              className="flex flex-col items-center gap-1 active:scale-90 transition-transform"
             >
               <BookmarkIcon size={24} active={isBookmarked} />
             </button>
@@ -358,7 +466,7 @@ function ReelItem({
             <button
               type="button"
               onClick={() => openPostModal(reel.id)}
-              className="active:scale-95"
+              className="active:scale-90 transition-transform"
             >
               <EllipsisIcon size={22} />
             </button>
@@ -385,10 +493,12 @@ function ReelItem({
           <div className="flex flex-col items-center gap-5 pb-3 text-[var(--ig-primary-text)] shrink-0">
             <button
               type="button"
-              onClick={toggleLike}
-              className="flex flex-col items-center gap-1 hover:opacity-70"
+              onClick={() => toggleLike(false)}
+              className="flex flex-col items-center gap-1 hover:opacity-70 active:scale-90 transition-transform"
             >
-              <HeartIcon size={26} active={isLiked} red={isLiked} />
+              <span className={likeAnimating ? "animate-ig-like-bounce inline-flex" : "inline-flex"}>
+                <HeartIcon size={26} active={isLiked} red={isLiked} />
+              </span>
               <span className="text-[13px] font-medium">
                 {formatCount(likeCount, locale)}
               </span>

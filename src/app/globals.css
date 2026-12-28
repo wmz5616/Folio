@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 :root,
 [data-theme="dark"] {
@@ -33,6 +34,7 @@
   --ig-like-red: #ff3040;
   --ig-badge-red: #ff3040;
   --ig-destructive: #ed4956;
+  --ig-success: #2dd46c;
   --ig-ring-seen: #363c44;
   --ig-overlay: rgba(0, 0, 0, 0.72);
   --ig-message-self: #4a5df9;
@@ -73,6 +75,7 @@
   --ig-like-red: #ff3040;
   --ig-badge-red: #ff3040;
   --ig-destructive: #ed4956;
+  --ig-success: #16a34a;
   --ig-ring-seen: #dbdbdb;
   --ig-overlay: rgba(0, 0, 0, 0.65);
   --ig-message-self: #4a5df9;
@@ -261,7 +264,7 @@
     rgba(255, 255, 255, 0) 68%,
     rgba(255, 255, 255, 0.34) 100%
   );
-  --ios-glass-shadow: 0 10px 30px rgba(12, 16, 20, 0.14), 0 2px 8px rgba(12, 16, 20, 0.08);
+  --ios-glass-shadow: 0 10px 30px rgba(12, 16, 20, 0.14), 0 2px 8px rgba(12, 16, 20, 0.08), 0 0 0 0.5px rgba(12, 16, 20, 0.06);
   --ios-glass-lens-bg: rgba(12, 16, 20, 0.08);
   --ios-glass-lens-rim: rgba(255, 255, 255, 0.94);
   --ios-glass-glare: rgba(255, 255, 255, 0.64);

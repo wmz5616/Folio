@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
+import { getBidirectionalBlockedIds, handlePrismaRouteError } from "@/lib/security";
 
 export async function GET() {
   try {
@@ -8,6 +10,27 @@ export async function GET() {
     if (!userId) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+
+    const [blockedSet, followRows] = await Promise.all([
+      getBidirectionalBlockedIds(userId),
+      prisma.follow.findMany({
+        where: { followerId: userId },
+        select: { followingId: true },
+      }),
+    ]);
+    const blockedIds = Array.from(blockedSet);
+    const followedIds = followRows
+      .map((f) => f.followingId)
+      .filter((id) => !blockedSet.has(id));
+
+    const postVisibility: Prisma.PostWhereInput = {
+      ...(blockedIds.length > 0 ? { authorId: { notIn: blockedIds } } : {}),
+      OR: [
+        { authorId: userId },
+        { author: { isPrivate: false } },
+        ...(followedIds.length > 0 ? [{ authorId: { in: followedIds } }] : []),
+      ],
+    };
 
     const [account, posts, likes, comments, searches] = await Promise.all([
       prisma.user.findUnique({
@@ -38,7 +61,7 @@ export async function GET() {
         },
       }),
       prisma.like.findMany({
-        where: { userId },
+        where: { userId, post: postVisibility },
         orderBy: { createdAt: "desc" },
         take: 60,
         include: {
@@ -51,7 +74,7 @@ export async function GET() {
         },
       }),
       prisma.comment.findMany({
-        where: { authorId: userId },
+        where: { authorId: userId, post: postVisibility },
         orderBy: { createdAt: "desc" },
         take: 60,
         include: {
@@ -106,8 +129,7 @@ export async function GET() {
       })),
     });
   } catch (err) {
-    console.error("GET /api/users/activity error:", err);
-    return NextResponse.json({ error: "Failed to load activity" }, { status: 500 });
+    return handlePrismaRouteError(err, "Failed to load activity");
   }
 }
 

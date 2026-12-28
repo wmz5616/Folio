@@ -112,9 +112,9 @@ export default function BlockedAccountsPage() {
           {candidates.map((u) => (
             <div
               key={u.id}
-              className="flex items-center justify-between py-2 px-2 rounded-[10px] hover:bg-[var(--ig-hover-bg)]"
+              className="flex items-center justify-between gap-3 py-2 px-2 rounded-[10px] hover:bg-[var(--ig-hover-bg)]"
             >
-              <div className="flex items-center gap-3 min-w-0">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
                 <UserAvatar src={u.avatarUrl} alt={u.username} size={44} />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1 text-[14px] font-semibold truncate">
@@ -129,7 +129,7 @@ export default function BlockedAccountsPage() {
               <button
                 type="button"
                 onClick={() => handleBlock(u)}
-                className="px-4 h-[32px] rounded-[8px] bg-[var(--ig-secondary-button)] hover:bg-[var(--ig-secondary-button-hover)] text-[13px] font-semibold text-[var(--ig-primary-text)] cursor-pointer"
+                className="shrink-0 px-4 h-[32px] rounded-[8px] bg-[var(--ig-secondary-button)] hover:bg-[var(--ig-secondary-button-hover)] text-[13px] font-semibold text-[var(--ig-primary-text)] cursor-pointer"
               >
                 {b.block}
               </button>
@@ -153,9 +153,9 @@ export default function BlockedAccountsPage() {
           {blocked.map((u) => (
             <div
               key={u.id}
-              className="flex items-center justify-between py-2.5 px-2 rounded-[10px] hover:bg-[var(--ig-hover-bg)]"
+              className="flex items-center justify-between gap-3 py-2.5 px-2 rounded-[10px] hover:bg-[var(--ig-hover-bg)]"
             >
-              <div className="flex items-center gap-3 min-w-0">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
                 <UserAvatar src={u.avatarUrl} alt={u.username} size={44} />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1 text-[14px] font-semibold truncate">
@@ -170,7 +170,7 @@ export default function BlockedAccountsPage() {
               <button
                 type="button"
                 onClick={() => handleUnblock(u.id)}
-                className="px-4 h-[32px] rounded-[8px] bg-[var(--ig-secondary-button)] hover:bg-[var(--ig-secondary-button-hover)] text-[13px] font-semibold text-[var(--ig-primary-text)] cursor-pointer"
+                className="shrink-0 px-4 h-[32px] rounded-[8px] bg-[var(--ig-secondary-button)] hover:bg-[var(--ig-secondary-button-hover)] text-[13px] font-semibold text-[var(--ig-primary-text)] cursor-pointer"
               >
                 {b.unblock}
               </button>

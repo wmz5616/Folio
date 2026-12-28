@@ -8,8 +8,19 @@ import { getBidirectionalBlockedIds, handlePrismaRouteError } from "@/lib/securi
 export async function GET() {
   try {
     const currentUserId = await getCurrentUserId();
-    const blockedSet = await getBidirectionalBlockedIds(currentUserId);
+    const [blockedSet, followRows] = await Promise.all([
+      getBidirectionalBlockedIds(currentUserId),
+      currentUserId
+        ? prisma.follow.findMany({
+            where: { followerId: currentUserId },
+            select: { followingId: true },
+          })
+        : Promise.resolve([]),
+    ]);
     const blockedIds = Array.from(blockedSet);
+    const followedIds = followRows
+      .map((f) => f.followingId)
+      .filter((id) => !blockedSet.has(id));
 
     const rows = await prisma.post.findMany({
       where: {
@@ -17,7 +28,12 @@ export async function GET() {
         ...(blockedIds.length > 0 ? { authorId: { notIn: blockedIds } } : {}),
         OR: [
           { author: { isPrivate: false } },
-          ...(currentUserId ? [{ authorId: currentUserId }] : []),
+          ...(currentUserId
+            ? [
+                { authorId: currentUserId },
+                ...(followedIds.length > 0 ? [{ authorId: { in: followedIds } }] : []),
+              ]
+            : []),
         ],
       },
       orderBy: { createdAt: "desc" },

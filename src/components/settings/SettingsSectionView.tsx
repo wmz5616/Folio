@@ -113,11 +113,11 @@ export function SettingsSectionView({ sectionKey }: SectionProps) {
                 key={opt.value}
                 type="button"
                 onClick={() => patchSettings({ [field]: opt.value })}
-                className="flex items-center justify-between w-full py-2.5 px-2 rounded-[10px] hover:bg-[var(--ig-hover-bg)] text-[15px] text-[var(--ig-primary-text)] cursor-pointer transition-colors"
+                className="flex items-center justify-between gap-3 w-full py-2.5 px-2 rounded-[10px] hover:bg-[var(--ig-hover-bg)] text-[15px] text-[var(--ig-primary-text)] text-left cursor-pointer transition-colors"
               >
-                <span>{opt.label}</span>
+                <span className="min-w-0 break-words">{opt.label}</span>
                 <span
-                  className={`w-[24px] h-[24px] rounded-full flex items-center justify-center ${
+                  className={`w-[24px] h-[24px] rounded-full shrink-0 flex items-center justify-center ${
                     checked
                       ? "bg-[var(--ig-primary-text)] text-[var(--ig-primary-bg)]"
                       : "border border-[var(--ig-secondary-text)]/55"
@@ -201,14 +201,14 @@ export function SettingsSectionView({ sectionKey }: SectionProps) {
           </div>
         </form>
 
-        <div className="flex items-center justify-between p-5 rounded-[20px] border border-[var(--ig-separator)]">
-          <div>
+        <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 p-5 rounded-[20px] border border-[var(--ig-separator)]">
+          <div className="min-w-0">
             <div className="text-[15px] font-semibold">{t.editProfile.appearance}</div>
             <div className="text-[13px] text-[var(--ig-secondary-text)] mt-0.5">
               {t.editProfile.appearanceDesc}
             </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex gap-2 shrink-0">
             {(["dark", "light"] as const).map((mode) => (
               <button
                 key={mode}
@@ -505,9 +505,9 @@ export function SettingsSectionView({ sectionKey }: SectionProps) {
         </div>
         <div className="rounded-[20px] border border-[var(--ig-separator)] divide-y divide-[var(--ig-separator)]/40">
           {[g.statusItem1, g.statusItem2, g.statusItem3].map((item) => (
-            <div key={item} className="flex items-center justify-between px-5 py-4 text-[14px]">
-              <span>{item}</span>
-              <span className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-500 flex items-center justify-center">
+            <div key={item} className="flex items-center justify-between gap-3 px-5 py-4 text-[14px]">
+              <span className="min-w-0">{item}</span>
+              <span className="w-6 h-6 rounded-full bg-emerald-500/20 text-[var(--ig-success)] flex items-center justify-center shrink-0">
                 <SettingsCheckIcon size={13} />
               </span>
             </div>

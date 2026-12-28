@@ -57,33 +57,44 @@ export async function GET() {
     ]);
 
     const actorIds = Array.from(new Set(rows.map((r) => r.actorId)));
-    const myFollows =
+    const [myFollows, myRequests] =
       actorIds.length > 0
-        ? await prisma.follow.findMany({
-            where: { followerId: userId, followingId: { in: actorIds } },
-            select: { followingId: true },
-          })
-        : [];
+        ? await Promise.all([
+            prisma.follow.findMany({
+              where: { followerId: userId, followingId: { in: actorIds } },
+              select: { followingId: true },
+            }),
+            prisma.followRequest.findMany({
+              where: { requesterId: userId, targetId: { in: actorIds } },
+              select: { targetId: true },
+            }),
+          ])
+        : [[], []];
     const followingSet = new Set(myFollows.map((f) => f.followingId));
+    const requestedSet = new Set(myRequests.map((r) => r.targetId));
 
-    const notifications: NotificationDTO[] = rows.map((r) => ({
-      id: r.id,
-      type: r.type,
-      isRead: r.isRead,
-      createdAt: r.createdAt.toISOString(),
-      actor: {
+    const notifications: NotificationDTO[] = rows.map((r) => {
+      const actor: NotificationDTO["actor"] & { isRequested: boolean } = {
         ...r.actor,
         isFollowing: followingSet.has(r.actor.id),
-      },
-      post: r.post
-        ? {
-            id: r.post.id,
-            thumbnailUrl:
-              r.post.media[0]?.thumbnailUrl || r.post.media[0]?.mediaUrl || "",
-          }
-        : null,
-      comment: r.comment,
-    }));
+        isRequested: requestedSet.has(r.actor.id),
+      };
+      return {
+        id: r.id,
+        type: r.type,
+        isRead: r.isRead,
+        createdAt: r.createdAt.toISOString(),
+        actor,
+        post: r.post
+          ? {
+              id: r.post.id,
+              thumbnailUrl:
+                r.post.media[0]?.thumbnailUrl || r.post.media[0]?.mediaUrl || "",
+            }
+          : null,
+        comment: r.comment,
+      };
+    });
 
     return NextResponse.json({ notifications, unreadCount });
   } catch (err) {

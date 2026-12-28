@@ -8,6 +8,7 @@ import {
   readJsonBody,
   canAccessUserContent,
   getBidirectionalBlockedIds,
+  isBlockedBetween,
   handlePrismaRouteError,
 } from "@/lib/security";
 import type { CommentDTO, UserSettingsData } from "@/types/instagram";
@@ -60,7 +61,13 @@ export async function GET(
           },
         },
         _count: {
-          select: { likes: true, replies: true },
+          select: {
+            likes: true,
+            replies:
+              blockedArray.length > 0
+                ? { where: { authorId: { notIn: blockedArray } } }
+                : true,
+          },
         },
         replies: {
           where: blockedArray.length > 0 ? { authorId: { notIn: blockedArray } } : undefined,
@@ -198,6 +205,9 @@ export async function POST(
       });
       if (!parent || parent.postId !== postId || parent.parentId !== null) {
         return NextResponse.json({ error: "Invalid parent comment" }, { status: 400 });
+      }
+      if (await isBlockedBetween(userId, parent.authorId)) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
       parentAuthorId = parent.authorId;
     }

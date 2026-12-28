@@ -116,6 +116,14 @@ export async function POST(
               ],
             },
           }),
+          prisma.followRequest.deleteMany({
+            where: {
+              OR: [
+                { requesterId: userId, targetId },
+                { requesterId: targetId, targetId: userId },
+              ],
+            },
+          }),
         ]);
       }
     }

@@ -75,11 +75,12 @@ export async function GET(
       .filter((u) => !blockedSet.has(u.id));
     const userIds = users.map((u) => u.id);
     let followingSet = new Set<string>();
+    let requestedSet = new Set<string>();
     const activeStoryMap = new Map<string, string[]>();
     const viewedStorySet = new Set<string>();
 
     if (userIds.length > 0) {
-      const [myFollows, activeStories] = await Promise.all([
+      const [myFollows, myRequests, activeStories] = await Promise.all([
         currentUserId
           ? prisma.follow.findMany({
               where: {
@@ -87,6 +88,15 @@ export async function GET(
                 followingId: { in: userIds },
               },
               select: { followingId: true },
+            })
+          : Promise.resolve([]),
+        currentUserId
+          ? prisma.followRequest.findMany({
+              where: {
+                requesterId: currentUserId,
+                targetId: { in: userIds },
+              },
+              select: { targetId: true },
             })
           : Promise.resolve([]),
         prisma.story.findMany({
@@ -99,6 +109,7 @@ export async function GET(
       ]);
 
       followingSet = new Set(myFollows.map((f) => f.followingId));
+      requestedSet = new Set(myRequests.map((r) => r.targetId));
 
       for (const s of activeStories) {
         const list = activeStoryMap.get(s.authorId) || [];
@@ -127,6 +138,7 @@ export async function GET(
         return {
           ...u,
           isFollowing: followingSet.has(u.id),
+          isRequested: requestedSet.has(u.id),
           hasActiveStory,
           hasUnreadStory,
         };

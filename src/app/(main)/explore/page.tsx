@@ -45,7 +45,7 @@ interface HistoryEntry {
 function ExploreContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { openPostModal, feedVersion, user, t, locale } = useApp();
+  const { openPostModal, feedVersion, user, isIOS, t, locale } = useApp();
 
   const activeTag = searchParams.get("tag");
   const [posts, setPosts] = useState<PostDTO[]>([]);
@@ -124,49 +124,73 @@ function ExploreContent() {
     await fetch("/api/search/history", { method: "DELETE" });
   };
 
-  return (
-    <div className="w-full max-w-[1440px] mx-auto px-0 md:px-6 pt-3 md:pt-6 pb-8 md:pb-20">
-      <div className="w-full max-w-[591px] mx-auto px-4 md:px-0 mb-3 md:mb-6 flex items-center gap-3">
-        {searchFocused && (
+  const searchBarControls = (
+    <>
+      {searchFocused && (
+        <button
+          type="button"
+          onClick={() => {
+            setSearchFocused(false);
+            setQuery("");
+          }}
+          className="p-1.5 rounded-full hover:bg-[var(--ig-hover-bg)] shrink-0"
+          aria-label={t.explore.backToExplore}
+        >
+          <ChevronLeftIcon size={22} />
+        </button>
+      )}
+
+      <div className="relative flex-1 flex items-center">
+        <span className="absolute left-4 text-[var(--ig-secondary-text)] pointer-events-none">
+          <SearchIcon size={17} />
+        </span>
+        <input
+          type="text"
+          name="explore-search"
+          value={query}
+          onFocus={() => setSearchFocused(true)}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={t.explore.searchPlaceholder}
+          className="w-full h-[36px] md:h-[40px] pl-11 pr-10 rounded-[25px] bg-[var(--ig-secondary-bg)] text-[16px] md:text-[17px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none"
+        />
+        {(query || searchFocused) && (
           <button
             type="button"
             onClick={() => {
-              setSearchFocused(false);
-              setQuery("");
+              if (query) setQuery("");
+              else setSearchFocused(false);
             }}
-            className="p-1.5 rounded-full hover:bg-[var(--ig-hover-bg)] shrink-0"
-            aria-label={t.explore.backToExplore}
+            className="absolute right-3.5 w-4 h-4 rounded-full bg-[var(--ig-secondary-text)] text-[var(--ig-primary-bg)] flex items-center justify-center hover:opacity-80"
           >
-            <ChevronLeftIcon size={22} />
+            <CloseIcon size={10} />
           </button>
         )}
+      </div>
+    </>
+  );
 
-        <div className="relative flex-1 flex items-center">
-          <span className="absolute left-4 text-[var(--ig-secondary-text)] pointer-events-none">
-            <SearchIcon size={17} />
-          </span>
-          <input
-            type="text"
-            name="explore-search"
-            value={query}
-            onFocus={() => setSearchFocused(true)}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t.explore.searchPlaceholder}
-            className="w-full h-[36px] md:h-[40px] pl-11 pr-10 rounded-[25px] bg-[var(--ig-secondary-bg)] text-[16px] md:text-[17px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none"
-          />
-          {(query || searchFocused) && (
-            <button
-              type="button"
-              onClick={() => {
-                if (query) setQuery("");
-                else setSearchFocused(false);
-              }}
-              className="absolute right-3.5 w-4 h-4 rounded-full bg-[var(--ig-secondary-text)] text-[var(--ig-primary-bg)] flex items-center justify-center hover:opacity-80"
-            >
-              <CloseIcon size={10} />
-            </button>
-          )}
+  return (
+    <div
+      className={`w-full max-w-[1440px] mx-auto px-0 md:px-6 pt-0 md:pt-6 ${
+        isIOS ? "pb-12 md:pb-20" : "pb-8 md:pb-20"
+      }`}
+    >
+      {/* Mobile Sticky Search Header (Liquid Glass on iOS + safe-area top padding) */}
+      <header
+        className={`md:hidden sticky top-0 z-20 border-b border-[var(--ig-separator)]/35 mb-2 ${
+          isIOS
+            ? "ios-liquid-glass-header"
+            : "safe-pt bg-[var(--ig-primary-bg)]/95 backdrop-blur-md"
+        }`}
+      >
+        <div className="px-4 py-2.5 flex items-center gap-3">
+          {searchBarControls}
         </div>
+      </header>
+
+      {/* Desktop Search Bar */}
+      <div className="hidden md:flex w-full max-w-[591px] mx-auto px-0 mb-6 items-center gap-3">
+        {searchBarControls}
       </div>
 
       {searchFocused ? (
@@ -347,7 +371,7 @@ function ExploreContent() {
       ) : (
         <div className="w-full max-w-[1060px] mx-auto">
           {activeTag && (
-            <div className="flex items-center justify-between mb-4 px-1">
+            <div className="flex items-center justify-between mb-4 px-4 md:px-1">
               <div>
                 <h1 className="text-xl font-bold">#{activeTag}</h1>
                 <p className="text-xs text-[var(--ig-secondary-text)]">

@@ -30,7 +30,7 @@ export async function DELETE(
 
     await prisma.story.delete({ where: { id } });
     if (story.mediaUrl) {
-      await removeUploadedFile(story.mediaUrl);
+      await removeUploadedFile(story.mediaUrl).catch(() => {});
     }
 
     return NextResponse.json({ ok: true, id });

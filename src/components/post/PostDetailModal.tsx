@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import { useApp } from "@/context/AppContext";
+import { triggerHaptic } from "@/hooks/useMobileGestures";
 import { fmt } from "@/i18n";
 import { UserAvatar } from "@/components/common/UserAvatar";
 import { RichCaption } from "@/components/common/RichCaption";
@@ -42,6 +43,7 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
   const [mobileCaptionExpanded, setMobileCaptionExpanded] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [isFollowingAuthor, setIsFollowingAuthor] = useState(false);
+  const [isRequestedAuthor, setIsRequestedAuthor] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editCaption, setEditCaption] = useState("");
   const [editLocation, setEditLocation] = useState("");
@@ -75,6 +77,9 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
       .then(([postData, commentsData]) => {
         setPost(postData.post || null);
         setIsFollowingAuthor(Boolean(postData.post?.author?.isFollowing));
+        setIsRequestedAuthor(
+          Boolean((postData.post?.author as { isRequested?: boolean } | undefined)?.isRequested)
+        );
         setComments(commentsData.comments || []);
       })
       .finally(() => setLoading(false));
@@ -116,6 +121,7 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
       return;
     }
     if (!post) return;
+    triggerHaptic(12);
     const nextLiked = !post.isLiked;
     setPost({
       ...post,
@@ -131,12 +137,14 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
 
   const toggleBookmark = async () => {
     if (!user || !post) return;
+    triggerHaptic(12);
     setPost({ ...post, isBookmarked: !post.isBookmarked });
     await fetch(`/api/posts/${post.id}/bookmark`, { method: "POST" });
   };
 
   const toggleCommentLike = async (commentId: string, parentId: string | null) => {
     if (!user) return;
+    triggerHaptic(12);
     const res = await fetch(`/api/comments/${commentId}/like`, { method: "POST" });
     if (!res.ok) return;
     const data = await res.json();
@@ -208,14 +216,25 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
 
   const handleToggleFollow = async () => {
     if (!user || !post) return;
-    setIsFollowingAuthor((f) => !f);
+    const wasFollowing = isFollowingAuthor;
+    const wasRequested = isRequestedAuthor;
+    if (post.author.isPrivate && !wasFollowing) {
+      setIsRequestedAuthor(!wasRequested);
+    } else {
+      setIsFollowingAuthor(!wasFollowing);
+      setIsRequestedAuthor(false);
+    }
     const res = await fetch(
       `/api/users/${encodeURIComponent(post.author.username)}/follow`,
       { method: "POST" }
     );
     if (res.ok) {
       const data = await res.json();
-      setIsFollowingAuthor(data.isFollowing);
+      setIsFollowingAuthor(Boolean(data.isFollowing));
+      setIsRequestedAuthor(Boolean(data.isRequested));
+    } else {
+      setIsFollowingAuthor(wasFollowing);
+      setIsRequestedAuthor(wasRequested);
     }
   };
 
@@ -299,25 +318,27 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
       <div
         className={`md:hidden fixed inset-0 ${
           mobileCommentsOpen ? "z-[60]" : "z-[35]"
-        } bg-[var(--ig-primary-bg)] text-[var(--ig-primary-text)] flex flex-col ios-safe-pt`}
+        } bg-[var(--ig-primary-bg)] text-[var(--ig-primary-text)] flex flex-col`}
       >
         {/* Official 44px Mobile Top Bar: `< | 帖子` OR `< | 评论` (when comments view open) */}
-        <header className="min-h-[44px] px-4 border-b border-[var(--ig-separator)]/40 flex items-center justify-between shrink-0 ios-liquid-glass-header">
-          <button
-            type="button"
-            onClick={() => {
-              if (mobileCommentsOpen) setMobileCommentsOpen(false);
-              else onClose();
-            }}
-            aria-label={t.more.back}
-            className="w-8 h-8 -ml-1.5 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
-          >
-            <SettingsBackChevronIcon size={24} />
-          </button>
-          <h1 className="text-[17px] leading-[22px] font-semibold text-[var(--ig-primary-text)]">
-            {mobileCommentsOpen ? t.settings.menu.comments : t.profile.posts}
-          </h1>
-          <span className="w-8" aria-hidden="true" />
+        <header className="ios-liquid-glass-header border-b border-[var(--ig-separator)]/40 shrink-0">
+          <div className="h-[44px] px-4 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => {
+                if (mobileCommentsOpen) setMobileCommentsOpen(false);
+                else onClose();
+              }}
+              aria-label={t.more.back}
+              className="w-8 h-8 -ml-1.5 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
+            >
+              <SettingsBackChevronIcon size={24} />
+            </button>
+            <h1 className="text-[17px] leading-[22px] font-semibold text-[var(--ig-primary-text)]">
+              {mobileCommentsOpen ? t.settings.menu.comments : t.profile.posts}
+            </h1>
+            <span className="w-8" aria-hidden="true" />
+          </div>
         </header>
 
         {loading || !post ? (
@@ -511,45 +532,47 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
             {!post.disableComments && (
               <form
                 onSubmit={submitComment}
-                className="border-t border-[var(--ig-separator)] px-4 pt-2.5 pb-[calc(10px+env(safe-area-inset-bottom,0px))] bg-[var(--ig-primary-bg)] shrink-0"
+                className="border-t border-[var(--ig-separator)] bg-[var(--ig-primary-bg)] safe-pb shrink-0"
               >
-                {replyTarget && (
-                  <div className="flex items-center justify-between text-[12px] text-[var(--ig-secondary-text)] mb-1.5">
-                    <span>
-                      {fmt(t.postModal.replyingTo, { username: replyTarget.username })}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setReplyTarget(null)}
-                      className="font-semibold"
-                    >
-                      {t.postModal.cancel}
-                    </button>
-                  </div>
-                )}
-                <div className="flex items-center gap-3">
-                  <UserAvatar
-                    src={user?.avatarUrl || ""}
-                    alt={user?.username || ""}
-                    size={32}
-                  />
-                  <input
-                    ref={mobileCommentInputRef}
-                    type="text"
-                    value={commentText}
-                    onChange={(e) => setCommentText(e.target.value)}
-                    placeholder={t.postModal.addComment}
-                    className="flex-1 bg-transparent text-[14px] py-1.5 outline-none placeholder:text-[var(--ig-secondary-text)]"
-                  />
-                  {commentText.trim().length > 0 && (
-                    <button
-                      type="submit"
-                      disabled={submitting}
-                      className="text-[14px] font-semibold text-[var(--ig-link-text)] disabled:opacity-40 shrink-0"
-                    >
-                      {t.postModal.post}
-                    </button>
+                <div className="px-4 py-2.5">
+                  {replyTarget && (
+                    <div className="flex items-center justify-between text-[12px] text-[var(--ig-secondary-text)] mb-1.5">
+                      <span>
+                        {fmt(t.postModal.replyingTo, { username: replyTarget.username })}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setReplyTarget(null)}
+                        className="font-semibold"
+                      >
+                        {t.postModal.cancel}
+                      </button>
+                    </div>
                   )}
+                  <div className="flex items-center gap-3">
+                    <UserAvatar
+                      src={user?.avatarUrl || ""}
+                      alt={user?.username || ""}
+                      size={32}
+                    />
+                    <input
+                      ref={mobileCommentInputRef}
+                      type="text"
+                      value={commentText}
+                      onChange={(e) => setCommentText(e.target.value)}
+                      placeholder={t.postModal.addComment}
+                      className="flex-1 bg-transparent text-[14px] py-1.5 outline-none placeholder:text-[var(--ig-secondary-text)]"
+                    />
+                    {commentText.trim().length > 0 && (
+                      <button
+                        type="submit"
+                        disabled={submitting}
+                        className="text-[14px] font-semibold text-[var(--ig-link-text)] disabled:opacity-40 shrink-0"
+                      >
+                        {t.postModal.post}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </form>
             )}
@@ -591,9 +614,13 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
                         <button
                           type="button"
                           onClick={handleToggleFollow}
-                          className="text-[13px] font-semibold text-[var(--ig-link-text)] shrink-0"
+                          className={`text-[13px] font-semibold shrink-0 ${
+                            isRequestedAuthor
+                              ? "text-[var(--ig-secondary-text)]"
+                              : "text-[var(--ig-link-text)]"
+                          }`}
                         >
-                          {t.feed.follow}
+                          {isRequestedAuthor ? t.auth.requested : t.feed.follow}
                         </button>
                       </>
                     )}
@@ -890,9 +917,13 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
                             <button
                               type="button"
                               onClick={handleToggleFollow}
-                              className="font-semibold text-[var(--ig-link-text)] hover:text-[var(--ig-link-hover)]"
+                              className={
+                                isRequestedAuthor
+                                  ? "font-semibold text-[var(--ig-secondary-text)] hover:opacity-80"
+                                  : "font-semibold text-[var(--ig-link-text)] hover:text-[var(--ig-link-hover)]"
+                              }
                             >
-                              {t.feed.follow}
+                              {isRequestedAuthor ? t.auth.requested : t.feed.follow}
                             </button>
                           </>
                         )}
@@ -1197,7 +1228,7 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
           <form
             onSubmit={handleSaveEdit}
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-[440px] bg-[var(--ig-elevated-bg)] text-[var(--ig-primary-text)] rounded-t-2xl sm:rounded-2xl overflow-hidden shadow-2xl"
+            className="w-full sm:max-w-[440px] bg-[var(--ig-elevated-bg)] text-[var(--ig-primary-text)] rounded-t-2xl sm:rounded-2xl overflow-hidden shadow-2xl safe-pb"
           >
             <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--ig-separator)]">
               <button

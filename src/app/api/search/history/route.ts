@@ -2,7 +2,11 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
-import { handlePrismaRouteError, readJsonBody } from "@/lib/security";
+import {
+  getBidirectionalBlockedIds,
+  handlePrismaRouteError,
+  readJsonBody,
+} from "@/lib/security";
 
 const searchHistorySchema = z.object({
   query: z.string().trim().min(1).max(100),
@@ -17,13 +21,19 @@ export async function GET() {
       return NextResponse.json({ history: [] });
     }
 
-    const rows = await prisma.searchHistory.findMany({
-      where: { userId },
-      orderBy: { createdAt: "desc" },
-      take: 12,
-    });
+    const [rows, blockedSet] = await Promise.all([
+      prisma.searchHistory.findMany({
+        where: { userId },
+        orderBy: { createdAt: "desc" },
+        take: 12,
+      }),
+      getBidirectionalBlockedIds(userId),
+    ]);
 
-    const targetIds = rows.map((r) => r.targetId).filter((id): id is string => Boolean(id));
+    const visibleRows = rows.filter((r) => !r.targetId || !blockedSet.has(r.targetId));
+    const targetIds = visibleRows
+      .map((r) => r.targetId)
+      .filter((id): id is string => Boolean(id));
     const users =
       targetIds.length > 0
         ? await prisma.user.findMany({
@@ -39,7 +49,7 @@ export async function GET() {
         : [];
     const userMap = new Map(users.map((u) => [u.id, u]));
 
-    const history = rows.map((r) => ({
+    const history = visibleRows.map((r) => ({
       id: r.id,
       query: r.query,
       type: r.type,

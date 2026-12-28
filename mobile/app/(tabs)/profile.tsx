@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import {
   View,
   Text,
@@ -6,9 +6,12 @@ import {
   TouchableOpacity,
   FlatList,
   StyleSheet,
-  Dimensions,
+  Animated,
+  RefreshControl,
+  useWindowDimensions,
 } from "react-native";
 import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
@@ -26,39 +29,83 @@ interface ProfileData {
 
 interface GridPost {
   id: string;
-  media: Array<{ mediaUrl: string }>;
+  media?: Array<{ mediaUrl: string; thumbnailUrl?: string | null }>;
 }
 
-const TILE_SIZE = Dimensions.get("window").width / 3;
+const SKELETON_ROWS = [0, 1, 2, 3];
+
+function ProfileGridSkeleton() {
+  const { theme } = useTheme();
+  const pulse = useRef(new Animated.Value(0.5)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1, duration: 750, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0.45, duration: 750, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+
+  return (
+    <Animated.View style={{ opacity: pulse }}>
+      {SKELETON_ROWS.map((row) => (
+        <View key={row} style={styles.skeletonRow}>
+          {[0, 1, 2].map((col) => (
+            <View
+              key={col}
+              style={[
+                styles.skeletonTile,
+                { backgroundColor: theme.secondaryBg, borderColor: theme.bg },
+              ]}
+            />
+          ))}
+        </View>
+      ))}
+    </Animated.View>
+  );
+}
 
 export default function ProfileScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const { theme, t } = useTheme();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const tileSize = width / 3;
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [posts, setPosts] = useState<GridPost[]>([]);
   const [saved, setSaved] = useState<GridPost[]>([]);
   const [activeTab, setActiveTab] = useState<"posts" | "saved">("posts");
+  const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  const loadProfile = useCallback(async () => {
+  const loadProfile = useCallback(async (isRefresh = false) => {
     if (!user?.username) return;
-    setRefreshing(true);
-    const { ok, data } = await apiFetch<{
-      profile?: ProfileData;
-      posts?: GridPost[];
-      saved?: GridPost[];
-    }>(`/api/users/${encodeURIComponent(user.username)}`);
-    if (ok) {
-      if (data.profile) setProfile(data.profile);
-      if (Array.isArray(data.posts)) setPosts(data.posts);
-      if (Array.isArray(data.saved)) setSaved(data.saved);
+    if (isRefresh) {
+      setRefreshing(true);
     }
-    setRefreshing(false);
+    try {
+      const { ok, data } = await apiFetch<{
+        profile?: ProfileData;
+        posts?: GridPost[];
+        saved?: GridPost[];
+      }>(`/api/users/${encodeURIComponent(user.username)}`);
+      if (ok) {
+        if (data.profile) setProfile(data.profile);
+        if (Array.isArray(data.posts)) setPosts(data.posts);
+        if (Array.isArray(data.saved)) setSaved(data.saved);
+      }
+    } finally {
+      setInitialLoading(false);
+      setRefreshing(false);
+    }
   }, [user?.username]);
 
   useEffect(() => {
-    loadProfile();
+    loadProfile(false);
   }, [loadProfile]);
 
   const avatarUri = resolveMediaUrl(profile?.avatarUrl || user?.avatarUrl);
@@ -67,11 +114,18 @@ export default function ProfileScreen() {
   return (
     <FlatList
       style={[styles.container, { backgroundColor: theme.bg }]}
-      contentContainerStyle={{ paddingBottom: 108 }}
+      contentContainerStyle={{ paddingBottom: Math.max(108, insets.bottom + 92) }}
       data={activeList}
       numColumns={3}
-      refreshing={refreshing}
-      onRefresh={loadProfile}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => loadProfile(true)}
+          tintColor={theme.text}
+          colors={[theme.text]}
+          progressBackgroundColor={theme.elevated}
+        />
+      }
       keyExtractor={(p) => p.id}
       ListHeaderComponent={
         <View>
@@ -162,18 +216,34 @@ export default function ProfileScreen() {
         </View>
       }
       ListEmptyComponent={
-        <View style={styles.empty}>
-          <Text style={{ color: theme.secondaryText }}>{t.noPosts}</Text>
-        </View>
+        initialLoading ? (
+          <ProfileGridSkeleton />
+        ) : (
+          <View style={styles.empty}>
+            <Text style={{ color: theme.secondaryText }}>{t.noPosts}</Text>
+          </View>
+        )
       }
       renderItem={({ item }) => {
-        const uri = resolveMediaUrl(item.media[0]?.mediaUrl);
+        const firstMedia = item.media?.[0];
+        const uri = resolveMediaUrl(firstMedia?.thumbnailUrl || firstMedia?.mediaUrl);
         return (
           <TouchableOpacity onPress={() => router.push(`/post/${item.id}`)}>
             {uri ? (
-              <Image source={{ uri }} style={[styles.tile, { borderColor: theme.bg }]} />
+              <Image
+                source={{ uri }}
+                style={{ width: tileSize, height: tileSize, borderWidth: 0.5, borderColor: theme.bg }}
+              />
             ) : (
-              <View style={[styles.tile, { backgroundColor: theme.secondaryBg, borderColor: theme.bg }]} />
+              <View
+                style={{
+                  width: tileSize,
+                  height: tileSize,
+                  borderWidth: 0.5,
+                  backgroundColor: theme.secondaryBg,
+                  borderColor: theme.bg,
+                }}
+              />
             )}
           </TouchableOpacity>
         );
@@ -198,6 +268,7 @@ const styles = StyleSheet.create({
   actionBtnText: { fontSize: 13, fontWeight: "600" },
   tabRow: { flexDirection: "row", borderTopWidth: 0.5, borderBottomWidth: 0.5 },
   tabBtn: { flex: 1, height: 44, justifyContent: "center", alignItems: "center" },
-  tile: { width: TILE_SIZE, height: TILE_SIZE, borderWidth: 0.5 },
+  skeletonRow: { flexDirection: "row" },
+  skeletonTile: { flex: 1, aspectRatio: 1, borderWidth: 0.5 },
   empty: { paddingTop: 60, alignItems: "center" },
 });

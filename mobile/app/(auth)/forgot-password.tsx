@@ -7,14 +7,19 @@ import {
   StyleSheet,
   ScrollView,
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Alert,
 } from "react-native";
 import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { apiFetch } from "@/lib/api";
 import { useTheme } from "@/context/ThemeContext";
 
 export default function ForgotPasswordScreen() {
   const router = useRouter();
   const { theme, t, locale } = useTheme();
+  const insets = useSafeAreaInsets();
   const [identifier, setIdentifier] = useState("");
   const [code, setCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -31,7 +36,10 @@ export default function ForgotPasswordScreen() {
   }, [countdown]);
 
   const handleSendCode = async () => {
-    if (!identifier.trim()) return;
+    if (!identifier.trim()) {
+      setError(t.fillAllFields);
+      return;
+    }
     setError("");
     setNotice("");
     setSending(true);
@@ -44,14 +52,22 @@ export default function ForgotPasswordScreen() {
     );
     setSending(false);
     if (!ok) {
-      setError(data.error || "Failed");
+      setError(data.error || t.actionFailed);
       return;
     }
-    setNotice(data.maskedEmail ? `→ ${data.maskedEmail}` : "✓");
+    setNotice(data.maskedEmail ? `${t.codeSent} → ${data.maskedEmail}` : t.codeSent);
     setCountdown(60);
   };
 
   const handleReset = async () => {
+    if (!identifier.trim() || !code.trim() || !newPassword) {
+      setError(t.fillAllFields);
+      return;
+    }
+    if (newPassword.length < 6) {
+      setError(t.passwordTooShort);
+      return;
+    }
     setError("");
     setSubmitting(true);
     const { ok, data } = await apiFetch<{ error?: string }>("/api/auth/reset-password", {
@@ -65,17 +81,31 @@ export default function ForgotPasswordScreen() {
     });
     setSubmitting(false);
     if (!ok) {
-      setError(data.error || "Failed");
+      setError(data.error || t.actionFailed);
       return;
     }
-    router.replace("/(auth)/login");
+    Alert.alert(t.successTitle, t.passwordResetSuccess, [
+      { text: t.confirm, onPress: () => router.replace("/(auth)/login") },
+    ]);
   };
 
   return (
-    <ScrollView
-      contentContainerStyle={[styles.container, { backgroundColor: theme.bg }]}
-      keyboardShouldPersistTaps="handled"
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: theme.bg }}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
+      <ScrollView
+        style={{ flex: 1, backgroundColor: theme.bg }}
+        contentContainerStyle={[
+          styles.container,
+          {
+            backgroundColor: theme.bg,
+            paddingTop: Math.max(40, insets.top + 20),
+            paddingBottom: Math.max(40, insets.bottom + 20),
+          },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
       <Text style={[styles.title, { color: theme.text }]}>{t.resetPassword}</Text>
 
       <TextInput
@@ -98,7 +128,11 @@ export default function ForgotPasswordScreen() {
           onChangeText={(v) => setCode(v.replace(/\D/g, "").slice(0, 6))}
         />
         <TouchableOpacity
-          style={[styles.codeBtn, { backgroundColor: theme.secondaryBg }]}
+          style={[
+            styles.codeBtn,
+            { backgroundColor: theme.secondaryBg },
+            (sending || countdown > 0) && styles.disabled,
+          ]}
           disabled={sending || countdown > 0}
           onPress={handleSendCode}
         >
@@ -122,7 +156,11 @@ export default function ForgotPasswordScreen() {
       {error ? <Text style={[styles.error, { color: theme.danger }]}>{error}</Text> : null}
 
       <TouchableOpacity
-        style={[styles.primaryBtn, { backgroundColor: theme.primaryButton }]}
+        style={[
+          styles.primaryBtn,
+          { backgroundColor: theme.primaryButton },
+          submitting && styles.disabled,
+        ]}
         disabled={submitting}
         onPress={handleReset}
       >
@@ -136,7 +174,8 @@ export default function ForgotPasswordScreen() {
       <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
         <Text style={[styles.backText, { color: theme.primary }]}>{t.backToLogin}</Text>
       </TouchableOpacity>
-    </ScrollView>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -151,6 +190,7 @@ const styles = StyleSheet.create({
   error: { fontSize: 13, textAlign: "center" },
   primaryBtn: { height: 46, borderRadius: 23, justifyContent: "center", alignItems: "center", marginTop: 6 },
   primaryBtnText: { color: "#fff", fontSize: 15, fontWeight: "600" },
+  disabled: { opacity: 0.5 },
   backBtn: { alignItems: "center", marginTop: 12 },
   backText: { fontSize: 14, fontWeight: "600" },
 });

@@ -26,7 +26,7 @@ export function SettingsFooter() {
       </div>
       <div className="flex items-center justify-center gap-4 mt-4 text-[12px] text-[var(--ig-secondary-text)]">
         <LanguageSelect placement="up" />
-        <span>© 2026 Instagram from Meta</span>
+        <span>{t.auth.footerNote}</span>
       </div>
     </footer>
   );

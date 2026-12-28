@@ -27,6 +27,7 @@ export function NotificationsDrawer() {
   const [followRequests, setFollowRequests] = useState<
     Array<{ id: string; requester: UserSummary }>
   >([]);
+  const [requestedUsers, setRequestedUsers] = useState<Record<string, boolean>>({});
   const [filter, setFilter] = useState<NotifFilter>("all");
   const [loading, setLoading] = useState(false);
 
@@ -93,16 +94,21 @@ export function NotificationsDrawer() {
   };
 
   const toggleFollow = async (username: string) => {
+    const res = await fetch(`/api/users/${encodeURIComponent(username)}/follow`, {
+      method: "POST",
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    const nextFollowing = Boolean(data.isFollowing);
+    const nextRequested = Boolean(data.isRequested);
+    setRequestedUsers((prev) => ({ ...prev, [username]: nextRequested }));
     setNotifications((prev) =>
       prev.map((n) =>
         n.actor.username === username
-          ? { ...n, actor: { ...n.actor, isFollowing: !n.actor.isFollowing } }
+          ? { ...n, actor: { ...n.actor, isFollowing: nextFollowing } }
           : n
       )
     );
-    await fetch(`/api/users/${encodeURIComponent(username)}/follow`, {
-      method: "POST",
-    });
   };
 
   if (!isOpen) return null;
@@ -178,16 +184,28 @@ export function NotificationsDrawer() {
       </div>
 
       {n.type === "FOLLOW" ? (
-        <button
-          type="button"
-          onClick={() => toggleFollow(n.actor.username)}
-          className={`h-[32px] px-4 rounded-[8px] text-[14px] font-semibold shrink-0 transition-colors ${n.actor.isFollowing
-              ? "bg-[var(--ig-secondary-bg)] hover:bg-[var(--ig-highlight-hover)] text-[var(--ig-primary-text)]"
-              : "bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] text-white"
-            }`}
-        >
-          {n.actor.isFollowing ? t.feed.following : t.feed.follow}
-        </button>
+        (() => {
+          const isReq =
+            requestedUsers[n.actor.username] ??
+            Boolean((n.actor as { isRequested?: boolean }).isRequested);
+          return (
+            <button
+              type="button"
+              onClick={() => toggleFollow(n.actor.username)}
+              className={`h-[32px] px-4 rounded-[8px] text-[14px] font-semibold shrink-0 transition-colors ${
+                n.actor.isFollowing || isReq
+                  ? "bg-[var(--ig-secondary-bg)] hover:bg-[var(--ig-highlight-hover)] text-[var(--ig-primary-text)]"
+                  : "bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] text-white"
+              }`}
+            >
+              {n.actor.isFollowing
+                ? t.feed.following
+                : isReq
+                ? t.auth.requested
+                : t.feed.follow}
+            </button>
+          );
+        })()
       ) : n.post?.thumbnailUrl ? (
         <button
           type="button"
@@ -199,7 +217,7 @@ export function NotificationsDrawer() {
         >
           <img
             src={n.post.thumbnailUrl}
-            alt="Post"
+            alt=""
             className="w-full h-full object-cover"
           />
         </button>
@@ -213,20 +231,19 @@ export function NotificationsDrawer() {
         className="fixed inset-0 z-30"
         onClick={() => setActiveDrawer(null)}
       />
-      <div className="fixed top-0 bottom-0 left-0 md:left-[72px] w-full max-w-[460px] z-40 bg-[var(--ig-primary-bg)] border-r border-[var(--ig-separator)] flex flex-col">
-        <button
-          type="button"
-          onClick={() => setActiveDrawer(null)}
-          aria-label={t.feed.cancel}
-          className="absolute top-4 right-4 p-1.5 text-[var(--ig-primary-text)] hover:opacity-70"
-        >
-          <CloseIcon size={18} />
-        </button>
-
-        <div className="px-6 pt-8 pb-4">
-          <h2 className="text-[25px] leading-[30px] font-bold tracking-tight">
+      <div className="fixed top-0 bottom-0 left-0 md:left-[72px] w-full max-w-[460px] z-[45] md:z-40 safe-pt bg-[var(--ig-primary-bg)] border-r border-[var(--ig-separator)] flex flex-col">
+        <div className="px-6 pt-5 md:pt-8 pb-4 flex items-center justify-between gap-3 shrink-0">
+          <h2 className="text-[25px] leading-[30px] font-bold tracking-tight truncate">
             {t.notifications.title}
           </h2>
+          <button
+            type="button"
+            onClick={() => setActiveDrawer(null)}
+            aria-label={t.feed.cancel}
+            className="p-1.5 -mr-1.5 text-[var(--ig-primary-text)] hover:opacity-70 shrink-0"
+          >
+            <CloseIcon size={18} />
+          </button>
         </div>
 
         {user && (
@@ -257,7 +274,7 @@ export function NotificationsDrawer() {
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto pb-8">
+        <div className="flex-1 overflow-y-auto pb-[calc(92px+env(safe-area-inset-bottom,0px))] md:pb-8">
           {!user ? (
             <div className="flex flex-col items-center justify-center h-[280px] gap-3 px-6 text-center">
               <p className="text-sm text-[var(--ig-secondary-text)]">
@@ -302,7 +319,7 @@ export function NotificationsDrawer() {
                       <Link
                         href={`/${encodeURIComponent(req.requester.username)}`}
                         onClick={() => setActiveDrawer(null)}
-                        className="flex items-center gap-3 min-w-0"
+                        className="flex items-center gap-3 min-w-0 flex-1"
                       >
                         <UserAvatar
                           src={req.requester.avatarUrl}

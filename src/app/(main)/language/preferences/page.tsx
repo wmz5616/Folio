@@ -86,11 +86,11 @@ export default function LanguagePreferencesPage() {
         />
       </div>
 
-      {/* Scrollable 476px Language List */}
+      {/* Scrollable Language List (adaptive on mobile, 476px on desktop lg+) */}
       <div
         role="radiogroup"
         aria-label={t.settings.languagePage.appLanguage}
-        className="h-[476px] overflow-y-auto pr-2 divide-y divide-transparent"
+        className="max-h-[calc(100dvh-300px)] min-h-[260px] lg:h-[476px] lg:max-h-none overflow-y-auto pr-2 divide-y divide-transparent"
       >
         {orderedLanguages.length === 0 ? (
           <div className="py-10 text-center text-[14px] text-[var(--ig-secondary-text)]">
@@ -119,7 +119,7 @@ export default function LanguagePreferencesPage() {
                     {lang.nativeName}
                   </span>
                   {savedCode === lang.code && (
-                    <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                    <span className="text-[11px] text-[var(--ig-success)] font-medium shrink-0">
                       {t.settings.languagePage.saved}
                     </span>
                   )}

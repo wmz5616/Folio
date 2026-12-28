@@ -4,7 +4,6 @@ import React, { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { useApp } from "@/context/AppContext";
-import { PostDetailModal } from "@/components/post/PostDetailModal";
 import {
   HeartIcon,
   CommentIcon,
@@ -17,11 +16,10 @@ import type { PostDTO } from "@/types/instagram";
 export default function HashtagExplorePage() {
   const params = useParams();
   const rawTag = typeof params?.tag === "string" ? decodeURIComponent(params.tag) : "";
-  const { user, openPostModal, t } = useApp();
+  const { openPostModal, t } = useApp();
 
   const [posts, setPosts] = useState<PostDTO[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activePostId, setActivePostId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!rawTag) return;
@@ -37,24 +35,26 @@ export default function HashtagExplorePage() {
 
   return (
     <div className="max-w-[935px] mx-auto pb-8">
-      <div className="md:hidden sticky top-0 z-20 min-h-[44px] ios-liquid-glass-header border-b border-[var(--ig-separator)]/35 px-4 flex items-center justify-between">
-        <Link
-          href="/explore"
-          className="w-8 h-8 -ml-1.5 flex items-center justify-center text-[var(--ig-primary-text)]"
-          aria-label="Back"
-        >
-          <ChevronLeftIcon size={22} />
-        </Link>
-        <span className="text-[16px] font-semibold truncate">#{rawTag}</span>
-        <span className="w-8" />
+      <div className="md:hidden sticky top-0 z-20 ios-liquid-glass-header border-b border-[var(--ig-separator)]/35">
+        <div className="h-[44px] px-4 flex items-center justify-between gap-2">
+          <Link
+            href="/explore"
+            className="w-8 h-8 -ml-1.5 flex items-center justify-center text-[var(--ig-primary-text)] shrink-0"
+            aria-label={t.more.back}
+          >
+            <ChevronLeftIcon size={22} />
+          </Link>
+          <span className="text-[16px] font-semibold truncate">#{rawTag}</span>
+          <span className="w-8 shrink-0" />
+        </div>
       </div>
 
       <div className="px-4 py-6 sm:py-8">
-      <div className="flex items-center gap-4 mb-8">
+      <div className="flex items-center gap-4 mb-8 min-w-0">
         <Link
           href="/explore"
-          className="hidden md:flex w-9 h-9 rounded-full items-center justify-center hover:bg-[var(--ig-hover-bg)] transition-colors"
-          aria-label="Back"
+          className="hidden md:flex w-9 h-9 rounded-full items-center justify-center hover:bg-[var(--ig-hover-bg)] transition-colors shrink-0"
+          aria-label={t.more.back}
         >
           <ChevronLeftIcon size={22} />
         </Link>
@@ -63,8 +63,8 @@ export default function HashtagExplorePage() {
             #
           </div>
         </div>
-        <div>
-          <h1 className="text-[22px] sm:text-[26px] font-bold leading-tight">
+        <div className="min-w-0">
+          <h1 className="text-[22px] sm:text-[26px] font-bold leading-tight break-words">
             #{rawTag}
           </h1>
           <p className="text-[14px] text-[var(--ig-secondary-text)] mt-1">
@@ -92,13 +92,7 @@ export default function HashtagExplorePage() {
               <button
                 key={post.id}
                 type="button"
-                onClick={() => {
-                  if (!user) {
-                    openPostModal(post.id);
-                    return;
-                  }
-                  setActivePostId(post.id);
-                }}
+                onClick={() => openPostModal(post.id)}
                 className="group relative aspect-square bg-[var(--ig-secondary-bg)] overflow-hidden"
               >
                 {first.mediaType === "VIDEO" ? (
@@ -144,12 +138,6 @@ export default function HashtagExplorePage() {
         </div>
       )}
 
-      {activePostId && (
-        <PostDetailModal
-          postId={activePostId}
-          onClose={() => setActivePostId(null)}
-        />
-      )}
       </div>
     </div>
   );

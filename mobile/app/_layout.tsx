@@ -3,6 +3,7 @@ import { ActivityIndicator, View } from "react-native";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { ThemeProvider, useTheme } from "@/context/ThemeContext";
 
@@ -22,6 +23,13 @@ function RootNavigator() {
     }
   }, [user, loading, segments, router]);
 
+  const segmentList = segments as string[];
+  const isDarkSurfaceRoute =
+    segmentList[0] === "story" ||
+    (segmentList[0] === "(tabs)" && segmentList[1] === "reels");
+  const statusBarStyle =
+    isDarkSurfaceRoute || theme.mode === "dark" ? "light" : "dark";
+
   if (loading) {
     return (
       <View
@@ -32,6 +40,7 @@ function RootNavigator() {
           alignItems: "center",
         }}
       >
+        <StatusBar style={statusBarStyle} />
         <ActivityIndicator size="large" color={theme.text} />
       </View>
     );
@@ -39,7 +48,7 @@ function RootNavigator() {
 
   return (
     <>
-      <StatusBar style={theme.mode === "dark" ? "light" : "dark"} />
+      <StatusBar style={statusBarStyle} />
       <Stack
         screenOptions={{
           headerShown: false,
@@ -130,11 +139,13 @@ function RootNavigator() {
 export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <ThemeProvider>
-        <AuthProvider>
-          <RootNavigator />
-        </AuthProvider>
-      </ThemeProvider>
+      <SafeAreaProvider>
+        <ThemeProvider>
+          <AuthProvider>
+            <RootNavigator />
+          </AuthProvider>
+        </ThemeProvider>
+      </SafeAreaProvider>
     </GestureHandlerRootView>
   );
 }

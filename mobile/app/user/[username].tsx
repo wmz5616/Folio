@@ -6,9 +6,13 @@ import {
   TouchableOpacity,
   FlatList,
   StyleSheet,
-  Dimensions,
+  RefreshControl,
+  ActivityIndicator,
+  Alert,
+  useWindowDimensions,
 } from "react-native";
 import { useLocalSearchParams, useRouter, Stack } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { apiFetch, resolveMediaUrl } from "@/lib/api";
 import { useTheme } from "@/context/ThemeContext";
@@ -31,31 +35,47 @@ interface UserProfile {
 
 interface GridPost {
   id: string;
-  media: Array<{ mediaUrl: string }>;
+  media?: Array<{ mediaUrl: string; thumbnailUrl?: string | null }>;
 }
-
-const TILE = Dimensions.get("window").width / 3;
 
 export default function UserProfileScreen() {
   const { username } = useLocalSearchParams<{ username: string }>();
   const router = useRouter();
   const { theme, t } = useTheme();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const tileSize = width / 3;
+
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [posts, setPosts] = useState<GridPost[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
-  const load = useCallback(async () => {
-    if (!username) return;
-    const { ok, data } = await apiFetch<{ profile?: UserProfile; posts?: GridPost[] }>(
-      `/api/users/${encodeURIComponent(username)}`
-    );
-    if (ok) {
-      if (data.profile) setProfile(data.profile);
-      if (Array.isArray(data.posts)) setPosts(data.posts);
-    }
-  }, [username]);
+  const load = useCallback(
+    async (isRefresh = false) => {
+      if (!username) {
+        setLoading(false);
+        return;
+      }
+      if (isRefresh) setRefreshing(true);
+      try {
+        const { ok, data } = await apiFetch<{ profile?: UserProfile; posts?: GridPost[] }>(
+          `/api/users/${encodeURIComponent(username)}`
+        );
+        if (ok) {
+          if (data.profile) setProfile(data.profile);
+          if (Array.isArray(data.posts)) setPosts(data.posts);
+        }
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [username]
+  );
 
   useEffect(() => {
-    load();
+    load(false);
   }, [load]);
 
   const toggleFollow = async () => {
@@ -64,6 +84,7 @@ export default function UserProfileScreen() {
       isFollowing: boolean;
       isRequested?: boolean;
       followerCount: number;
+      error?: string;
     }>(`/api/users/${encodeURIComponent(profile.username)}/follow`, { method: "POST" });
     if (ok) {
       setProfile((p) =>
@@ -76,17 +97,26 @@ export default function UserProfileScreen() {
             }
           : null
       );
+    } else {
+      Alert.alert(t.errorTitle, data.error || t.actionFailed);
     }
   };
 
   const openDirectChat = async () => {
     if (!profile) return;
-    const { ok, data } = await apiFetch<{ conversation?: { id: string } }>("/api/conversations", {
+    const { ok, data } = await apiFetch<{
+      conversationId?: string;
+      conversation?: { id: string };
+      error?: string;
+    }>("/api/conversations", {
       method: "POST",
-      body: JSON.stringify({ participantIds: [profile.id] }),
+      body: JSON.stringify({ targetUserId: profile.id }),
     });
-    if (ok && data.conversation?.id) {
-      router.push(`/chat/${data.conversation.id}`);
+    const convId = data.conversationId || data.conversation?.id;
+    if (ok && convId) {
+      router.push(`/chat/${convId}`);
+    } else {
+      Alert.alert(t.errorTitle, data.error || t.actionFailed);
     }
   };
 
@@ -99,6 +129,16 @@ export default function UserProfileScreen() {
         data={posts}
         numColumns={3}
         keyExtractor={(p) => p.id}
+        contentContainerStyle={{ paddingBottom: Math.max(24, insets.bottom + 12) }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => load(true)}
+            tintColor={theme.text}
+            colors={[theme.text]}
+            progressBackgroundColor={theme.elevated}
+          />
+        }
         ListHeaderComponent={
           profile ? (
             <View style={[styles.header, { borderBottomColor: theme.border }]}>
@@ -169,26 +209,46 @@ export default function UserProfileScreen() {
           ) : null
         }
         renderItem={({ item }) => {
-          const uri = resolveMediaUrl(item.media[0]?.mediaUrl);
+          const firstMedia = item.media?.[0];
+          const uri = resolveMediaUrl(firstMedia?.thumbnailUrl || firstMedia?.mediaUrl);
           return (
             <TouchableOpacity onPress={() => router.push(`/post/${item.id}`)}>
               {uri ? (
-                <Image source={{ uri }} style={[styles.tile, { borderColor: theme.bg }]} />
+                <Image
+                  source={{ uri }}
+                  style={{ width: tileSize, height: tileSize, borderWidth: 0.5, borderColor: theme.bg }}
+                />
               ) : (
-                <View style={[styles.tile, { backgroundColor: theme.secondaryBg, borderColor: theme.bg }]} />
+                <View
+                  style={{
+                    width: tileSize,
+                    height: tileSize,
+                    borderWidth: 0.5,
+                    backgroundColor: theme.secondaryBg,
+                    borderColor: theme.bg,
+                  }}
+                />
               )}
             </TouchableOpacity>
           );
         }}
         ListEmptyComponent={
-          profile?.isPrivateRestricted ? (
+          loading ? (
+            <View style={{ paddingTop: 64, alignItems: "center" }}>
+              <ActivityIndicator size="small" color={theme.text} />
+            </View>
+          ) : profile?.isPrivateRestricted ? (
             <View style={{ paddingTop: 64, alignItems: "center", gap: 10, paddingHorizontal: 28 }}>
               <Ionicons name="lock-closed-outline" size={40} color={theme.secondaryText} />
               <Text style={{ color: theme.text, fontSize: 16, fontWeight: "700" }}>
                 {t.privateAccount}
               </Text>
             </View>
-          ) : null
+          ) : (
+            <View style={{ paddingTop: 64, alignItems: "center" }}>
+              <Text style={{ color: theme.secondaryText }}>{t.noPosts}</Text>
+            </View>
+          )
         }
       />
     </View>
@@ -208,5 +268,4 @@ const styles = StyleSheet.create({
   bio: { fontSize: 14, marginTop: 4, lineHeight: 20 },
   btnRow: { flexDirection: "row", gap: 8, marginTop: 14 },
   btn: { flex: 1, height: 36, borderRadius: 9, justifyContent: "center", alignItems: "center" },
-  tile: { width: TILE, height: TILE, borderWidth: 0.5 },
 });

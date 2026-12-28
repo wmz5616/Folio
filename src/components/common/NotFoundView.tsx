@@ -34,17 +34,19 @@ export function NotFoundView({
       } md:min-h-screen w-full flex flex-col justify-between bg-[var(--ig-primary-bg)] text-[var(--ig-primary-text)]`}
     >
       {showMobileHeader && (
-        <header className="md:hidden sticky top-0 z-20 min-h-[44px] ios-safe-pt px-4 bg-[var(--ig-primary-bg)] border-b border-[var(--ig-separator)] flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() => router.back()}
-            aria-label={t.more.back}
-            className="w-8 h-8 -ml-1.5 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
-          >
-            <SettingsBackChevronIcon size={24} />
-          </button>
-          <span className="font-semibold text-[16px]">Instagram</span>
-          <span className="w-8" />
+        <header className="md:hidden sticky top-0 z-20 ios-liquid-glass-header border-b border-[var(--ig-separator)]/35">
+          <div className="h-[44px] px-4 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => router.back()}
+              aria-label={t.more.back}
+              className="w-8 h-8 -ml-1.5 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
+            >
+              <SettingsBackChevronIcon size={24} />
+            </button>
+            <span className="font-semibold text-[16px]">Instagram</span>
+            <span className="w-8" />
+          </div>
         </header>
       )}
 

@@ -75,6 +75,18 @@ export async function GET() {
       });
     }
 
+    let requestedSet = new Set<string>();
+    if (currentUserId && candidates.length > 0) {
+      const myRequests = await prisma.followRequest.findMany({
+        where: {
+          requesterId: currentUserId,
+          targetId: { in: candidates.map((c) => c.id) },
+        },
+        select: { targetId: true },
+      });
+      requestedSet = new Set(myRequests.map((r) => r.targetId));
+    }
+
     const suggestions = candidates.map((c) => {
       const mutuals = c.followers.map((f) => f.follower);
       return {
@@ -84,6 +96,7 @@ export async function GET() {
         avatarUrl: c.avatarUrl,
         isVerified: c.isVerified,
         isFollowing: followingSet.has(c.id),
+        isRequested: requestedSet.has(c.id),
         mutualUsernames: mutuals.map((m) => m.username),
         mutualAvatars: mutuals.map((m) => m.avatarUrl),
       };

@@ -53,8 +53,9 @@ export async function GET(
         sharedPost: {
           select: {
             id: true,
+            authorId: true,
             caption: true,
-            author: { select: { username: true, avatarUrl: true } },
+            author: { select: { username: true, avatarUrl: true, isPrivate: true } },
             media: {
               take: 1,
               orderBy: { orderIndex: "asc" },
@@ -66,6 +67,32 @@ export async function GET(
     });
     const rows = latestRows.reverse();
 
+    const sharedAuthorIds = Array.from(
+      new Set(
+        rows
+          .map((m) => m.sharedPost?.authorId)
+          .filter((id): id is string => Boolean(id) && id !== userId)
+      )
+    );
+    const [blockedSet, followedRows] =
+      sharedAuthorIds.length > 0
+        ? await Promise.all([
+            getBidirectionalBlockedIds(userId),
+            prisma.follow.findMany({
+              where: { followerId: userId, followingId: { in: sharedAuthorIds } },
+              select: { followingId: true },
+            }),
+          ])
+        : [new Set<string>(), []];
+    const followedSet = new Set(followedRows.map((f) => f.followingId));
+
+    const canSeeSharedPost = (sp: NonNullable<(typeof rows)[number]["sharedPost"]>) => {
+      if (sp.authorId === userId) return true;
+      if (blockedSet.has(sp.authorId)) return false;
+      if (sp.author.isPrivate && !followedSet.has(sp.authorId)) return false;
+      return true;
+    };
+
     const messages: MessageDTO[] = rows.map((m) => ({
       id: m.id,
       conversationId: m.conversationId,
@@ -76,16 +103,17 @@ export async function GET(
       isLiked: m.isLiked,
       createdAt: m.createdAt.toISOString(),
       sender: m.sender,
-      sharedPost: m.sharedPost
-        ? {
-            id: m.sharedPost.id,
-            caption: m.sharedPost.caption,
-            authorUsername: m.sharedPost.author.username,
-            authorAvatar: m.sharedPost.author.avatarUrl,
-            thumbnailUrl:
-              m.sharedPost.media[0]?.thumbnailUrl || m.sharedPost.media[0]?.mediaUrl || "",
-          }
-        : null,
+      sharedPost:
+        m.sharedPost && canSeeSharedPost(m.sharedPost)
+          ? {
+              id: m.sharedPost.id,
+              caption: m.sharedPost.caption,
+              authorUsername: m.sharedPost.author.username,
+              authorAvatar: m.sharedPost.author.avatarUrl,
+              thumbnailUrl:
+                m.sharedPost.media[0]?.thumbnailUrl || m.sharedPost.media[0]?.mediaUrl || "",
+            }
+          : null,
     }));
 
     return NextResponse.json({ messages });
@@ -228,14 +256,44 @@ export async function POST(
     if (body.storyId) {
       const story = await prisma.story.findUnique({
         where: { id: body.storyId },
-        select: { id: true, authorId: true },
+        select: {
+          id: true,
+          authorId: true,
+          expiresAt: true,
+          author: { select: { settingsJson: true } },
+        },
       });
-      if (!story) {
+      if (!story || story.expiresAt <= new Date()) {
         return NextResponse.json({ error: "Story not found" }, { status: 404 });
       }
       const access = await canAccessUserContent(userId, story.authorId);
       if (!access.allowed) {
         return NextResponse.json({ error: "Cannot reply to this story" }, { status: 403 });
+      }
+      if (story.authorId !== userId) {
+        const storyAuthorSettings = (story.author.settingsJson || {}) as UserSettingsData;
+        if (
+          Array.isArray(storyAuthorSettings.hiddenStoryUserIds) &&
+          storyAuthorSettings.hiddenStoryUserIds.includes(userId)
+        ) {
+          return NextResponse.json({ error: "Cannot reply to this story" }, { status: 403 });
+        }
+        const replyPolicy = storyAuthorSettings.allowStoryRepliesFrom ?? "everyone";
+        if (replyPolicy === "none") {
+          return NextResponse.json({ error: "Story replies are disabled" }, { status: 403 });
+        }
+        if (replyPolicy === "followers") {
+          const iFollowAuthor = await prisma.follow.findUnique({
+            where: { followerId_followingId: { followerId: userId, followingId: story.authorId } },
+            select: { id: true },
+          });
+          if (!iFollowAuthor) {
+            return NextResponse.json(
+              { error: "Story replies are restricted to followers" },
+              { status: 403 }
+            );
+          }
+        }
       }
     }
 

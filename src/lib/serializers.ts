@@ -1,5 +1,6 @@
 import { prisma } from "./prisma";
-import type { PostDTO, CommentDTO, UserSummary } from "@/types/instagram";
+import { getBidirectionalBlockedIds } from "./security";
+import type { PostDTO, CommentDTO, UserSummary, UserSettingsData } from "@/types/instagram";
 
 export async function getActiveStoryUserMap(userIds: string[], viewerId?: string | null) {
   if (userIds.length === 0) return new Map<string, { hasActive: boolean; hasUnread: boolean }>();
@@ -12,6 +13,9 @@ export async function getActiveStoryUserMap(userIds: string[], viewerId?: string
     select: {
       id: true,
       authorId: true,
+      author: {
+        select: { settingsJson: true },
+      },
       views: viewerId
         ? {
             where: { viewerId },
@@ -23,6 +27,15 @@ export async function getActiveStoryUserMap(userIds: string[], viewerId?: string
 
   const map = new Map<string, { hasActive: boolean; hasUnread: boolean }>();
   for (const s of stories) {
+    if (viewerId && s.authorId !== viewerId) {
+      const authorSettings = (s.author.settingsJson || {}) as UserSettingsData;
+      if (
+        Array.isArray(authorSettings.hiddenStoryUserIds) &&
+        authorSettings.hiddenStoryUserIds.includes(viewerId)
+      ) {
+        continue;
+      }
+    }
     const existing = map.get(s.authorId) ?? { hasActive: true, hasUnread: false };
     const viewed = Array.isArray(s.views) && s.views.length > 0;
     if (!viewed) existing.hasUnread = true;
@@ -36,6 +49,9 @@ export async function serializePosts(
   currentUserId?: string | null
 ): Promise<PostDTO[]> {
   if (postIds.length === 0) return [];
+
+  const blockedSet = await getBidirectionalBlockedIds(currentUserId ?? null);
+  const blockedIds = Array.from(blockedSet);
 
   const posts = await prisma.post.findMany({
     where: { id: { in: postIds } },
@@ -59,6 +75,7 @@ export async function serializePosts(
         },
       },
       likes: {
+        where: blockedIds.length > 0 ? { userId: { notIn: blockedIds } } : undefined,
         take: 3,
         orderBy: { createdAt: "desc" },
         include: {
@@ -66,7 +83,10 @@ export async function serializePosts(
         },
       },
       comments: {
-        where: { parentId: null },
+        where: {
+          parentId: null,
+          ...(blockedIds.length > 0 ? { authorId: { notIn: blockedIds } } : {}),
+        },
         take: 2,
         orderBy: { createdAt: "desc" },
         include: {
@@ -82,7 +102,10 @@ export async function serializePosts(
           _count: {
             select: {
               likes: true,
-              replies: true,
+              replies:
+                blockedIds.length > 0
+                  ? { where: { authorId: { notIn: blockedIds } } }
+                  : true,
             },
           },
         },
@@ -96,43 +119,55 @@ export async function serializePosts(
   let likedPostSet = new Set<string>();
   let bookmarkedPostSet = new Set<string>();
   let followingSet = new Set<string>();
+  let requestedSet = new Set<string>();
   let likedCommentSet = new Set<string>();
 
   if (currentUserId) {
     const commentIds = posts.flatMap((p) => p.comments.map((c) => c.id));
-    const [myLikes, myBookmarks, myFollows, myCommentLikes] = await Promise.all([
-      prisma.like.findMany({
-        where: { userId: currentUserId, postId: { in: postIds } },
-        select: { postId: true },
-      }),
-      prisma.bookmark.findMany({
-        where: { userId: currentUserId, postId: { in: postIds } },
-        select: { postId: true },
-      }),
-      prisma.follow.findMany({
-        where: { followerId: currentUserId, followingId: { in: authorIds } },
-        select: { followingId: true },
-      }),
-      commentIds.length > 0
-        ? prisma.commentLike.findMany({
-            where: { userId: currentUserId, commentId: { in: commentIds } },
-            select: { commentId: true },
-          })
-        : Promise.resolve([]),
-    ]);
+    const [myLikes, myBookmarks, myFollows, myFollowRequests, myCommentLikes] =
+      await Promise.all([
+        prisma.like.findMany({
+          where: { userId: currentUserId, postId: { in: postIds } },
+          select: { postId: true },
+        }),
+        prisma.bookmark.findMany({
+          where: { userId: currentUserId, postId: { in: postIds } },
+          select: { postId: true },
+        }),
+        authorIds.length > 0
+          ? prisma.follow.findMany({
+              where: { followerId: currentUserId, followingId: { in: authorIds } },
+              select: { followingId: true },
+            })
+          : Promise.resolve([]),
+        authorIds.length > 0
+          ? prisma.followRequest.findMany({
+              where: { requesterId: currentUserId, targetId: { in: authorIds } },
+              select: { targetId: true },
+            })
+          : Promise.resolve([]),
+        commentIds.length > 0
+          ? prisma.commentLike.findMany({
+              where: { userId: currentUserId, commentId: { in: commentIds } },
+              select: { commentId: true },
+            })
+          : Promise.resolve([]),
+      ]);
 
     likedPostSet = new Set(myLikes.map((l) => l.postId));
     bookmarkedPostSet = new Set(myBookmarks.map((b) => b.postId));
     followingSet = new Set(myFollows.map((f) => f.followingId));
+    requestedSet = new Set(myFollowRequests.map((r) => r.targetId));
     likedCommentSet = new Set(myCommentLikes.map((cl) => cl.commentId));
   }
 
   const byId = new Map<string, PostDTO>();
   for (const post of posts) {
     const storyInfo = storyMap.get(post.authorId);
-    const author: UserSummary = {
+    const author: UserSummary & { isRequested: boolean } = {
       ...post.author,
       isFollowing: followingSet.has(post.authorId),
+      isRequested: requestedSet.has(post.authorId),
       hasActiveStory: storyInfo?.hasActive ?? false,
       hasUnreadStory: storyInfo?.hasUnread ?? false,
     };

@@ -558,7 +558,7 @@ export function SettingsShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={() => setSearchQuery("")}
               className="text-xs text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)] shrink-0"
-              aria-label="Clear"
+              aria-label={t.feed.cancel}
             >
               ✕
             </button>
@@ -591,25 +591,27 @@ export function SettingsShell({ children }: { children: React.ReactNode }) {
       <div className="flex-1 lg:h-full lg:overflow-y-auto flex flex-col justify-between min-w-0">
         <div>
           {/* Official 44px Mobile Settings Top Bar (< | centered title | empty right spacer — zero right hamburger!) */}
-          <div className="lg:hidden sticky top-0 z-20 min-h-[44px] ios-safe-pt px-4 bg-[var(--ig-primary-bg)] border-b border-[var(--ig-separator)]/40 flex items-center justify-between">
-            <button
-              type="button"
-              onClick={() => {
-                if (isMobileSettingsMenu && user) {
-                  router.push(`/${user.username}`);
-                } else {
-                  router.back();
-                }
-              }}
-              aria-label={t.more.back}
-              className="w-8 h-8 -ml-1.5 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
-            >
-              <SettingsBackChevronIcon size={24} />
-            </button>
-            <h1 className="text-[17px] leading-[24px] font-semibold text-[var(--ig-primary-text)] truncate max-w-[70%]">
-              {mobilePageTitle}
-            </h1>
-            <span className="w-8" aria-hidden="true" />
+          <div className="lg:hidden sticky top-0 z-20 ios-liquid-glass-header border-b border-[var(--ig-separator)]/35">
+            <div className="h-[44px] px-4 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => {
+                  if (isMobileSettingsMenu && user) {
+                    router.push(`/${user.username}`);
+                  } else {
+                    router.back();
+                  }
+                }}
+                aria-label={t.more.back}
+                className="w-8 h-8 -ml-1.5 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
+              >
+                <SettingsBackChevronIcon size={24} />
+              </button>
+              <h1 className="text-[17px] leading-[24px] font-semibold text-[var(--ig-primary-text)] truncate max-w-[70%]">
+                {mobilePageTitle}
+              </h1>
+              <span className="w-8" aria-hidden="true" />
+            </div>
           </div>
 
           {isMobileSettingsMenu ? (
@@ -629,7 +631,7 @@ export function SettingsShell({ children }: { children: React.ReactNode }) {
                     type="button"
                     onClick={() => setSearchQuery("")}
                     className="text-xs text-[var(--ig-secondary-text)] shrink-0"
-                    aria-label="Clear"
+                    aria-label={t.feed.cancel}
                   >
                     ✕
                   </button>

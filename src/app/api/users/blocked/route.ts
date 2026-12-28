@@ -128,6 +128,14 @@ export async function POST(req: Request) {
           ],
         },
       }),
+      prisma.followRequest.deleteMany({
+        where: {
+          OR: [
+            { requesterId: currentUserId, targetId },
+            { requesterId: targetId, targetId: currentUserId },
+          ],
+        },
+      }),
     ]);
 
     return NextResponse.json({ blocked: true });

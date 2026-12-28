@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { Stack } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { apiFetch } from "@/lib/api";
 import { uploadMediaNative } from "@/lib/upload";
 import { useAuth } from "@/context/AuthContext";
@@ -20,6 +21,7 @@ import { MOBILE_LOCALE_LIST } from "@/lib/i18n";
 export default function SettingsScreen() {
   const { user, refreshMe, logout } = useAuth();
   const { theme, toggleTheme, locale, setLocale, t } = useTheme();
+  const insets = useSafeAreaInsets();
 
   const [bio, setBio] = useState(user?.bio || "");
   const [isPrivate, setIsPrivate] = useState(Boolean(user?.isPrivate));
@@ -29,6 +31,11 @@ export default function SettingsScreen() {
   const [saving, setSaving] = useState(false);
 
   const handleChangeAvatar = async () => {
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert(t.permissionTitle, t.libraryPermissionRequired);
+      return;
+    }
     const res = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
       allowsEditing: true,
@@ -39,41 +46,59 @@ export default function SettingsScreen() {
     try {
       const a = res.assets[0];
       const uploaded = await uploadMediaNative(a.uri, a.mimeType || "image/jpeg");
-      await apiFetch("/api/users/profile", {
+      const { ok, data } = await apiFetch<{ error?: string }>("/api/users/profile", {
         method: "PATCH",
         body: JSON.stringify({ avatarUrl: uploaded.url }),
       });
+      if (!ok) {
+        Alert.alert(t.errorTitle, data.error || t.actionFailed);
+        return;
+      }
       await refreshMe();
-      Alert.alert("✓", t.changePhoto);
+      Alert.alert(t.successTitle, t.avatarUpdated);
     } catch {
-      Alert.alert("Error", "Upload failed");
+      Alert.alert(t.errorTitle, t.uploadFailed);
     }
   };
 
   const saveProfile = async () => {
     setSaving(true);
-    await apiFetch("/api/users/profile", {
-      method: "PATCH",
-      body: JSON.stringify({ bio, isPrivate }),
-    });
-    await refreshMe();
-    setSaving(false);
-    Alert.alert("✓", t.saveChanges);
+    try {
+      const { ok, data } = await apiFetch<{ error?: string }>("/api/users/profile", {
+        method: "PATCH",
+        body: JSON.stringify({ bio, isPrivate }),
+      });
+      if (!ok) {
+        Alert.alert(t.errorTitle, data.error || t.actionFailed);
+        return;
+      }
+      await refreshMe();
+      Alert.alert(t.successTitle, t.profileUpdated);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleChangePassword = async () => {
-    if (!currentPassword || newPassword.length < 6) return;
+    if (!currentPassword || !newPassword) {
+      Alert.alert(t.errorTitle, t.fillAllFields);
+      return;
+    }
+    if (newPassword.length < 6) {
+      Alert.alert(t.errorTitle, t.passwordTooShort);
+      return;
+    }
     const { ok, data } = await apiFetch<{ error?: string }>("/api/auth/change-password", {
       method: "POST",
       body: JSON.stringify({ currentPassword, newPassword, locale }),
     });
     if (!ok) {
-      Alert.alert("Error", data.error || "Failed");
+      Alert.alert(t.errorTitle, data.error || t.actionFailed);
       return;
     }
     setCurrentPassword("");
     setNewPassword("");
-    Alert.alert("✓", t.changePassword);
+    Alert.alert(t.successTitle, t.passwordChanged);
   };
 
   const handleDeleteAccount = () => {
@@ -81,7 +106,7 @@ export default function SettingsScreen() {
       Alert.alert(t.deleteAccount, t.currentPassword);
       return;
     }
-    Alert.alert(t.deleteAccount, "", [
+    Alert.alert(t.deleteAccount, t.deleteAccountConfirm, [
       { text: t.cancel, style: "cancel" },
       {
         text: t.confirm,
@@ -92,7 +117,7 @@ export default function SettingsScreen() {
             body: JSON.stringify({ password: deletePassword, locale }),
           });
           if (!ok) {
-            Alert.alert("Error", data.error || "Failed");
+            Alert.alert(t.errorTitle, data.error || t.actionFailed);
             return;
           }
           await logout();
@@ -104,7 +129,12 @@ export default function SettingsScreen() {
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: theme.bg }]}
-      contentContainerStyle={{ padding: 16, gap: 18, paddingBottom: 40 }}
+      contentContainerStyle={{
+        padding: 16,
+        gap: 18,
+        paddingBottom: Math.max(40, insets.bottom + 24),
+      }}
+      keyboardShouldPersistTaps="handled"
     >
       <Stack.Screen options={{ title: t.settings }} />
 
@@ -117,7 +147,10 @@ export default function SettingsScreen() {
           <Text style={{ color: theme.primary, fontWeight: "600" }}>{t.changePhoto}</Text>
         </TouchableOpacity>
         <TextInput
-          style={[styles.input, { borderColor: theme.border, color: theme.text }]}
+          style={[
+            styles.input,
+            { borderColor: theme.border, backgroundColor: theme.elevated, color: theme.text },
+          ]}
           placeholder={t.bio}
           placeholderTextColor={theme.secondaryText}
           value={bio}
@@ -125,10 +158,15 @@ export default function SettingsScreen() {
         />
         <View style={styles.switchRow}>
           <Text style={{ color: theme.text, fontSize: 15 }}>{t.privateAccount}</Text>
-          <Switch value={isPrivate} onValueChange={setIsPrivate} />
+          <Switch
+            value={isPrivate}
+            onValueChange={setIsPrivate}
+            trackColor={{ false: theme.border, true: theme.primary }}
+            thumbColor="#ffffff"
+          />
         </View>
         <TouchableOpacity
-          style={[styles.primaryBtn, { backgroundColor: theme.primaryButton }]}
+          style={[styles.primaryBtn, { backgroundColor: theme.primaryButton }, saving && { opacity: 0.55 }]}
           disabled={saving}
           onPress={saveProfile}
         >
@@ -139,7 +177,12 @@ export default function SettingsScreen() {
       <View style={[styles.section, styles.divider, { borderTopColor: theme.border }]}>
         <View style={styles.switchRow}>
           <Text style={{ color: theme.text, fontSize: 15, fontWeight: "600" }}>{t.darkMode}</Text>
-          <Switch value={theme.mode === "dark"} onValueChange={toggleTheme} />
+          <Switch
+            value={theme.mode === "dark"}
+            onValueChange={toggleTheme}
+            trackColor={{ false: theme.border, true: theme.primary }}
+            thumbColor="#ffffff"
+          />
         </View>
 
         <Text style={[styles.sectionTitle, { color: theme.text, marginTop: 6 }]}>{t.language}</Text>
@@ -167,7 +210,10 @@ export default function SettingsScreen() {
       <View style={[styles.section, styles.divider, { borderTopColor: theme.border }]}>
         <Text style={[styles.sectionTitle, { color: theme.text }]}>{t.changePassword}</Text>
         <TextInput
-          style={[styles.input, { borderColor: theme.border, color: theme.text }]}
+          style={[
+            styles.input,
+            { borderColor: theme.border, backgroundColor: theme.elevated, color: theme.text },
+          ]}
           placeholder={t.currentPassword}
           placeholderTextColor={theme.secondaryText}
           secureTextEntry
@@ -175,7 +221,10 @@ export default function SettingsScreen() {
           onChangeText={setCurrentPassword}
         />
         <TextInput
-          style={[styles.input, { borderColor: theme.border, color: theme.text }]}
+          style={[
+            styles.input,
+            { borderColor: theme.border, backgroundColor: theme.elevated, color: theme.text },
+          ]}
           placeholder={t.newPassword}
           placeholderTextColor={theme.secondaryText}
           secureTextEntry
@@ -200,7 +249,10 @@ export default function SettingsScreen() {
       <View style={[styles.section, styles.divider, { borderTopColor: theme.border }]}>
         <Text style={[styles.sectionTitle, { color: theme.danger }]}>{t.deleteAccount}</Text>
         <TextInput
-          style={[styles.input, { borderColor: theme.border, color: theme.text }]}
+          style={[
+            styles.input,
+            { borderColor: theme.border, backgroundColor: theme.elevated, color: theme.text },
+          ]}
           placeholder={t.currentPassword}
           placeholderTextColor={theme.secondaryText}
           secureTextEntry

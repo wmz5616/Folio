@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { useApp } from "@/context/AppContext";
+import { triggerHaptic } from "@/hooks/useMobileGestures";
 import { UserAvatar } from "@/components/common/UserAvatar";
 import { ChevronLeftIcon, ChevronRightIcon } from "@/components/icons/InstagramIcons";
 import { StoryViewer } from "./StoryViewer";
@@ -49,6 +50,15 @@ export function StoriesBar() {
     scrollRef.current?.scrollBy({ left: delta, behavior: "smooth" });
   };
 
+  const openStoryGroup = (idx: number) => {
+    triggerHaptic(8);
+    if (!user) {
+      router.push("/login");
+      return;
+    }
+    setViewerIndex(idx);
+  };
+
   const myStoryGroupIdx = user
     ? groups.findIndex((g) => g.user.id === user.id)
     : -1;
@@ -81,8 +91,11 @@ export function StoriesBar() {
         {user && myStoryGroupIdx === -1 && (
           <button
             type="button"
-            onClick={() => openCreateModal("story")}
-            className="flex flex-col items-center gap-1.5 w-[90px] shrink-0 group"
+            onClick={() => {
+              triggerHaptic(8);
+              openCreateModal("story");
+            }}
+            className="flex flex-col items-center gap-1.5 w-[90px] shrink-0 group active:scale-95 transition-transform"
           >
             <div className="relative p-[6px]">
               <UserAvatar src={user.avatarUrl} alt={user.username} size={74} />
@@ -110,13 +123,8 @@ export function StoriesBar() {
                   size={74}
                   hasStory
                   hasUnreadStory={group.hasUnread}
-                  onClick={() => {
-                    if (!user) {
-                      router.push("/login");
-                      return;
-                    }
-                    setViewerIndex(idx);
-                  }}
+                  className="active:scale-95 transition-transform"
+                  onClick={() => openStoryGroup(idx)}
                 />
                 {isMe && (
                   <button
@@ -124,9 +132,10 @@ export function StoriesBar() {
                     title={t.stories.addNewStory}
                     onClick={(e) => {
                       e.stopPropagation();
+                      triggerHaptic(8);
                       openCreateModal("story");
                     }}
-                    className="absolute bottom-1 right-1 w-6 h-6 rounded-full bg-[var(--ig-primary-text)] text-[var(--ig-primary-bg)] text-sm font-bold flex items-center justify-center border-2 border-[var(--ig-primary-bg)] hover:scale-110 transition-transform"
+                    className="absolute bottom-1 right-1 w-6 h-6 rounded-full bg-[var(--ig-primary-text)] text-[var(--ig-primary-bg)] text-sm font-bold flex items-center justify-center border-2 border-[var(--ig-primary-bg)] hover:scale-110 active:scale-95 transition-transform"
                   >
                     +
                   </button>
@@ -134,13 +143,7 @@ export function StoriesBar() {
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  if (!user) {
-                    router.push("/login");
-                    return;
-                  }
-                  setViewerIndex(idx);
-                }}
+                onClick={() => openStoryGroup(idx)}
                 className={`text-[13px] leading-[18px] truncate w-full text-center ${
                   group.hasUnread
                     ? "text-[var(--ig-primary-text)]"

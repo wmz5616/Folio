@@ -6,13 +6,27 @@ import {
   Image,
   TouchableOpacity,
   StyleSheet,
-  Dimensions,
   Animated,
+  ActivityIndicator,
+  RefreshControl,
+  Linking,
+  useWindowDimensions,
 } from "react-native";
 import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import * as Haptics from "expo-haptics";
 import { apiFetch, resolveMediaUrl } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
+
+interface ReelMedia {
+  id?: string;
+  mediaUrl: string;
+  thumbnailUrl?: string | null;
+  mediaType?: "IMAGE" | "VIDEO";
+  durationSec?: number | null;
+}
 
 interface ReelItem {
   id: string;
@@ -21,32 +35,80 @@ interface ReelItem {
   commentCount: number;
   isLiked: boolean;
   isBookmarked: boolean;
-  author: { id: string; username: string; avatarUrl: string };
-  media: Array<{ mediaUrl: string; thumbnailUrl?: string | null }>;
+  author: {
+    id: string;
+    username: string;
+    avatarUrl: string;
+    isFollowing?: boolean;
+    isRequested?: boolean;
+  };
+  media: ReelMedia[];
 }
 
-const { width: W, height: H } = Dimensions.get("window");
-const REEL_H = H;
+const VIDEO_EXT_RE = /\.(mp4|mov|webm|m4v|mkv)(\?|$)/i;
+
+function isVideoMedia(m?: ReelMedia): boolean {
+  if (!m) return false;
+  return m.mediaType === "VIDEO" || VIDEO_EXT_RE.test(m.mediaUrl || "");
+}
+
+function formatDuration(sec?: number | null): string | null {
+  if (typeof sec !== "number" || !Number.isFinite(sec) || sec <= 0) return null;
+  const total = Math.round(sec);
+  const mins = Math.floor(total / 60);
+  const rem = total % 60;
+  return `${mins}:${rem < 10 ? "0" : ""}${rem}`;
+}
 
 export default function ReelsScreen() {
   const router = useRouter();
-  const { t } = useTheme();
+  const { user } = useAuth();
+  const { theme, t } = useTheme();
+  const insets = useSafeAreaInsets();
+  const { width: W, height: H } = useWindowDimensions();
+
   const [reels, setReels] = useState<ReelItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [failedCovers, setFailedCovers] = useState<Record<string, boolean>>({});
+
   const lastTapRef = useRef(0);
   const heartOpacity = useRef(new Animated.Value(0)).current;
+  const heartScale = useRef(new Animated.Value(0.3)).current;
 
-  const loadReels = useCallback(async () => {
-    const { ok, data } = await apiFetch<{ reels?: ReelItem[] }>("/api/reels");
-    if (ok && Array.isArray(data.reels)) {
-      setReels(data.reels);
+  const loadReels = useCallback(async (isRefresh = false) => {
+    if (isRefresh) {
+      setRefreshing(true);
+    }
+    try {
+      const { ok, data } = await apiFetch<{ reels?: ReelItem[] }>("/api/reels");
+      if (ok && Array.isArray(data.reels)) {
+        const hydrated = data.reels.map((r) => ({
+          ...r,
+          media: Array.isArray(r.media) ? r.media : [],
+          author: {
+            ...r.author,
+            isFollowing: Boolean(r.author?.isFollowing),
+            isRequested: Boolean(r.author?.isRequested),
+          },
+        }));
+        setReels(hydrated);
+        if (isRefresh) setFailedCovers({});
+      }
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
   useEffect(() => {
-    loadReels();
+    loadReels(false);
   }, [loadReels]);
 
-  const toggleLike = async (id: string, forceLike = false) => {
+  const toggleLike = async (id: string, forceLike = false, skipHaptic = false) => {
+    if (!skipHaptic) {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    }
     setReels((prev) =>
       prev.map((r) => {
         if (r.id !== id) return r;
@@ -61,60 +123,243 @@ export default function ReelsScreen() {
     await apiFetch(`/api/posts/${id}/like`, { method: "POST" });
   };
 
+  const toggleBookmark = async (id: string) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setReels((prev) =>
+      prev.map((r) => (r.id === id ? { ...r, isBookmarked: !r.isBookmarked } : r))
+    );
+    await apiFetch(`/api/posts/${id}/bookmark`, { method: "POST" });
+  };
+
+  const toggleFollow = async (
+    authorId: string,
+    username: string,
+    prevFollowing: boolean,
+    prevRequested: boolean
+  ) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setReels((prev) =>
+      prev.map((r) =>
+        r.author.id === authorId
+          ? {
+              ...r,
+              author: {
+                ...r.author,
+                isFollowing: prevFollowing || prevRequested ? false : true,
+                isRequested: false,
+              },
+            }
+          : r
+      )
+    );
+    const { ok, data } = await apiFetch<{ isFollowing?: boolean; isRequested?: boolean }>(
+      `/api/users/${encodeURIComponent(username)}/follow`,
+      { method: "POST" }
+    );
+    if (ok && typeof data.isFollowing === "boolean") {
+      setReels((prev) =>
+        prev.map((r) =>
+          r.author.id === authorId
+            ? {
+                ...r,
+                author: {
+                  ...r.author,
+                  isFollowing: data.isFollowing,
+                  isRequested: Boolean(data.isRequested),
+                },
+              }
+            : r
+        )
+      );
+    } else if (!ok) {
+      setReels((prev) =>
+        prev.map((r) =>
+          r.author.id === authorId
+            ? {
+                ...r,
+                author: {
+                  ...r.author,
+                  isFollowing: prevFollowing,
+                  isRequested: prevRequested,
+                },
+              }
+            : r
+        )
+      );
+    }
+  };
+
   const handleTap = (id: string) => {
     const now = Date.now();
     if (now - lastTapRef.current < 280) {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      heartScale.setValue(0.3);
       heartOpacity.setValue(1);
-      Animated.timing(heartOpacity, {
-        toValue: 0,
-        duration: 500,
-        useNativeDriver: true,
-      }).start();
-      toggleLike(id, true);
+      Animated.sequence([
+        Animated.spring(heartScale, { toValue: 1.15, useNativeDriver: true, friction: 4 }),
+        Animated.timing(heartOpacity, {
+          toValue: 0,
+          duration: 360,
+          delay: 180,
+          useNativeDriver: true,
+        }),
+      ]).start();
+      toggleLike(id, true, true);
     }
     lastTapRef.current = now;
   };
 
-  if (reels.length === 0) {
+  const openVideoExternally = (url: string) => {
+    if (!url) return;
+    Linking.openURL(url).catch(() => {});
+  };
+
+  if (loading) {
     return (
-      <View style={styles.empty}>
-        <Ionicons name="film-outline" size={44} color="#8e8e8e" />
-        <Text style={styles.emptyText}>{t.noPosts}</Text>
+      <View
+        style={[
+          styles.empty,
+          { backgroundColor: "#000000", paddingTop: insets.top, paddingBottom: insets.bottom },
+        ]}
+      >
+        <ActivityIndicator size="large" color="#ffffff" />
       </View>
     );
   }
 
+  if (reels.length === 0) {
+    return (
+      <View
+        style={[
+          styles.empty,
+          { backgroundColor: "#000000", paddingTop: insets.top, paddingBottom: insets.bottom + 84 },
+        ]}
+      >
+        <Ionicons name="film-outline" size={44} color="#a8a8a8" />
+        <Text style={[styles.emptyText, { color: "#a8a8a8" }]}>{t.noPosts}</Text>
+      </View>
+    );
+  }
+
+  const bottomInfoOffset = Math.max(104, insets.bottom + 88);
+  const rightBarOffset = Math.max(132, insets.bottom + 116);
+
   return (
     <FlatList
-      style={styles.list}
+      style={[styles.list, { backgroundColor: "#000000" }]}
       data={reels}
       pagingEnabled
+      snapToInterval={H}
+      snapToAlignment="start"
+      decelerationRate="fast"
+      disableIntervalMomentum
       showsVerticalScrollIndicator={false}
       keyExtractor={(r) => r.id}
+      getItemLayout={(_data, index) => ({
+        length: H,
+        offset: H * index,
+        index,
+      })}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => loadReels(true)}
+          tintColor="#ffffff"
+          colors={["#ffffff"]}
+          progressBackgroundColor="#161b22"
+        />
+      }
       renderItem={({ item }) => {
-        const cover = resolveMediaUrl(item.media[0]?.thumbnailUrl || item.media[0]?.mediaUrl);
+        const primaryMedia = item.media[0];
+        const isVideo = isVideoMedia(primaryMedia);
+        const videoUrl = resolveMediaUrl(primaryMedia?.mediaUrl);
+        const thumbUrl = resolveMediaUrl(primaryMedia?.thumbnailUrl);
+        // Only pass image URLs to <Image>; for VIDEO without thumbnailUrl, render clean poster card
+        const coverUri = isVideo ? thumbUrl : thumbUrl || videoUrl;
+        const canRenderCover = Boolean(coverUri && !failedCovers[item.id]);
+        const durationLabel = formatDuration(primaryMedia?.durationSec);
+
+        const avatarUri = resolveMediaUrl(item.author?.avatarUrl);
+        const isSelf = Boolean(user && user.id === item.author?.id);
+        const isFollowing = Boolean(item.author?.isFollowing);
+        const isRequested = Boolean(item.author?.isRequested);
+        const followLabel = isFollowing
+          ? t.following
+          : isRequested
+          ? t.requested
+          : t.follow;
+
         return (
           <TouchableOpacity
             activeOpacity={1}
             onPress={() => handleTap(item.id)}
-            style={styles.reel}
+            style={[styles.reel, { width: W, height: H, backgroundColor: "#000000" }]}
           >
-            {cover ? (
-              <Image source={{ uri: cover }} style={styles.cover} resizeMode="cover" />
+            {canRenderCover ? (
+              <Image
+                source={{ uri: coverUri }}
+                style={styles.cover}
+                resizeMode="cover"
+                onError={() =>
+                  setFailedCovers((prev) => (prev[item.id] ? prev : { ...prev, [item.id]: true }))
+                }
+              />
             ) : (
-              <View style={[styles.cover, { backgroundColor: "#161b22" }]} />
+              <View style={styles.videoFallbackBg}>
+                <Ionicons
+                  name={isVideo ? "videocam-outline" : "image-outline"}
+                  size={56}
+                  color="rgba(255,255,255,0.35)"
+                />
+              </View>
             )}
 
-            <Animated.View pointerEvents="none" style={[styles.heartBurst, { opacity: heartOpacity }]}>
+            {/* Top bar respecting Android/iOS status bar inset */}
+            <View
+              pointerEvents="box-none"
+              style={[styles.topHeader, { top: insets.top + 12 }]}
+            >
+              <Text style={styles.reelsHeaderTitle}>{t.reels}</Text>
+              {isVideo ? (
+                <View style={styles.videoTag}>
+                  <Ionicons name="videocam" size={13} color="#ffffff" />
+                  <Text style={styles.videoTagText}>
+                    {durationLabel || t.videoReel}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+
+            {/* Centered video play launcher for VIDEO items (without requiring native video deps) */}
+            {isVideo && videoUrl ? (
+              <View pointerEvents="box-none" style={styles.videoCenterWrap}>
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  style={styles.playPill}
+                  onPress={() => openVideoExternally(videoUrl)}
+                >
+                  <Ionicons name="play" size={22} color="#ffffff" />
+                  <Text style={styles.playPillText}>{t.watchVideo}</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
+
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.heartBurst,
+                { opacity: heartOpacity, transform: [{ scale: heartScale }] },
+              ]}
+            >
               <Ionicons name="heart" size={96} color="#ffffff" />
             </Animated.View>
 
-            <View style={styles.rightBar}>
+            <View style={[styles.rightBar, { bottom: rightBarOffset }]}>
               <TouchableOpacity style={styles.iconBtn} onPress={() => toggleLike(item.id)}>
                 <Ionicons
                   name={item.isLiked ? "heart" : "heart-outline"}
                   size={30}
-                  color={item.isLiked ? "#ff3040" : "#ffffff"}
+                  color={item.isLiked ? theme.danger : "#ffffff"}
                 />
                 <Text style={styles.countText}>{item.likeCount}</Text>
               </TouchableOpacity>
@@ -125,17 +370,64 @@ export default function ReelsScreen() {
                 <Ionicons name="chatbubble-outline" size={28} color="#ffffff" />
                 <Text style={styles.countText}>{item.commentCount}</Text>
               </TouchableOpacity>
+              <TouchableOpacity style={styles.iconBtn} onPress={() => toggleBookmark(item.id)}>
+                <Ionicons
+                  name={item.isBookmarked ? "bookmark" : "bookmark-outline"}
+                  size={27}
+                  color={item.isBookmarked ? theme.primary : "#ffffff"}
+                />
+              </TouchableOpacity>
               <TouchableOpacity style={styles.iconBtn} onPress={() => router.push("/messages")}>
                 <Ionicons name="paper-plane-outline" size={27} color="#ffffff" />
               </TouchableOpacity>
             </View>
 
-            <View style={styles.bottomInfo}>
-              <TouchableOpacity
-                onPress={() => router.push(`/user/${encodeURIComponent(item.author.username)}`)}
-              >
-                <Text style={styles.author}>@{item.author.username}</Text>
-              </TouchableOpacity>
+            <View style={[styles.bottomInfo, { bottom: bottomInfoOffset }]}>
+              <View style={styles.authorRow}>
+                <TouchableOpacity
+                  style={styles.authorTap}
+                  onPress={() =>
+                    router.push(`/user/${encodeURIComponent(item.author.username)}`)
+                  }
+                >
+                  {avatarUri ? (
+                    <Image source={{ uri: avatarUri }} style={styles.avatar} />
+                  ) : (
+                    <View style={[styles.avatar, { backgroundColor: "#262626" }]} />
+                  )}
+                  <Text style={styles.author} numberOfLines={1}>
+                    @{item.author.username}
+                  </Text>
+                </TouchableOpacity>
+
+                {!isSelf && (
+                  <TouchableOpacity
+                    style={[
+                      styles.followBtn,
+                      isFollowing || isRequested
+                        ? {
+                            backgroundColor: "rgba(255,255,255,0.2)",
+                            borderColor: "rgba(255,255,255,0.65)",
+                          }
+                        : {
+                            backgroundColor: theme.primaryButton,
+                            borderColor: theme.primaryButton,
+                          },
+                    ]}
+                    onPress={() =>
+                      toggleFollow(
+                        item.author.id,
+                        item.author.username,
+                        isFollowing,
+                        isRequested
+                      )
+                    }
+                  >
+                    <Text style={styles.followBtnText}>{followLabel}</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
               {item.caption ? (
                 <Text style={styles.caption} numberOfLines={2}>
                   {item.caption}
@@ -150,16 +442,99 @@ export default function ReelsScreen() {
 }
 
 const styles = StyleSheet.create({
-  list: { flex: 1, backgroundColor: "#000" },
-  empty: { flex: 1, backgroundColor: "#000", justifyContent: "center", alignItems: "center", gap: 10 },
-  emptyText: { color: "#8e8e8e", fontSize: 15 },
-  reel: { width: W, height: REEL_H, backgroundColor: "#000", position: "relative" },
+  list: { flex: 1 },
+  empty: { flex: 1, justifyContent: "center", alignItems: "center", gap: 10 },
+  emptyText: { fontSize: 15 },
+  reel: { position: "relative" },
   cover: { width: "100%", height: "100%" },
+  videoFallbackBg: {
+    flex: 1,
+    backgroundColor: "#11161d",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  topHeader: {
+    position: "absolute",
+    left: 16,
+    right: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  reelsHeaderTitle: {
+    color: "#ffffff",
+    fontSize: 21,
+    fontWeight: "700",
+    textShadowColor: "rgba(0,0,0,0.45)",
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
+  },
+  videoTag: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+    backgroundColor: "rgba(0,0,0,0.45)",
+  },
+  videoTagText: { color: "#ffffff", fontSize: 12, fontWeight: "600" },
+  videoCenterWrap: {
+    position: "absolute",
+    inset: 0,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  playPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: 24,
+    backgroundColor: "rgba(0,0,0,0.58)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.35)",
+  },
+  playPillText: { color: "#ffffff", fontSize: 14, fontWeight: "700" },
   heartBurst: { position: "absolute", inset: 0, justifyContent: "center", alignItems: "center" },
-  rightBar: { position: "absolute", right: 14, bottom: 140, alignItems: "center", gap: 20 },
+  rightBar: {
+    position: "absolute",
+    right: 12,
+    alignItems: "center",
+    gap: 18,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    borderRadius: 24,
+    backgroundColor: "rgba(0,0,0,0.32)",
+  },
   iconBtn: { alignItems: "center", gap: 4 },
-  countText: { color: "#fff", fontSize: 12, fontWeight: "600" },
-  bottomInfo: { position: "absolute", left: 16, right: 80, bottom: 108, gap: 6 },
-  author: { color: "#fff", fontSize: 15, fontWeight: "700" },
-  caption: { color: "#f5f5f5", fontSize: 14, lineHeight: 19 },
+  countText: { color: "#ffffff", fontSize: 12, fontWeight: "600" },
+  bottomInfo: {
+    position: "absolute",
+    left: 14,
+    right: 78,
+    gap: 8,
+    padding: 10,
+    borderRadius: 14,
+    backgroundColor: "rgba(0,0,0,0.32)",
+  },
+  authorRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  authorTap: { flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1 },
+  avatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.6)",
+  },
+  author: { color: "#ffffff", fontSize: 15, fontWeight: "700", flexShrink: 1 },
+  followBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  followBtnText: { color: "#ffffff", fontSize: 12, fontWeight: "700" },
+  caption: { color: "#ffffff", fontSize: 14, lineHeight: 19 },
 });

@@ -82,13 +82,18 @@ function InboxContent() {
   const imageInputRef = useRef<HTMLInputElement>(null);
   const chatInputRef = useRef<HTMLInputElement>(null);
   const isComposingRef = useRef(false);
-  const infoMenuRef = useRef<HTMLDivElement>(null);
+  const mobileInfoMenuRef = useRef<HTMLDivElement>(null);
+  const desktopInfoMenuRef = useRef<HTMLDivElement>(null);
   const pickerPopoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!infoOpen && !pickerOpen && !lightboxImageUrl) return;
     const onPointerDown = (e: PointerEvent) => {
-      if (infoOpen && infoMenuRef.current && !infoMenuRef.current.contains(e.target as Node)) {
+      if (
+        infoOpen &&
+        !mobileInfoMenuRef.current?.contains(e.target as Node) &&
+        !desktopInfoMenuRef.current?.contains(e.target as Node)
+      ) {
         setInfoOpen(false);
       }
       if (pickerOpen && pickerPopoverRef.current && !pickerPopoverRef.current.contains(e.target as Node)) {
@@ -466,7 +471,7 @@ function InboxContent() {
   };
 
   return (
-    <div className="h-[100dvh] md:h-screen flex bg-[var(--ig-primary-bg)] overflow-hidden ios-safe-pt ios-safe-pb md:pt-0 md:pb-0">
+    <div className="h-[100dvh] md:h-screen flex bg-[var(--ig-primary-bg)] overflow-hidden">
       {/* LEFT PANEL: Primary Inbox OR Message Requests OR Hidden Requests */}
       <div
         className={`w-full md:w-[300px] lg:w-[360px] xl:w-[400px] md:border-r border-[var(--ig-separator)] flex flex-col shrink-0 ${
@@ -476,32 +481,34 @@ function InboxContent() {
         {folderView === "inbox" ? (
           <>
             {/* Official 44px Mobile DM Header: <- back | centered username v | compose */}
-            <div className="md:hidden h-[44px] px-4 flex items-center justify-between shrink-0">
-              <Link
-                href="/"
-                aria-label={t.more.back}
-                className="w-8 h-8 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
-              >
-                <BackArrowIcon size={24} />
-              </Link>
-              <button
-                type="button"
-                onClick={() => setSwitcherOpen(true)}
-                className="flex items-center gap-1 font-bold text-[20px] leading-[28px] max-w-[65%] min-w-0 active:opacity-65"
-              >
-                <span className="truncate leading-[28px]">{user.username}</span>
-                <ChevronDownIcon size={13} className="shrink-0" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setNewChatOpen(true)}
-                className="w-8 h-8 flex items-center justify-center active:opacity-60"
-                title={t.direct.newMessage}
-                aria-label={t.direct.newMessage}
-              >
-                <NewMessageIcon size={24} />
-              </button>
-            </div>
+            <header className="md:hidden ios-liquid-glass-header border-b border-[var(--ig-separator)]/35 shrink-0">
+              <div className="h-[44px] px-4 flex items-center justify-between">
+                <Link
+                  href="/"
+                  aria-label={t.more.back}
+                  className="w-8 h-8 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
+                >
+                  <BackArrowIcon size={24} />
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setSwitcherOpen(true)}
+                  className="flex items-center gap-1 font-bold text-[20px] leading-[28px] max-w-[65%] min-w-0 active:opacity-65"
+                >
+                  <span className="truncate leading-[28px]">{user.username}</span>
+                  <ChevronDownIcon size={13} className="shrink-0" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNewChatOpen(true)}
+                  className="w-8 h-8 flex items-center justify-center active:opacity-60"
+                  title={t.direct.newMessage}
+                  aria-label={t.direct.newMessage}
+                >
+                  <NewMessageIcon size={24} />
+                </button>
+              </div>
+            </header>
 
             {/* Desktop DM Header */}
             <div className="hidden md:flex pt-8 pb-3 px-6 items-center justify-between shrink-0">
@@ -629,7 +636,7 @@ function InboxContent() {
             </div>
 
             {/* Primary Conversations List */}
-            <div className="flex-1 overflow-y-auto">
+            <div className="flex-1 overflow-y-auto pb-[calc(16px+env(safe-area-inset-bottom,0px))] md:pb-4">
               {loadingConvs ? (
                 <div className="px-6 space-y-4 py-3">
                   {[1, 2, 3].map((i) => (
@@ -654,21 +661,23 @@ function InboxContent() {
         ) : folderView === "requests" ? (
           /* OFFICIAL MESSAGE REQUESTS VIEW (`<- 陌生消息`) */
           <>
-            <div className="h-[52px] md:h-[68px] px-4 md:px-5 flex items-center gap-3 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setFolderView("inbox");
-                  setActiveConvId(null);
-                }}
-                aria-label={t.more.back}
-                className="w-8 h-8 -ml-1 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
-              >
-                <BackArrowIcon size={24} />
-              </button>
-              <h2 className="text-[20px] leading-[26px] font-bold text-[var(--ig-primary-text)]">
-                {t.direct.requests}
-              </h2>
+            <div className="safe-pt md:pt-0 shrink-0">
+              <div className="h-[52px] md:h-[68px] px-4 md:px-5 flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFolderView("inbox");
+                    setActiveConvId(null);
+                  }}
+                  aria-label={t.more.back}
+                  className="w-8 h-8 -ml-1 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
+                >
+                  <BackArrowIcon size={24} />
+                </button>
+                <h2 className="text-[20px] leading-[26px] font-bold text-[var(--ig-primary-text)]">
+                  {t.direct.requests}
+                </h2>
+              </div>
             </div>
 
             {/* Official Hidden Requests Drill-Down Row */}
@@ -707,35 +716,39 @@ function InboxContent() {
             </div>
 
             {/* Official Fixed Bottom Red Delete All Bar */}
-            <div className="h-[52px] border-t border-[var(--ig-separator)] flex items-center justify-center shrink-0">
-              <button
-                type="button"
-                disabled={requests.length === 0}
-                onClick={() => handleBulkDeleteRequests("requests")}
-                className="text-[15px] font-medium text-[var(--ig-destructive)] disabled:opacity-45 hover:opacity-80 cursor-pointer disabled:cursor-default"
-              >
-                {t.direct.deleteAllCount.replace("{count}", String(requests.length))}
-              </button>
+            <div className="border-t border-[var(--ig-separator)] safe-pb shrink-0">
+              <div className="h-[52px] flex items-center justify-center">
+                <button
+                  type="button"
+                  disabled={requests.length === 0}
+                  onClick={() => handleBulkDeleteRequests("requests")}
+                  className="text-[15px] font-medium text-[var(--ig-destructive)] disabled:opacity-45 hover:opacity-80 cursor-pointer disabled:cursor-default"
+                >
+                  {t.direct.deleteAllCount.replace("{count}", String(requests.length))}
+                </button>
+              </div>
             </div>
           </>
         ) : (
           /* OFFICIAL HIDDEN REQUESTS VIEW (`<- 隐藏的陌生消息`) */
           <>
-            <div className="h-[52px] md:h-[68px] px-4 md:px-5 flex items-center gap-3 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setFolderView("requests");
-                  setActiveConvId(null);
-                }}
-                aria-label={t.more.back}
-                className="w-8 h-8 -ml-1 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
-              >
-                <BackArrowIcon size={24} />
-              </button>
-              <h2 className="text-[20px] leading-[26px] font-bold text-[var(--ig-primary-text)]">
-                {t.direct.hiddenRequests}
-              </h2>
+            <div className="safe-pt md:pt-0 shrink-0">
+              <div className="h-[52px] md:h-[68px] px-4 md:px-5 flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFolderView("requests");
+                    setActiveConvId(null);
+                  }}
+                  aria-label={t.more.back}
+                  className="w-8 h-8 -ml-1 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
+                >
+                  <BackArrowIcon size={24} />
+                </button>
+                <h2 className="text-[20px] leading-[26px] font-bold text-[var(--ig-primary-text)]">
+                  {t.direct.hiddenRequests}
+                </h2>
+              </div>
             </div>
 
             <div className="px-5 pb-3 text-center text-[13px] leading-[18px] text-[var(--ig-secondary-text)] shrink-0">
@@ -753,15 +766,17 @@ function InboxContent() {
             </div>
 
             {/* Official Fixed Bottom Red Delete Count Bar */}
-            <div className="h-[52px] border-t border-[var(--ig-separator)] flex items-center justify-center shrink-0">
-              <button
-                type="button"
-                disabled={hiddenRequests.length === 0}
-                onClick={() => handleBulkDeleteRequests("hidden")}
-                className="text-[15px] font-medium text-[var(--ig-destructive)] disabled:opacity-45 hover:opacity-80 cursor-pointer disabled:cursor-default"
-              >
-                {t.direct.deleteCount.replace("{count}", String(hiddenRequests.length))}
-              </button>
+            <div className="border-t border-[var(--ig-separator)] safe-pb shrink-0">
+              <div className="h-[52px] flex items-center justify-center">
+                <button
+                  type="button"
+                  disabled={hiddenRequests.length === 0}
+                  onClick={() => handleBulkDeleteRequests("hidden")}
+                  className="text-[15px] font-medium text-[var(--ig-destructive)] disabled:opacity-45 hover:opacity-80 cursor-pointer disabled:cursor-default"
+                >
+                  {t.direct.deleteCount.replace("{count}", String(hiddenRequests.length))}
+                </button>
+              </div>
             </div>
           </>
         )}
@@ -790,17 +805,101 @@ function InboxContent() {
           </div>
         ) : (
           <>
-            {/* Thread Header */}
-            <div className="h-[56px] md:h-[75px] px-4 md:px-5 border-b border-[var(--ig-separator)] flex items-center justify-between shrink-0 relative">
+            {/* Mobile Thread Header (Liquid Glass + subtle border-b + safe-area top padding) */}
+            <header className="md:hidden ios-liquid-glass-header border-b border-[var(--ig-separator)]/40 shrink-0 relative z-20">
+              <div className="h-[56px] px-4 flex items-center justify-between">
+                <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setActiveConvId(null)}
+                    aria-label={t.more.back}
+                    className="p-1 -ml-1 text-[var(--ig-primary-text)] active:opacity-60 shrink-0"
+                  >
+                    <BackArrowIcon size={22} />
+                  </button>
+                  <Link
+                    href={`/${encodeURIComponent(activePeer.username)}`}
+                    className="flex items-center gap-3 min-w-0"
+                  >
+                    {activeConv.isGroup && activeConv.otherUsers.length > 1 ? (
+                      <div className="relative w-10 h-10 shrink-0">
+                        <div className="absolute top-0 left-0">
+                          <UserAvatar src={activeConv.otherUsers[0].avatarUrl} alt={activeConv.otherUsers[0].username} size={28} />
+                        </div>
+                        <div className="absolute bottom-0 right-0 rounded-full ring-2 ring-[var(--ig-primary-bg)]">
+                          <UserAvatar src={activeConv.otherUsers[1].avatarUrl} alt={activeConv.otherUsers[1].username} size={28} />
+                        </div>
+                      </div>
+                    ) : (
+                      <UserAvatar
+                        src={activePeer.avatarUrl}
+                        alt={activePeer.username}
+                        size={38}
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1 font-semibold text-[15px] leading-[20px] truncate">
+                        <span className="truncate">{getConversationTitle(activeConv)}</span>
+                        {!activeConv.isGroup && activePeer.isVerified && (
+                          <VerifiedBadgeIcon size={14} className="shrink-0" />
+                        )}
+                      </div>
+                      {!activeConv.isGroup && (
+                        <div className="text-xs text-[var(--ig-secondary-text)] truncate">
+                          {activePeer.username}
+                        </div>
+                      )}
+                    </div>
+                  </Link>
+                </div>
+
+                <div ref={mobileInfoMenuRef} className="flex items-center gap-2 shrink-0 relative">
+                  <button
+                    type="button"
+                    onClick={() => setInfoOpen((o) => !o)}
+                    aria-label="Conversation info"
+                    className="w-9 h-9 rounded-full hover:bg-[var(--ig-hover-bg)] flex items-center justify-center text-[var(--ig-primary-text)]"
+                  >
+                    <SettingsMoreInfoIcon size={22} />
+                  </button>
+
+                  {infoOpen && (
+                    <div
+                      className="absolute right-0 top-[44px] w-[220px] rounded-[12px] bg-[var(--ig-menu-bg)] border border-[var(--ig-subtle-border)] py-1.5 z-30"
+                      style={{ boxShadow: "var(--ig-shadow)" }}
+                    >
+                      <Link
+                        href={`/${encodeURIComponent(activePeer.username)}`}
+                        onClick={() => setInfoOpen(false)}
+                        className="block px-4 py-2.5 text-[14px] hover:bg-[var(--ig-hover-bg)]"
+                      >
+                        {t.direct.viewProfile}
+                      </Link>
+                      {!isActiveRequest && (
+                        <button
+                          type="button"
+                          onClick={() => handleRequestAction(activeConv.id, "hide")}
+                          className="block w-full text-left px-4 py-2.5 text-[14px] hover:bg-[var(--ig-hover-bg)]"
+                        >
+                          {t.direct.moveToHidden}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleRequestAction(activeConv.id, "delete")}
+                        className="block w-full text-left px-4 py-2.5 text-[14px] font-semibold text-[var(--ig-destructive)] hover:bg-[var(--ig-hover-bg)]"
+                      >
+                        {t.direct.deleteChat}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </header>
+
+            {/* Desktop Thread Header */}
+            <div className="hidden md:flex h-[75px] px-5 border-b border-[var(--ig-separator)] items-center justify-between shrink-0 relative">
               <div className="flex items-center gap-3 min-w-0">
-                <button
-                  type="button"
-                  onClick={() => setActiveConvId(null)}
-                  aria-label={t.more.back}
-                  className="md:hidden p-1 -ml-1 text-[var(--ig-primary-text)] active:opacity-60 shrink-0"
-                >
-                  <BackArrowIcon size={22} />
-                </button>
                 <Link
                   href={`/${encodeURIComponent(activePeer.username)}`}
                   className="flex items-center gap-3 min-w-0"
@@ -837,7 +936,7 @@ function InboxContent() {
                 </Link>
               </div>
 
-              <div ref={infoMenuRef} className="flex items-center gap-2 shrink-0 relative">
+              <div ref={desktopInfoMenuRef} className="flex items-center gap-2 shrink-0 relative">
                 <button
                   type="button"
                   onClick={() => setInfoOpen((o) => !o)}
@@ -1031,7 +1130,7 @@ function InboxContent() {
 
             {/* Bottom Bar: Official Request Decision Panel OR Normal Message Composer */}
             {isActiveRequest ? (
-              <div className="border-t border-[var(--ig-separator)] bg-[var(--ig-primary-bg)] shrink-0">
+              <div className="border-t border-[var(--ig-separator)] bg-[var(--ig-primary-bg)] safe-pb shrink-0">
                 <div className="px-5 py-4 text-center space-y-1.5">
                   <div className="text-[15px] font-semibold text-[var(--ig-primary-text)]">
                     {t.direct.acceptRequestTitle
@@ -1067,7 +1166,8 @@ function InboxContent() {
                 </div>
               </div>
             ) : (
-              <div ref={pickerPopoverRef} className="px-4 md:px-5 py-3.5 relative shrink-0">
+              <div ref={pickerPopoverRef} className="safe-pb shrink-0 bg-[var(--ig-primary-bg)]">
+                <div className="relative px-4 md:px-5 py-3 md:py-3.5">
                 {(uploadingPhoto || sendError) && (
                   <div
                     className={`mb-2 px-3 py-1.5 rounded-xl text-[12px] font-medium flex items-center justify-between ${
@@ -1204,6 +1304,7 @@ function InboxContent() {
                     </div>
                   )}
                 </form>
+                </div>
               </div>
             )}
           </>

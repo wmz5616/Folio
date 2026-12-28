@@ -35,17 +35,19 @@ export default function SinglePostPage() {
   return (
     <div className="w-full max-w-[520px] mx-auto px-0 md:px-4 pt-0 md:pt-8 pb-8">
       {/* Official 44px Mobile Post Header */}
-      <header className="md:hidden sticky top-0 z-20 min-h-[44px] ios-safe-pt px-4 bg-[var(--ig-primary-bg)] border-b border-[var(--ig-separator)] flex items-center justify-between">
-        <button
-          type="button"
-          onClick={() => router.back()}
-          aria-label={t.more.back}
-          className="w-8 h-8 -ml-1.5 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
-        >
-          <SettingsBackChevronIcon size={24} />
-        </button>
-        <h1 className="text-[17px] font-semibold">{t.profile.posts}</h1>
-        <span className="w-8" />
+      <header className="md:hidden sticky top-0 z-20 ios-liquid-glass-header border-b border-[var(--ig-separator)]/35">
+        <div className="h-[44px] px-4 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => router.back()}
+            aria-label={t.more.back}
+            className="w-8 h-8 -ml-1.5 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
+          >
+            <SettingsBackChevronIcon size={24} />
+          </button>
+          <h1 className="text-[17px] font-semibold">{t.profile.posts}</h1>
+          <span className="w-8" />
+        </div>
       </header>
 
       {loading || !post ? (

@@ -35,6 +35,7 @@ export interface MobileMessages {
   comments: string;
   addComment: string;
   postAction: string;
+  sendAction: string;
   deleteAction: string;
   editPost: string;
   saveChanges: string;
@@ -47,12 +48,14 @@ export interface MobileMessages {
   captionPlaceholder: string;
   locationPlaceholder: string;
   searchPlaceholder: string;
+  messagePlaceholder: string;
   followRequests: string;
   confirm: string;
   reject: string;
   noPosts: string;
   noNotifications: string;
   noMessages: string;
+  noResults: string;
   editProfile: string;
   changePhoto: string;
   bio: string;
@@ -64,6 +67,49 @@ export interface MobileMessages {
   currentPassword: string;
   deleteAccount: string;
   logout: string;
+  yourStory: string;
+  replyToStory: string;
+  replySent: string;
+  deleteStory: string;
+  replyAction: string;
+  replyingTo: string;
+  seenBy: string;
+  errorTitle: string;
+  successTitle: string;
+  permissionTitle: string;
+  cameraPermissionRequired: string;
+  libraryPermissionRequired: string;
+  loginFailed: string;
+  registerFailed: string;
+  actionFailed: string;
+  uploadFailed: string;
+  sendFailed: string;
+  storyPublishFailed: string;
+  postPublishFailed: string;
+  fillAllFields: string;
+  enterEmailFirst: string;
+  passwordTooShort: string;
+  codeSent: string;
+  passwordResetSuccess: string;
+  profileUpdated: string;
+  avatarUpdated: string;
+  passwordChanged: string;
+  deleteAccountConfirm: string;
+  deletePostConfirm: string;
+  deleteStoryConfirm: string;
+  unsendMessage: string;
+  unsendConfirm: string;
+  sharedPost: string;
+  videoReel: string;
+  watchVideo: string;
+  notifLike: string;
+  notifComment: string;
+  notifReply: string;
+  notifCommentLike: string;
+  notifFollow: string;
+  notifStoryLike: string;
+  notifMention: string;
+  notifDefault: string;
 }
 
 export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
@@ -102,6 +148,7 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     comments: "评论",
     addComment: "添加评论...",
     postAction: "发布",
+    sendAction: "发送",
     deleteAction: "删除",
     editPost: "编辑帖子",
     saveChanges: "保存",
@@ -114,12 +161,14 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     captionPlaceholder: "写一段配文...",
     locationPlaceholder: "添加地点（可选）",
     searchPlaceholder: "搜索用户或 #标签...",
+    messagePlaceholder: "发消息...",
     followRequests: "关注请求",
     confirm: "确认",
     reject: "删除",
     noPosts: "暂无帖子",
     noNotifications: "暂无通知",
     noMessages: "暂无私信会话",
+    noResults: "未找到匹配结果",
     editProfile: "编辑资料",
     changePhoto: "更换头像",
     bio: "个人简介",
@@ -131,6 +180,49 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     currentPassword: "当前密码",
     deleteAccount: "永久注销账户",
     logout: "退出登录",
+    yourStory: "你的快拍",
+    replyToStory: "回复快拍...",
+    replySent: "已发送回复",
+    deleteStory: "删除快拍",
+    replyAction: "回复",
+    replyingTo: "正在回复",
+    seenBy: "次观看",
+    errorTitle: "出错了",
+    successTitle: "已完成",
+    permissionTitle: "需要权限",
+    cameraPermissionRequired: "请授予相机访问权限以拍摄照片。",
+    libraryPermissionRequired: "请授予相册访问权限以选择图片。",
+    loginFailed: "登录失败，请检查账号和密码。",
+    registerFailed: "注册失败，请检查输入信息。",
+    actionFailed: "操作失败，请稍后重试。",
+    uploadFailed: "上传失败，请检查网络后重试。",
+    sendFailed: "发送失败，请稍后重试。",
+    storyPublishFailed: "快拍发布失败，请稍后重试。",
+    postPublishFailed: "帖子发布失败，请稍后重试。",
+    fillAllFields: "请完整填写所有必填项。",
+    enterEmailFirst: "请先输入电子邮箱。",
+    passwordTooShort: "新密码至少需要 6 位字符。",
+    codeSent: "验证码已发送",
+    passwordResetSuccess: "密码已重置，请使用新密码登录。",
+    profileUpdated: "个人资料已保存。",
+    avatarUpdated: "头像已更新。",
+    passwordChanged: "密码修改成功。",
+    deleteAccountConfirm: "注销后将永久删除你的所有数据且无法恢复，确定继续吗？",
+    deletePostConfirm: "确定要删除这条帖子吗？此操作无法撤销。",
+    deleteStoryConfirm: "确定要删除这条快拍吗？",
+    unsendMessage: "撤回消息",
+    unsendConfirm: "确定要撤回这条消息吗？",
+    sharedPost: "分享了一篇帖子",
+    videoReel: "视频 Reel",
+    watchVideo: "播放视频",
+    notifLike: "赞了你的帖子",
+    notifComment: "评论了你的帖子",
+    notifReply: "回复了你的评论",
+    notifCommentLike: "赞了你的评论",
+    notifFollow: "开始关注你",
+    notifStoryLike: "赞了你的快拍",
+    notifMention: "在帖子中提到了你",
+    notifDefault: "与你互动了",
   },
   "zh-TW": {
     home: "首頁",
@@ -167,6 +259,7 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     comments: "留言",
     addComment: "新增留言...",
     postAction: "發佈",
+    sendAction: "傳送",
     deleteAction: "刪除",
     editPost: "編輯貼文",
     saveChanges: "儲存",
@@ -179,12 +272,14 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     captionPlaceholder: "撰寫說明文字...",
     locationPlaceholder: "新增地點（選填）",
     searchPlaceholder: "搜尋用戶或 #標籤...",
+    messagePlaceholder: "傳送訊息...",
     followRequests: "追蹤要求",
     confirm: "確認",
     reject: "刪除",
     noPosts: "尚無貼文",
     noNotifications: "尚無通知",
     noMessages: "尚無訊息",
+    noResults: "找不到符合的結果",
     editProfile: "編輯個人檔案",
     changePhoto: "更換大頭貼照",
     bio: "個人簡介",
@@ -196,6 +291,49 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     currentPassword: "目前密碼",
     deleteAccount: "永久刪除帳號",
     logout: "登出",
+    yourStory: "你的限時動態",
+    replyToStory: "回覆限時動態...",
+    replySent: "已傳送回覆",
+    deleteStory: "刪除限時動態",
+    replyAction: "回覆",
+    replyingTo: "正在回覆",
+    seenBy: "次觀看",
+    errorTitle: "發生錯誤",
+    successTitle: "已完成",
+    permissionTitle: "需要權限",
+    cameraPermissionRequired: "請允許相機權限以拍攝照片。",
+    libraryPermissionRequired: "請允許相簿權限以選擇圖片。",
+    loginFailed: "登入失敗，請檢查帳號與密碼。",
+    registerFailed: "註冊失敗，請檢查輸入資料。",
+    actionFailed: "操作失敗，請稍後再試。",
+    uploadFailed: "上傳失敗，請檢查網路後再試。",
+    sendFailed: "傳送失敗，請稍後再試。",
+    storyPublishFailed: "限時動態發佈失敗，請稍後再試。",
+    postPublishFailed: "貼文發佈失敗，請稍後再試。",
+    fillAllFields: "請完整填寫所有必填欄位。",
+    enterEmailFirst: "請先輸入電子郵件。",
+    passwordTooShort: "新密碼至少需要 6 個字元。",
+    codeSent: "驗證碼已傳送",
+    passwordResetSuccess: "密碼已重設，請使用新密碼登入。",
+    profileUpdated: "個人檔案已儲存。",
+    avatarUpdated: "大頭貼照已更新。",
+    passwordChanged: "密碼變更成功。",
+    deleteAccountConfirm: "刪除後將永久移除你的所有資料且無法復原，確定要繼續嗎？",
+    deletePostConfirm: "確定要刪除這則貼文嗎？此動作無法復原。",
+    deleteStoryConfirm: "確定要刪除這則限時動態嗎？",
+    unsendMessage: "收回訊息",
+    unsendConfirm: "確定要收回這則訊息嗎？",
+    sharedPost: "分享了一則貼文",
+    videoReel: "影片 Reel",
+    watchVideo: "播放影片",
+    notifLike: "讚了你的貼文",
+    notifComment: "在你的貼文留言",
+    notifReply: "回覆了你的留言",
+    notifCommentLike: "讚了你的留言",
+    notifFollow: "開始追蹤你",
+    notifStoryLike: "讚了你的限時動態",
+    notifMention: "在貼文中提及了你",
+    notifDefault: "與你互動了",
   },
   en: {
     home: "Home",
@@ -232,6 +370,7 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     comments: "Comments",
     addComment: "Add a comment...",
     postAction: "Post",
+    sendAction: "Send",
     deleteAction: "Delete",
     editPost: "Edit post",
     saveChanges: "Save",
@@ -244,12 +383,14 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     captionPlaceholder: "Write a caption...",
     locationPlaceholder: "Add location (optional)",
     searchPlaceholder: "Search users or #tags...",
+    messagePlaceholder: "Message...",
     followRequests: "Follow requests",
     confirm: "Confirm",
     reject: "Delete",
     noPosts: "No posts yet",
     noNotifications: "No notifications yet",
     noMessages: "No messages yet",
+    noResults: "No results found",
     editProfile: "Edit profile",
     changePhoto: "Change photo",
     bio: "Bio",
@@ -261,6 +402,49 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     currentPassword: "Current password",
     deleteAccount: "Delete account permanently",
     logout: "Log out",
+    yourStory: "Your story",
+    replyToStory: "Send message...",
+    replySent: "Reply sent",
+    deleteStory: "Delete story",
+    replyAction: "Reply",
+    replyingTo: "Replying to",
+    seenBy: "views",
+    errorTitle: "Error",
+    successTitle: "Done",
+    permissionTitle: "Permission required",
+    cameraPermissionRequired: "Camera access is required to take a photo.",
+    libraryPermissionRequired: "Photo library access is required to select images.",
+    loginFailed: "Login failed. Please check your credentials.",
+    registerFailed: "Registration failed. Please check your details.",
+    actionFailed: "Something went wrong. Please try again.",
+    uploadFailed: "Upload failed. Please check your connection and try again.",
+    sendFailed: "Failed to send. Please try again.",
+    storyPublishFailed: "Failed to publish story. Please try again.",
+    postPublishFailed: "Failed to publish post. Please try again.",
+    fillAllFields: "Please fill in all required fields.",
+    enterEmailFirst: "Please enter your email address first.",
+    passwordTooShort: "New password must be at least 6 characters.",
+    codeSent: "Verification code sent",
+    passwordResetSuccess: "Password reset successfully. Please log in.",
+    profileUpdated: "Profile saved.",
+    avatarUpdated: "Profile photo updated.",
+    passwordChanged: "Password updated.",
+    deleteAccountConfirm: "This will permanently delete your account and all data. Continue?",
+    deletePostConfirm: "Are you sure you want to delete this post?",
+    deleteStoryConfirm: "Are you sure you want to delete this story?",
+    unsendMessage: "Unsend message",
+    unsendConfirm: "Are you sure you want to unsend this message?",
+    sharedPost: "Shared a post",
+    videoReel: "Video Reel",
+    watchVideo: "Play video",
+    notifLike: "liked your post",
+    notifComment: "commented on your post",
+    notifReply: "replied to your comment",
+    notifCommentLike: "liked your comment",
+    notifFollow: "started following you",
+    notifStoryLike: "liked your story",
+    notifMention: "mentioned you in a post",
+    notifDefault: "interacted with you",
   },
   ja: {
     home: "ホーム",
@@ -297,6 +481,7 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     comments: "コメント",
     addComment: "コメントを追加...",
     postAction: "投稿",
+    sendAction: "送信",
     deleteAction: "削除",
     editPost: "投稿を編集",
     saveChanges: "保存",
@@ -309,12 +494,14 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     captionPlaceholder: "キャプションを入力...",
     locationPlaceholder: "場所を追加（任意）",
     searchPlaceholder: "ユーザーや#タグを検索...",
+    messagePlaceholder: "メッセージを入力...",
     followRequests: "フォローリクエスト",
     confirm: "承認",
     reject: "削除",
     noPosts: "投稿はまだありません",
     noNotifications: "お知らせはありません",
     noMessages: "メッセージはありません",
+    noResults: "一致する結果がありません",
     editProfile: "プロフィールを編集",
     changePhoto: "写真を変更",
     bio: "自己紹介",
@@ -326,6 +513,49 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     currentPassword: "現在のパスワード",
     deleteAccount: "アカウントを完全に削除",
     logout: "ログアウト",
+    yourStory: "ストーリーズ",
+    replyToStory: "メッセージを送信...",
+    replySent: "返信を送信しました",
+    deleteStory: "ストーリーズを削除",
+    replyAction: "返信",
+    replyingTo: "返信先",
+    seenBy: "回視聴",
+    errorTitle: "エラー",
+    successTitle: "完了",
+    permissionTitle: "アクセス許可が必要です",
+    cameraPermissionRequired: "写真を撮影するにはカメラへのアクセスを許可してください。",
+    libraryPermissionRequired: "画像を選択するには写真ライブラリへのアクセスを許可してください。",
+    loginFailed: "ログインに失敗しました。入力内容を確認してください。",
+    registerFailed: "登録に失敗しました。入力内容を確認してください。",
+    actionFailed: "処理に失敗しました。もう一度お試しください。",
+    uploadFailed: "アップロードに失敗しました。通信環境を確認してください。",
+    sendFailed: "送信に失敗しました。もう一度お試しください。",
+    storyPublishFailed: "ストーリーズの公開に失敗しました。",
+    postPublishFailed: "投稿の公開に失敗しました。",
+    fillAllFields: "必須項目をすべて入力してください。",
+    enterEmailFirst: "先にメールアドレスを入力してください。",
+    passwordTooShort: "新しいパスワードは6文字以上で入力してください。",
+    codeSent: "認証コードを送信しました",
+    passwordResetSuccess: "パスワードをリセットしました。ログインしてください。",
+    profileUpdated: "プロフィールを保存しました。",
+    avatarUpdated: "プロフィール写真を更新しました。",
+    passwordChanged: "パスワードを変更しました。",
+    deleteAccountConfirm: "アカウントとすべてのデータが完全に削除されます。続行しますか？",
+    deletePostConfirm: "この投稿を削除してもよろしいですか？",
+    deleteStoryConfirm: "このストーリーズを削除してもよろしいですか？",
+    unsendMessage: "送信を取り消す",
+    unsendConfirm: "このメッセージの送信を取り消しますか？",
+    sharedPost: "投稿をシェアしました",
+    videoReel: "動画リール",
+    watchVideo: "動画を再生",
+    notifLike: "があなたの投稿に「いいね！」しました",
+    notifComment: "があなたの投稿にコメントしました",
+    notifReply: "があなたのコメントに返信しました",
+    notifCommentLike: "があなたのコメントに「いいね！」しました",
+    notifFollow: "があなたをフォローしました",
+    notifStoryLike: "があなたのストーリーズに「いいね！」しました",
+    notifMention: "が投稿であなたをメンションしました",
+    notifDefault: "がアクションしました",
   },
   ko: {
     home: "홈",
@@ -362,6 +592,7 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     comments: "댓글",
     addComment: "댓글 달기...",
     postAction: "게시",
+    sendAction: "보내기",
     deleteAction: "삭제",
     editPost: "게시물 수정",
     saveChanges: "저장",
@@ -374,12 +605,14 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     captionPlaceholder: "문구 입력...",
     locationPlaceholder: "위치 추가 (선택)",
     searchPlaceholder: "사용자 또는 #태그 검색...",
+    messagePlaceholder: "메시지 입력...",
     followRequests: "팔로우 요청",
     confirm: "확인",
     reject: "삭제",
     noPosts: "게시물이 없습니다",
     noNotifications: "알림이 없습니다",
     noMessages: "메시지가 없습니다",
+    noResults: "검색 결과가 없습니다",
     editProfile: "프로필 편집",
     changePhoto: "사진 변경",
     bio: "소개",
@@ -391,6 +624,49 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     currentPassword: "현재 비밀번호",
     deleteAccount: "계정 영구 삭제",
     logout: "로그아웃",
+    yourStory: "내 스토리",
+    replyToStory: "메시지 보내기...",
+    replySent: "답장을 보냈습니다",
+    deleteStory: "스토리 삭제",
+    replyAction: "답글 달기",
+    replyingTo: "답글 남기는 중",
+    seenBy: "회 조회",
+    errorTitle: "오류",
+    successTitle: "완료",
+    permissionTitle: "권한 필요",
+    cameraPermissionRequired: "사진을 촬영하려면 카메라 접근 권한이 필요합니다.",
+    libraryPermissionRequired: "이미지를 선택하려면 사진 보관함 접근 권한이 필요합니다.",
+    loginFailed: "로그인에 실패했습니다. 계정 정보를 확인해 주세요.",
+    registerFailed: "가입에 실패했습니다. 입력 정보를 확인해 주세요.",
+    actionFailed: "요청을 처리하지 못했습니다. 다시 시도해 주세요.",
+    uploadFailed: "업로드에 실패했습니다. 네트워크를 확인 후 다시 시도해 주세요.",
+    sendFailed: "전송에 실패했습니다. 다시 시도해 주세요.",
+    storyPublishFailed: "스토리를 게시하지 못했습니다.",
+    postPublishFailed: "게시물을 올리지 못했습니다.",
+    fillAllFields: "필수 항목을 모두 입력해 주세요.",
+    enterEmailFirst: "먼저 이메일 주소를 입력해 주세요.",
+    passwordTooShort: "새 비밀번호는 6자 이상이어야 합니다.",
+    codeSent: "인증 코드가 전송되었습니다",
+    passwordResetSuccess: "비밀번호가 재설정되었습니다. 다시 로그인해 주세요.",
+    profileUpdated: "프로필이 저장되었습니다.",
+    avatarUpdated: "프로필 사진이 변경되었습니다.",
+    passwordChanged: "비밀번호가 변경되었습니다.",
+    deleteAccountConfirm: "계정과 모든 데이터가 영구적으로 삭제됩니다. 계속하시겠습니까?",
+    deletePostConfirm: "이 게시물을 삭제하시겠습니까?",
+    deleteStoryConfirm: "이 스토리를 삭제하시겠습니까?",
+    unsendMessage: "메시지 전송 취소",
+    unsendConfirm: "이 메시지의 전송을 취소하시겠습니까?",
+    sharedPost: "게시물을 공유했습니다",
+    videoReel: "동영상 릴스",
+    watchVideo: "동영상 재생",
+    notifLike: "님이 회원님의 게시물을 좋아합니다",
+    notifComment: "님이 회원님의 게시물에 댓글을 남겼습니다",
+    notifReply: "님이 회원님의 댓글에 답글을 남겼습니다",
+    notifCommentLike: "님이 회원님의 댓글을 좋아합니다",
+    notifFollow: "님이 회원님을 팔로우하기 시작했습니다",
+    notifStoryLike: "님이 회원님의 스토리를 좋아합니다",
+    notifMention: "님이 게시물에서 회원님을 언급했습니다",
+    notifDefault: "님이 회원님과 소통했습니다",
   },
 };
 

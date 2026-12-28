@@ -40,6 +40,9 @@ export default function EditProfilePage() {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const currentPasswordRef = useRef<HTMLInputElement>(null);
+  const newPasswordRef = useRef<HTMLInputElement>(null);
+  const confirmPasswordRef = useRef<HTMLInputElement>(null);
   const [changingPwd, setChangingPwd] = useState(false);
   const [pwdError, setPwdError] = useState("");
   const [pwdSuccess, setPwdSuccess] = useState("");
@@ -47,18 +50,24 @@ export default function EditProfilePage() {
   // Delete account state
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");
+  const deletePasswordRef = useRef<HTMLInputElement>(null);
   const [deletingAcc, setDeletingAcc] = useState(false);
   const [deleteError, setDeleteError] = useState("");
 
   const handleDeleteAccount = async (e: React.FormEvent) => {
     e.preventDefault();
+    const actualPassword = deletePasswordRef.current?.value ?? deletePassword;
+    if (!actualPassword) {
+      setDeleteError(t.auth.fillAllFields);
+      return;
+    }
     setDeleteError("");
     setDeletingAcc(true);
     try {
       const res = await fetch("/api/auth/delete-account", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password: deletePassword, locale }),
+        body: JSON.stringify({ password: actualPassword, locale }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -76,9 +85,20 @@ export default function EditProfilePage() {
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
+    const actualCurrent = currentPasswordRef.current?.value ?? currentPassword;
+    const actualNew = newPasswordRef.current?.value ?? newPassword;
+    const actualConfirm = confirmPasswordRef.current?.value ?? confirmPassword;
     setPwdError("");
     setPwdSuccess("");
-    if (newPassword !== confirmPassword) {
+    if (!actualCurrent || !actualNew || !actualConfirm) {
+      setPwdError(t.auth.fillAllFields);
+      return;
+    }
+    if (actualNew.length < 6) {
+      setPwdError(t.auth.passwordTooShort);
+      return;
+    }
+    if (actualNew !== actualConfirm) {
       setPwdError(t.auth.passwordMismatch);
       return;
     }
@@ -87,7 +107,7 @@ export default function EditProfilePage() {
       const res = await fetch("/api/auth/change-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ currentPassword, newPassword, locale }),
+        body: JSON.stringify({ currentPassword: actualCurrent, newPassword: actualNew, locale }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -409,7 +429,7 @@ export default function EditProfilePage() {
               <div
                 role="listbox"
                 aria-label={ed.gender}
-                className="absolute bottom-full left-0 right-0 z-40 mb-1 rounded-[16px] bg-[var(--ig-elevated-bg)] border border-[var(--ig-subtle-border)] py-[10px]"
+                className="absolute bottom-full left-0 right-0 z-40 mb-1 max-h-[70dvh] overflow-y-auto rounded-[16px] bg-[var(--ig-elevated-bg)] border border-[var(--ig-subtle-border)] py-[10px]"
                 style={{ boxShadow: "0 4px 16px rgba(12, 16, 20, 0.16)" }}
               >
                 {(
@@ -546,49 +566,53 @@ export default function EditProfilePage() {
       {/* Change Password Section */}
       <form
         onSubmit={handleChangePassword}
+        noValidate
         className="mt-10 pt-8 border-t border-[var(--ig-separator)] space-y-4"
       >
         <h2 className="text-[16px] font-bold text-[var(--ig-primary-text)]">
           {t.auth.changePasswordTitle}
         </h2>
         <input
+          ref={currentPasswordRef}
           type="password"
           autoComplete="current-password"
           value={currentPassword}
           onChange={(e) => setCurrentPassword(e.target.value)}
+          onBlur={(e) => setCurrentPassword(e.currentTarget.value)}
           placeholder={t.auth.currentPassword}
-          required
-          className="w-full h-[46px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[14px] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
+          className="w-full h-[46px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[14px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
         />
         <input
+          ref={newPasswordRef}
           type="password"
           autoComplete="new-password"
           value={newPassword}
           onChange={(e) => setNewPassword(e.target.value)}
+          onBlur={(e) => setNewPassword(e.currentTarget.value)}
           placeholder={t.auth.newPasswordPlaceholder}
-          required
           minLength={6}
-          className="w-full h-[46px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[14px] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
+          className="w-full h-[46px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[14px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
         />
         <input
+          ref={confirmPasswordRef}
           type="password"
           autoComplete="new-password"
           value={confirmPassword}
           onChange={(e) => setConfirmPassword(e.target.value)}
+          onBlur={(e) => setConfirmPassword(e.currentTarget.value)}
           placeholder={t.auth.confirmNewPassword}
-          required
           minLength={6}
-          className="w-full h-[46px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[14px] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
+          className="w-full h-[46px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[14px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
         />
         {pwdError && (
           <p className="text-[13px] text-[var(--ig-destructive)]">{pwdError}</p>
         )}
         {pwdSuccess && (
-          <p className="text-[13px] text-emerald-500 font-medium">{pwdSuccess}</p>
+          <p className="text-[13px] text-[var(--ig-success)] font-medium">{pwdSuccess}</p>
         )}
         <button
           type="submit"
-          disabled={changingPwd || !currentPassword || newPassword.length < 6 || !confirmPassword}
+          disabled={changingPwd}
           className="w-full h-[44px] rounded-[12px] bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] disabled:opacity-45 text-white text-[14px] font-semibold transition-colors"
         >
           {changingPwd ? t.auth.changingPassword : t.auth.changePasswordBtn}
@@ -626,6 +650,7 @@ export default function EditProfilePage() {
         >
           <form
             onSubmit={handleDeleteAccount}
+            noValidate
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-[380px] rounded-[16px] bg-[var(--ig-elevated-bg)] p-6 space-y-4 shadow-2xl"
           >
@@ -636,13 +661,14 @@ export default function EditProfilePage() {
               {t.auth.deleteAccountDesc}
             </p>
             <input
+              ref={deletePasswordRef}
               type="password"
               autoComplete="current-password"
               value={deletePassword}
               onChange={(e) => setDeletePassword(e.target.value)}
+              onBlur={(e) => setDeletePassword(e.currentTarget.value)}
               placeholder={t.auth.currentPassword}
-              required
-              className="w-full h-[44px] px-3.5 rounded-[10px] border border-[var(--ig-stroke)] bg-[var(--ig-primary-bg)] text-[14px] outline-none"
+              className="w-full h-[44px] px-3.5 rounded-[10px] border border-[var(--ig-stroke)] bg-[var(--ig-primary-bg)] text-[14px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none"
             />
             {deleteError && (
               <p className="text-[13px] text-center text-[var(--ig-destructive)]">
@@ -659,7 +685,7 @@ export default function EditProfilePage() {
               </button>
               <button
                 type="submit"
-                disabled={deletingAcc || !deletePassword}
+                disabled={deletingAcc}
                 className="flex-1 h-[40px] rounded-[10px] bg-[var(--ig-destructive)] text-white text-[14px] font-semibold disabled:opacity-45"
               >
                 {deletingAcc ? t.auth.deletingAccount : t.auth.deleteAccountConfirmBtn}

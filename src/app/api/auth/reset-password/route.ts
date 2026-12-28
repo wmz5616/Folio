@@ -2,7 +2,14 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/auth";
-import { readJsonBody, handlePrismaRouteError } from "@/lib/security";
+import {
+  checkRateLimit,
+  cleanupExpiredVerificationCodes,
+  getClientIp,
+  handlePrismaRouteError,
+  readJsonBody,
+  timingSafeCodeEqual,
+} from "@/lib/security";
 import { getAuthError, normalizeLocale, type AuthErrorKey } from "@/lib/auth-errors";
 
 const resetSchema = z.object({
@@ -15,6 +22,10 @@ const resetSchema = z.object({
   locale: z.string().optional(),
 });
 
+const CODE_CONSUMED_ERROR = "CODE_CONSUMED";
+const MAX_VERIFY_ATTEMPTS_PER_CODE = 5;
+const VERIFY_WINDOW_MS = 10 * 60 * 1000;
+
 export async function POST(req: Request) {
   let locale = normalizeLocale(undefined);
   try {
@@ -26,6 +37,15 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { error: getAuthError(locale, code || "RESET_FAILED") },
         { status: 400 }
+      );
+    }
+
+    const clientIp = getClientIp(req);
+    const ipLimit = checkRateLimit(`reset-password:ip:${clientIp}`, 20, 15 * 60 * 1000);
+    if (!ipLimit.allowed) {
+      return NextResponse.json(
+        { error: getAuthError(locale, "RATE_LIMITED", { seconds: ipLimit.retryAfterSec }) },
+        { status: 429 }
       );
     }
 
@@ -51,7 +71,24 @@ export async function POST(req: Request) {
       orderBy: { createdAt: "desc" },
     });
 
-    if (!verification || verification.code !== parsed.data.code) {
+    if (!verification) {
+      return NextResponse.json(
+        { error: getAuthError(locale, "CODE_INVALID_OR_EXPIRED") },
+        { status: 400 }
+      );
+    }
+
+    if (!timingSafeCodeEqual(verification.code, parsed.data.code)) {
+      const attempt = checkRateLimit(
+        `verify-fail:code:${verification.id}`,
+        MAX_VERIFY_ATTEMPTS_PER_CODE,
+        VERIFY_WINDOW_MS
+      );
+      if (!attempt.allowed) {
+        await prisma.emailVerificationCode
+          .update({ where: { id: verification.id }, data: { used: true } })
+          .catch(() => {});
+      }
       return NextResponse.json(
         { error: getAuthError(locale, "CODE_INVALID_OR_EXPIRED") },
         { status: 400 }
@@ -60,19 +97,40 @@ export async function POST(req: Request) {
 
     const passwordHash = await hashPassword(parsed.data.newPassword);
 
-    await prisma.$transaction([
-      prisma.user.update({
+    await prisma.$transaction(async (tx) => {
+      const consumed = await tx.emailVerificationCode.updateMany({
+        where: {
+          id: verification.id,
+          used: false,
+          expiresAt: { gt: new Date() },
+        },
+        data: { used: true },
+      });
+      if (consumed.count !== 1) {
+        throw new Error(CODE_CONSUMED_ERROR);
+      }
+
+      await tx.emailVerificationCode.updateMany({
+        where: { email: user.email, used: false },
+        data: { used: true },
+      });
+
+      await tx.user.update({
         where: { id: user.id },
         data: { passwordHash },
-      }),
-      prisma.emailVerificationCode.update({
-        where: { id: verification.id },
-        data: { used: true },
-      }),
-    ]);
+      });
+    });
+
+    await cleanupExpiredVerificationCodes();
 
     return NextResponse.json({ ok: true });
   } catch (err) {
+    if (err instanceof Error && err.message === CODE_CONSUMED_ERROR) {
+      return NextResponse.json(
+        { error: getAuthError(locale, "CODE_INVALID_OR_EXPIRED") },
+        { status: 400 }
+      );
+    }
     return handlePrismaRouteError(err, getAuthError(locale, "RESET_FAILED"));
   }
 }

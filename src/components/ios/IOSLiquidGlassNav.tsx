@@ -178,7 +178,8 @@ export function IOSLiquidGlassNav() {
       {!isReels && (
         <div
           aria-hidden="true"
-          className="md:hidden pointer-events-none fixed inset-x-0 bottom-0 h-[84px] z-[39] ios-scroll-edge-bottom"
+          className="md:hidden pointer-events-none fixed inset-x-0 bottom-0 z-[39] ios-scroll-edge-bottom"
+          style={{ height: "calc(84px + env(safe-area-inset-bottom, 0px))" }}
         />
       )}
 

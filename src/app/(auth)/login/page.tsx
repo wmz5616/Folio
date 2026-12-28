@@ -117,6 +117,8 @@ export default function LoginPage() {
       } else {
         setError(t.auth.invalidCredentials);
       }
+    } catch {
+      setError(t.auth.invalidCredentials);
     } finally {
       setSubmitting(false);
     }
@@ -146,6 +148,8 @@ export default function LoginPage() {
       }
       await refreshMe();
       router.push("/");
+    } catch {
+      setError(t.auth.invalidCredentials);
     } finally {
       setSubmitting(false);
     }
@@ -393,7 +397,7 @@ export default function LoginPage() {
                 {t.auth.loginHeading}
               </h2>
 
-              <form onSubmit={handleSubmit} className="space-y-3">
+              <form onSubmit={handleSubmit} noValidate className="space-y-3">
                 <input
                   ref={identifierRef}
                   id="login-identifier"
@@ -404,7 +408,7 @@ export default function LoginPage() {
                   onChange={(e) => setIdentifier(e.target.value)}
                   onBlur={(e) => setIdentifier(e.currentTarget.value)}
                   placeholder={t.auth.usernameOrEmail}
-                  className="w-full h-[52px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-primary-bg)]/70 text-[15px] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
+                  className="w-full h-[52px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-primary-bg)]/70 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
                 />
 
                 <div className="relative">
@@ -418,7 +422,7 @@ export default function LoginPage() {
                     onChange={(e) => setPassword(e.target.value)}
                     onBlur={(e) => setPassword(e.currentTarget.value)}
                     placeholder={t.auth.password}
-                    className="w-full h-[52px] pl-4 pr-16 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-primary-bg)]/70 text-[15px] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
+                    className="w-full h-[52px] pl-4 pr-16 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-primary-bg)]/70 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
                   />
                   {password.length > 0 && (
                     <button

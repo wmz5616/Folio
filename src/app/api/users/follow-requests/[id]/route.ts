@@ -4,7 +4,11 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
 import { emitRealtimeEvent } from "@/lib/realtime";
-import { handlePrismaRouteError, readJsonBody } from "@/lib/security";
+import {
+  handlePrismaRouteError,
+  isBlockedBetween,
+  readJsonBody,
+} from "@/lib/security";
 
 const actionSchema = z.object({
   action: z.enum(["accept", "reject"]),
@@ -37,6 +41,11 @@ export async function POST(
     }
 
     if (parsed.data.action === "accept") {
+      if (await isBlockedBetween(userId, request.requesterId)) {
+        await prisma.followRequest.delete({ where: { id: request.id } }).catch(() => {});
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+
       await prisma.$transaction([
         prisma.follow.upsert({
           where: {
@@ -54,18 +63,28 @@ export async function POST(
         prisma.followRequest.delete({ where: { id: request.id } }),
       ]);
 
-      const notif = await prisma.notification.create({
-        data: {
+      const existingNotif = await prisma.notification.findFirst({
+        where: {
           recipientId: userId,
           actorId: request.requesterId,
           type: NotificationType.FOLLOW,
         },
+        select: { id: true },
       });
-      emitRealtimeEvent({
-        type: "notification",
-        recipientId: userId,
-        payload: { id: notif.id, type: "FOLLOW" },
-      });
+      if (!existingNotif) {
+        const notif = await prisma.notification.create({
+          data: {
+            recipientId: userId,
+            actorId: request.requesterId,
+            type: NotificationType.FOLLOW,
+          },
+        });
+        emitRealtimeEvent({
+          type: "notification",
+          recipientId: userId,
+          payload: { id: notif.id, type: "FOLLOW" },
+        });
+      }
     } else {
       await prisma.followRequest.delete({ where: { id: request.id } });
     }

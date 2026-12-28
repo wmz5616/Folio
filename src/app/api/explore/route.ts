@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
 import { serializePosts } from "@/lib/serializers";
@@ -10,14 +11,30 @@ export async function GET(req: Request) {
     const tag = searchParams.get("tag")?.trim().toLowerCase();
     const currentUserId = await getCurrentUserId();
 
-    const blockedSet = await getBidirectionalBlockedIds(currentUserId);
+    const [blockedSet, followRows] = await Promise.all([
+      getBidirectionalBlockedIds(currentUserId),
+      currentUserId
+        ? prisma.follow.findMany({
+            where: { followerId: currentUserId },
+            select: { followingId: true },
+          })
+        : Promise.resolve([]),
+    ]);
     const blockedIds = Array.from(blockedSet);
+    const followedIds = followRows
+      .map((f) => f.followingId)
+      .filter((id) => !blockedSet.has(id));
 
-    const visibilityFilter = {
+    const visibilityFilter: Prisma.PostWhereInput = {
       ...(blockedIds.length > 0 ? { authorId: { notIn: blockedIds } } : {}),
       OR: [
         { author: { isPrivate: false } },
-        ...(currentUserId ? [{ authorId: currentUserId }] : []),
+        ...(currentUserId
+          ? [
+              { authorId: currentUserId },
+              ...(followedIds.length > 0 ? [{ authorId: { in: followedIds } }] : []),
+            ]
+          : []),
       ],
     };
 
@@ -43,11 +60,20 @@ export async function GET(req: Request) {
         currentUserId
       ),
       prisma.hashtag.findMany({
+        where: {
+          posts: {
+            some: { post: visibilityFilter },
+          },
+        },
         take: 14,
         orderBy: { posts: { _count: "desc" } },
         select: {
           name: true,
-          _count: { select: { posts: true } },
+          _count: {
+            select: {
+              posts: { where: { post: visibilityFilter } },
+            },
+          },
         },
       }),
     ]);
@@ -55,10 +81,13 @@ export async function GET(req: Request) {
     return NextResponse.json({
       posts,
       activeTag: tag || null,
-      trendingTags: trendingTags.map((t) => ({
-        name: t.name,
-        postCount: t._count.posts,
-      })),
+      trendingTags: trendingTags
+        .filter((t) => t._count.posts > 0)
+        .sort((a, b) => b._count.posts - a._count.posts)
+        .map((t) => ({
+          name: t.name,
+          postCount: t._count.posts,
+        })),
     });
   } catch (err) {
     return handlePrismaRouteError(err, "Failed to load explore");

@@ -32,7 +32,16 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
   const [isLiked, setIsLiked] = useState(post.isLiked);
   const [likeCount, setLikeCount] = useState(post.likeCount);
   const [isBookmarked, setIsBookmarked] = useState(post.isBookmarked);
+  const authorIsRequested = Boolean(
+    (post.author as { isRequested?: boolean }).isRequested
+  );
   const [isFollowing, setIsFollowing] = useState(Boolean(post.author.isFollowing));
+  const [isRequested, setIsRequested] = useState(authorIsRequested);
+
+  useEffect(() => {
+    setIsFollowing(Boolean(post.author.isFollowing));
+    setIsRequested(authorIsRequested);
+  }, [post.author.isFollowing, authorIsRequested]);
   const [slideIdx, setSlideIdx] = useState(0);
   const [showBigHeart, setShowBigHeart] = useState(false);
   const [likeAnimating, setLikeAnimating] = useState(false);
@@ -115,14 +124,25 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
 
   const toggleFollow = async () => {
     if (requireLogin()) return;
-    setIsFollowing((f) => !f);
+    const wasFollowing = isFollowing;
+    const wasRequested = isRequested;
+    if (post.author.isPrivate && !wasFollowing) {
+      setIsRequested(!wasRequested);
+    } else {
+      setIsFollowing(!wasFollowing);
+      setIsRequested(false);
+    }
     const res = await fetch(
       `/api/users/${encodeURIComponent(post.author.username)}/follow`,
       { method: "POST" }
     );
     if (res.ok) {
       const data = await res.json();
-      setIsFollowing(data.isFollowing);
+      setIsFollowing(Boolean(data.isFollowing));
+      setIsRequested(Boolean(data.isRequested));
+    } else {
+      setIsFollowing(wasFollowing);
+      setIsRequested(wasRequested);
     }
   };
 
@@ -193,9 +213,13 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
                   <button
                     type="button"
                     onClick={toggleFollow}
-                    className="font-semibold text-[var(--ig-link-text)] hover:text-[var(--ig-link-hover)]"
+                    className={
+                      isRequested
+                        ? "font-semibold text-[var(--ig-secondary-text)] hover:opacity-80"
+                        : "font-semibold text-[var(--ig-link-text)] hover:text-[var(--ig-link-hover)]"
+                    }
                   >
-                    {t.feed.follow}
+                    {isRequested ? t.auth.requested : t.feed.follow}
                   </button>
                 </>
               )}
@@ -266,10 +290,16 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
                     }}
                     className={`flex items-center w-full h-[50px] px-4 rounded-[8px] text-[15px] leading-[18px] hover:bg-[var(--ig-hover-bg)] transition-colors ${isFollowing
                         ? "font-semibold text-[var(--ig-destructive)]"
-                        : "text-[var(--ig-primary-text)]"
+                        : isRequested
+                          ? "font-semibold text-[var(--ig-secondary-text)]"
+                          : "text-[var(--ig-primary-text)]"
                       }`}
                   >
-                    {isFollowing ? t.feed.unfollowShort : t.feed.follow}
+                    {isFollowing
+                      ? t.feed.unfollowShort
+                      : isRequested
+                        ? t.auth.requested
+                        : t.feed.follow}
                   </button>
                   <button
                     type="button"
@@ -385,7 +415,7 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
           <button
             type="button"
             onClick={() => toggleLike(false)}
-            className="flex items-center gap-1.5 hover:opacity-70 transition-opacity"
+            className="flex items-center gap-1.5 hover:opacity-70 active:scale-90 transition-transform"
           >
             <span className={likeAnimating ? "animate-ig-like-bounce inline-flex" : "inline-flex"}>
               <HeartIcon size={24} active={isLiked} red={isLiked} />
@@ -403,7 +433,7 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
             <button
               type="button"
               onClick={() => openPostModal(post.id)}
-              className="flex items-center gap-1.5 hover:opacity-70 transition-opacity"
+              className="flex items-center gap-1.5 hover:opacity-70 active:scale-90 transition-transform"
             >
               <CommentIcon size={24} />
               {post.commentCount > 0 && (
@@ -419,7 +449,7 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
             onClick={() => {
               if (!requireLogin()) openShareModal(post);
             }}
-            className="flex items-center gap-1.5 hover:opacity-70 transition-opacity"
+            className="flex items-center gap-1.5 hover:opacity-70 active:scale-90 transition-transform"
           >
             <ShareIcon size={24} />
           </button>
@@ -428,7 +458,7 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
         <button
           type="button"
           onClick={toggleBookmark}
-          className="hover:opacity-70 transition-opacity"
+          className="hover:opacity-70 active:scale-90 transition-transform"
         >
           <BookmarkIcon size={24} active={isBookmarked} />
         </button>

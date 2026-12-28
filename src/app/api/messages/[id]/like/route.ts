@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
 import { emitRealtimeEvent } from "@/lib/realtime";
+import { getBidirectionalBlockedIds, handlePrismaRouteError } from "@/lib/security";
 
 export async function POST(
   _req: Request,
@@ -14,12 +15,15 @@ export async function POST(
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const msg = await prisma.message.findUnique({
-      where: { id: messageId },
-      include: {
-        conversation: { include: { participants: true } },
-      },
-    });
+    const [msg, blockedSet] = await Promise.all([
+      prisma.message.findUnique({
+        where: { id: messageId },
+        include: {
+          conversation: { include: { participants: true } },
+        },
+      }),
+      getBidirectionalBlockedIds(userId),
+    ]);
     if (!msg) {
       return NextResponse.json({ error: "Message not found" }, { status: 404 });
     }
@@ -29,13 +33,21 @@ export async function POST(
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
+    const otherParticipants = msg.conversation.participants.filter((p) => p.userId !== userId);
+    if (
+      blockedSet.has(msg.senderId) ||
+      (!msg.conversation.isGroup && otherParticipants.some((p) => blockedSet.has(p.userId)))
+    ) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const updated = await prisma.message.update({
       where: { id: messageId },
       data: { isLiked: !msg.isLiked },
     });
 
     for (const p of msg.conversation.participants) {
-      if (p.userId !== userId) {
+      if (p.userId !== userId && !blockedSet.has(p.userId)) {
         emitRealtimeEvent({
           type: "message_like",
           recipientId: p.userId,
@@ -46,7 +58,6 @@ export async function POST(
 
     return NextResponse.json({ isLiked: updated.isLiked });
   } catch (err) {
-    console.error("POST /api/messages/[id]/like error:", err);
-    return NextResponse.json({ error: "Failed to like message" }, { status: 500 });
+    return handlePrismaRouteError(err, "Failed to like message");
   }
 }

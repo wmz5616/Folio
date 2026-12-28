@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useApp } from "@/context/AppContext";
@@ -19,6 +19,11 @@ export default function RegisterPage() {
   const [fullName, setFullName] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const emailRef = useRef<HTMLInputElement>(null);
+  const codeRef = useRef<HTMLInputElement>(null);
+  const fullNameRef = useRef<HTMLInputElement>(null);
+  const usernameRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [codeNotice, setCodeNotice] = useState("");
@@ -35,7 +40,8 @@ export default function RegisterPage() {
   const handleSendCode = async () => {
     setError("");
     setCodeNotice("");
-    const trimmedEmail = email.trim();
+    const trimmedEmail = (emailRef.current?.value ?? email).trim();
+    if (trimmedEmail !== email) setEmail(trimmedEmail);
     if (!trimmedEmail) {
       setError(t.auth.enterEmailFirst);
       return;
@@ -63,13 +69,43 @@ export default function RegisterPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const actualEmail = (emailRef.current?.value ?? email).trim();
+    const actualCode = (codeRef.current?.value ?? code).replace(/\D/g, "").slice(0, 6);
+    const actualFullName = (fullNameRef.current?.value ?? fullName).trim();
+    const actualUsername = (usernameRef.current?.value ?? username).trim();
+    const actualPassword = passwordRef.current?.value ?? password;
+
+    if (!actualEmail) {
+      setError(t.auth.enterEmailFirst);
+      return;
+    }
+    if (actualCode.length !== 6) {
+      setError(t.auth.enterVerificationCode);
+      return;
+    }
+    if (!actualFullName || !actualUsername) {
+      setError(t.auth.fillAllFields);
+      return;
+    }
+    if (actualPassword.length < 6) {
+      setError(t.auth.passwordTooShort);
+      return;
+    }
+
     setError("");
     setSubmitting(true);
     try {
       const res = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, code, fullName, username, password, locale }),
+        body: JSON.stringify({
+          email: actualEmail,
+          code: actualCode,
+          fullName: actualFullName,
+          username: actualUsername,
+          password: actualPassword,
+          locale,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -78,6 +114,8 @@ export default function RegisterPage() {
       }
       await refreshMe();
       router.push("/");
+    } catch {
+      setError(t.auth.signUpFailed);
     } finally {
       setSubmitting(false);
     }
@@ -100,19 +138,21 @@ export default function RegisterPage() {
             {t.auth.signUpHeading}
           </p>
 
-          <form onSubmit={handleSubmit} className="w-full space-y-3">
+          <form onSubmit={handleSubmit} noValidate className="w-full space-y-3">
             <input
+              ref={emailRef}
               type="email"
               name="email"
               autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
+              onBlur={(e) => setEmail(e.currentTarget.value)}
               placeholder={t.auth.email}
-              required
-              className="w-full h-[52px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[15px] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
+              className="w-full h-[52px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
             />
             <div className="flex gap-2">
               <input
+                ref={codeRef}
                 type="text"
                 inputMode="numeric"
                 maxLength={6}
@@ -120,15 +160,15 @@ export default function RegisterPage() {
                 autoComplete="one-time-code"
                 value={code}
                 onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                onBlur={(e) => setCode(e.currentTarget.value.replace(/\D/g, "").slice(0, 6))}
                 placeholder={t.auth.verificationCode}
-                required
-                className="flex-1 min-w-0 h-[52px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[15px] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
+                className="flex-1 min-w-0 h-[52px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
               />
               <button
                 type="button"
                 onClick={handleSendCode}
-                disabled={sendingCode || countdown > 0 || !email.trim()}
-                className="shrink-0 h-[52px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-secondary-bg)] hover:bg-[var(--ig-highlight-hover)] text-[14px] font-semibold text-[var(--ig-primary-text)] transition-colors disabled:opacity-50"
+                disabled={sendingCode || countdown > 0}
+                className="shrink-0 h-[52px] px-3 sm:px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-secondary-bg)] hover:bg-[var(--ig-highlight-hover)] text-[13px] sm:text-[14px] font-semibold text-[var(--ig-primary-text)] whitespace-nowrap transition-colors disabled:opacity-50"
               >
                 {sendingCode
                   ? t.auth.sendingCode
@@ -138,38 +178,41 @@ export default function RegisterPage() {
               </button>
             </div>
             {codeNotice && (
-              <p className="text-[12px] text-[#0095F6] px-1">{codeNotice}</p>
+              <p className="text-[12px] text-[var(--ig-link-text)] px-1">{codeNotice}</p>
             )}
             <input
+              ref={fullNameRef}
               type="text"
               name="name"
               autoComplete="name"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
+              onBlur={(e) => setFullName(e.currentTarget.value)}
               placeholder={t.auth.fullName}
-              required
-              className="w-full h-[52px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[15px] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
+              className="w-full h-[52px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
             />
             <input
+              ref={usernameRef}
               type="text"
               name="username"
               autoComplete="username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
+              onBlur={(e) => setUsername(e.currentTarget.value)}
               placeholder={t.auth.username}
-              required
-              className="w-full h-[52px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[15px] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
+              className="w-full h-[52px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
             />
             <div className="relative">
               <input
+                ref={passwordRef}
                 type={showPassword ? "text" : "password"}
                 name="new-password"
                 autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                onBlur={(e) => setPassword(e.currentTarget.value)}
                 placeholder={t.auth.passwordMin}
-                required
-                className="w-full h-[52px] pl-4 pr-16 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[15px] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
+                className="w-full h-[52px] pl-4 pr-16 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
               />
               {password.length > 0 && (
                 <button
@@ -188,7 +231,7 @@ export default function RegisterPage() {
 
             <button
               type="submit"
-              disabled={submitting || !email || !fullName || !username || !password}
+              disabled={submitting}
               className="w-full h-[44px] rounded-full bg-[#0064E0] hover:bg-[#0057C2] text-white text-[15px] font-semibold transition-colors disabled:opacity-50"
             >
               {submitting ? t.auth.creatingAccount : t.auth.signUp}

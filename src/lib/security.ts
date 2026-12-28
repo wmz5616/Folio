@@ -1,6 +1,97 @@
+import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
+
+interface RateLimitBucket {
+  timestamps: number[];
+}
+
+const rateLimitStore = new Map<string, RateLimitBucket>();
+const MAX_RATE_LIMIT_KEYS = 2000;
+
+/**
+ * Extracts client IP address from forwarded headers for rate limiting.
+ */
+export function getClientIp(req: Request): string {
+  const forwarded = req.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const first = forwarded.split(",")[0]?.trim();
+    if (first) return first.slice(0, 64);
+  }
+  const realIp = req.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp.slice(0, 64);
+  return "unknown";
+}
+
+/**
+ * Lightweight bounded in-memory sliding-window rate limiter.
+ */
+export function checkRateLimit(
+  key: string,
+  maxRequests: number,
+  windowMs: number
+): { allowed: boolean; retryAfterSec: number; remaining: number } {
+  const now = Date.now();
+  const cutoff = now - windowMs;
+
+  if (rateLimitStore.size > MAX_RATE_LIMIT_KEYS) {
+    for (const [k, bucket] of rateLimitStore) {
+      const fresh = bucket.timestamps.filter((t) => t > cutoff);
+      if (fresh.length === 0) {
+        rateLimitStore.delete(k);
+      } else {
+        bucket.timestamps = fresh;
+      }
+    }
+  }
+
+  const bucket = rateLimitStore.get(key) ?? { timestamps: [] };
+  bucket.timestamps = bucket.timestamps.filter((t) => t > cutoff);
+
+  if (bucket.timestamps.length >= maxRequests) {
+    const oldest = bucket.timestamps[0] ?? now;
+    const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+    rateLimitStore.set(key, bucket);
+    return { allowed: false, retryAfterSec, remaining: 0 };
+  }
+
+  bucket.timestamps.push(now);
+  rateLimitStore.set(key, bucket);
+  return {
+    allowed: true,
+    retryAfterSec: 0,
+    remaining: Math.max(0, maxRequests - bucket.timestamps.length),
+  };
+}
+
+/**
+ * Constant-time string comparison for verification codes.
+ */
+export function timingSafeCodeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+/**
+ * Best-effort cleanup of expired email verification codes older than retentionMs.
+ * Retaining recently expired codes (default 1h) preserves hourly send-cap accuracy.
+ */
+export async function cleanupExpiredVerificationCodes(
+  retentionMs = 60 * 60 * 1000
+): Promise<void> {
+  try {
+    await prisma.emailVerificationCode.deleteMany({
+      where: {
+        expiresAt: { lte: new Date(Date.now() - retentionMs) },
+      },
+    });
+  } catch {
+    // Best-effort cleanup; never fail auth flow
+  }
+}
 
 /**
  * Safely parses JSON request body; returns null on invalid JSON instead of throwing 500.

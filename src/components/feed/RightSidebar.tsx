@@ -13,6 +13,7 @@ import type { UserSummary } from "@/types/instagram";
 interface SuggestionUser extends UserSummary {
   mutualUsernames?: string[];
   mutualAvatars?: string[];
+  isRequested?: boolean;
 }
 
 export function RightSidebar() {
@@ -35,14 +36,22 @@ export function RightSidebar() {
       router.push("/login");
       return;
     }
-    setSuggestions((prev) =>
-      prev.map((s) =>
-        s.username === username ? { ...s, isFollowing: !s.isFollowing } : s
-      )
-    );
-    await fetch(`/api/users/${encodeURIComponent(username)}/follow`, {
+    const res = await fetch(`/api/users/${encodeURIComponent(username)}/follow`, {
       method: "POST",
     });
+    if (!res.ok) return;
+    const data = await res.json();
+    setSuggestions((prev) =>
+      prev.map((s) =>
+        s.username === username
+          ? {
+              ...s,
+              isFollowing: Boolean(data.isFollowing),
+              isRequested: Boolean(data.isRequested),
+            }
+          : s
+      )
+    );
   };
 
   const openSwitchModal = () => {
@@ -160,12 +169,16 @@ export function RightSidebar() {
                   type="button"
                   onClick={() => toggleFollow(s.username)}
                   className={`text-[15px] leading-[18px] font-semibold shrink-0 ${
-                    s.isFollowing
+                    s.isFollowing || s.isRequested
                       ? "text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)]"
                       : "text-[var(--ig-link-text)] hover:text-[var(--ig-link-hover)]"
                   }`}
                 >
-                  {s.isFollowing ? t.feed.following : t.feed.follow}
+                  {s.isFollowing
+                    ? t.feed.following
+                    : s.isRequested
+                    ? t.auth.requested
+                    : t.feed.follow}
                 </button>
               </div>
             ))}

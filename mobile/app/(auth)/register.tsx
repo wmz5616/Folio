@@ -7,8 +7,11 @@ import {
   StyleSheet,
   ScrollView,
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
 import { Link } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
 import { apiFetch } from "@/lib/api";
@@ -16,6 +19,7 @@ import { apiFetch } from "@/lib/api";
 export default function RegisterScreen() {
   const { register } = useAuth();
   const { theme, t, locale } = useTheme();
+  const insets = useSafeAreaInsets();
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [fullName, setFullName] = useState("");
@@ -34,7 +38,10 @@ export default function RegisterScreen() {
   }, [countdown]);
 
   const handleSendCode = async () => {
-    if (!email.trim()) return;
+    if (!email.trim()) {
+      setError(t.enterEmailFirst);
+      return;
+    }
     setError("");
     setNotice("");
     setSendingCode(true);
@@ -44,14 +51,22 @@ export default function RegisterScreen() {
     });
     setSendingCode(false);
     if (!ok) {
-      setError(data.error || "Failed");
+      setError(data.error || t.actionFailed);
       return;
     }
-    setNotice("✓");
+    setNotice(t.codeSent);
     setCountdown(60);
   };
 
   const handleSubmit = async () => {
+    if (!email.trim() || !code.trim() || !fullName.trim() || !username.trim() || !password) {
+      setError(t.fillAllFields);
+      return;
+    }
+    if (password.length < 6) {
+      setError(t.passwordTooShort);
+      return;
+    }
     setError("");
     setSubmitting(true);
     const res = await register({
@@ -62,7 +77,7 @@ export default function RegisterScreen() {
       password,
       locale,
     });
-    if (!res.ok) setError(res.error || "Failed");
+    if (!res.ok) setError(res.error || t.registerFailed);
     setSubmitting(false);
   };
 
@@ -72,10 +87,22 @@ export default function RegisterScreen() {
   ];
 
   return (
-    <ScrollView
-      contentContainerStyle={[styles.container, { backgroundColor: theme.bg }]}
-      keyboardShouldPersistTaps="handled"
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: theme.bg }}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
+      <ScrollView
+        style={{ flex: 1, backgroundColor: theme.bg }}
+        contentContainerStyle={[
+          styles.container,
+          {
+            backgroundColor: theme.bg,
+            paddingTop: Math.max(40, insets.top + 20),
+            paddingBottom: Math.max(40, insets.bottom + 20),
+          },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
       <Text style={[styles.title, { color: theme.text }]}>{t.createNewAccount}</Text>
 
       <TextInput
@@ -162,7 +189,8 @@ export default function RegisterScreen() {
           <Text style={[styles.backBtnText, { color: theme.primary }]}>{t.backToLogin}</Text>
         </TouchableOpacity>
       </Link>
-    </ScrollView>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
