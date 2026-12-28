@@ -4,6 +4,9 @@ import { realtimeBus, type RealtimeEvent } from "@/lib/realtime";
 export const dynamic = "force-dynamic";
 
 const MAX_STREAMS_PER_USER = 8;
+// Close SSE stream gracefully before Vercel's serverless function timeout (300s);
+// EventSource automatically reconnects seamlessly after `retry` ms.
+const MAX_STREAM_DURATION_MS = 55_000;
 
 export async function GET(req: Request) {
   const userId = await getCurrentUserId();
@@ -23,6 +26,7 @@ export async function GET(req: Request) {
     start(controller) {
       let closed = false;
       let heartbeat: ReturnType<typeof setInterval> | null = null;
+      let maxDurationTimer: ReturnType<typeof setTimeout> | null = null;
 
       const handler = (evt: RealtimeEvent) => {
         send(evt.type, evt.payload);
@@ -34,6 +38,10 @@ export async function GET(req: Request) {
         if (heartbeat) {
           clearInterval(heartbeat);
           heartbeat = null;
+        }
+        if (maxDurationTimer) {
+          clearTimeout(maxDurationTimer);
+          maxDurationTimer = null;
         }
         realtimeBus.off(channel, handler);
         try {
@@ -62,6 +70,12 @@ export async function GET(req: Request) {
       }
 
       realtimeBus.on(channel, handler);
+      try {
+        controller.enqueue(encoder.encode("retry: 3000\n\n"));
+      } catch {
+        cleanup();
+        return;
+      }
       send("connected", { userId, ts: Date.now() });
 
       heartbeat = setInterval(() => {
@@ -72,6 +86,10 @@ export async function GET(req: Request) {
           cleanup();
         }
       }, 25000);
+
+      maxDurationTimer = setTimeout(() => {
+        cleanup();
+      }, MAX_STREAM_DURATION_MS);
 
       req.signal.addEventListener("abort", cleanup, { once: true });
     },
