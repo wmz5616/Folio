@@ -5,6 +5,7 @@ import { useApp } from "@/context/AppContext";
 import { uploadMedia } from "@/lib/upload-client";
 import { useModalEffect } from "@/hooks/useModalEffect";
 import { UserAvatar } from "@/components/common/UserAvatar";
+import { useMediaPermission } from "@/components/common/MediaPermissionModal";
 import { IgSwitch } from "@/components/settings/IgSwitch";
 import {
   CloseIcon,
@@ -99,8 +100,11 @@ export function CreatePostModal() {
   const [videoMuted, setVideoMuted] = useState(true);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraPhotoInputRef = useRef<HTMLInputElement>(null);
+  const cameraVideoInputRef = useRef<HTMLInputElement>(null);
   const addMoreInputRef = useRef<HTMLInputElement>(null);
   const previewVideoRef = useRef<HTMLVideoElement>(null);
+  const { requestAccess, permissionModal } = useMediaPermission();
 
   useEffect(() => {
     if (createModalOpen) {
@@ -410,7 +414,7 @@ export function CreatePostModal() {
           </div>
         </header>
 
-        {/* STEP 1: Official Drag & Drop / Select Media */}
+        {/* STEP 1: Desktop Drag & Drop / Mobile Instagram Gallery & Camera Picker */}
         {step === 1 && (
           <div
             onDragOver={(e) => {
@@ -423,23 +427,42 @@ export function CreatePostModal() {
               setDragging(false);
               handleFiles(e.dataTransfer.files);
             }}
-            className={`flex-1 flex flex-col items-center justify-center safe-pb transition-colors ${
+            className={`flex-1 flex flex-col safe-pb transition-colors ${
               dragging ? "bg-[var(--ig-primary-button)]/10" : ""
             }`}
           >
-            <div className="p-8 flex flex-col items-center text-center">
+            {/* Shared hidden native pickers */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*,video/*"
+              multiple={mode === "post"}
+              onChange={(e) => handleFiles(e.target.files)}
+              className="hidden"
+            />
+            <input
+              ref={cameraPhotoInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={(e) => handleFiles(e.target.files)}
+              className="hidden"
+            />
+            <input
+              ref={cameraVideoInputRef}
+              type="file"
+              accept="video/*"
+              capture="environment"
+              onChange={(e) => handleFiles(e.target.files)}
+              className="hidden"
+            />
+
+            {/* Desktop Drag & Drop */}
+            <div className="hidden md:flex flex-1 flex-col items-center justify-center p-8 text-center">
               <MediaUploadIllustration className="mb-4 text-[var(--ig-primary-text)]" />
               <p className="text-[20px] font-normal leading-[25px] mb-5 text-[var(--ig-primary-text)]">
                 {t.createModal.dragPrompt}
               </p>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*,video/mp4,video/webm"
-                multiple={mode === "post"}
-                onChange={(e) => handleFiles(e.target.files)}
-                className="hidden"
-              />
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
@@ -450,6 +473,97 @@ export function CreatePostModal() {
               {error && (
                 <p className="mt-4 text-[13px] text-[var(--ig-destructive)]">{error}</p>
               )}
+            </div>
+
+            {/* Mobile Instagram-style Gallery & Camera Studio */}
+            <div className="flex md:hidden flex-1 flex-col justify-between px-5 pt-6 pb-5 bg-[var(--ig-primary-bg)]">
+              <div className="flex-1 flex flex-col items-center justify-center">
+                {/* Tap-to-open Gallery Preview Card */}
+                <button
+                  type="button"
+                  onClick={() => requestAccess("gallery", () => fileInputRef.current?.click())}
+                  className="w-full max-w-[340px] aspect-[4/3] rounded-[20px] bg-[var(--ig-secondary-bg)] border border-[var(--ig-border)] flex flex-col items-center justify-center gap-3 px-6 active:scale-[0.98] transition-transform"
+                >
+                  <div className="w-16 h-16 rounded-full bg-[var(--ig-primary-bg)] border border-[var(--ig-border)] flex items-center justify-center shadow-sm">
+                    <MediaUploadIllustration className="w-10 h-10 text-[var(--ig-primary-text)]" />
+                  </div>
+                  <div className="text-center">
+                    <p className="text-[17px] font-semibold text-[var(--ig-primary-text)]">
+                      {t.createModal.chooseFromGallery}
+                    </p>
+                    <p className="text-[13px] text-[var(--ig-secondary-text)] mt-1">
+                      {mode === "post" ? t.createModal.multiSelectHint : t.createModal.mobilePrompt}
+                    </p>
+                  </div>
+                </button>
+
+                {/* Instagram Quick Action Row: Gallery / Photo / Video */}
+                <div className="w-full max-w-[340px] grid grid-cols-2 gap-3 mt-4">
+                  <button
+                    type="button"
+                    onClick={() => requestAccess("camera", () => cameraPhotoInputRef.current?.click())}
+                    className="h-[48px] rounded-[14px] bg-[var(--ig-secondary-bg)] border border-[var(--ig-border)] flex items-center justify-center gap-2 text-[14px] font-semibold text-[var(--ig-primary-text)] active:scale-[0.97] transition-transform"
+                  >
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                      <circle cx="12" cy="13" r="4" />
+                    </svg>
+                    <span>{t.createModal.takePhoto}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => requestAccess("camera", () => cameraVideoInputRef.current?.click())}
+                    className="h-[48px] rounded-[14px] bg-[var(--ig-secondary-bg)] border border-[var(--ig-border)] flex items-center justify-center gap-2 text-[14px] font-semibold text-[var(--ig-primary-text)] active:scale-[0.97] transition-transform"
+                  >
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                      <polygon points="23 7 16 12 23 17 23 7" />
+                      <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+                    </svg>
+                    <span>{t.createModal.recordVideo}</span>
+                  </button>
+                </div>
+
+                {/* Primary Gallery CTA */}
+                <button
+                  type="button"
+                  onClick={() => requestAccess("gallery", () => fileInputRef.current?.click())}
+                  className="w-full max-w-[340px] mt-4 h-[46px] rounded-[14px] bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] text-white text-[15px] font-semibold active:scale-[0.98] transition-transform"
+                >
+                  {t.createModal.chooseFromGallery}
+                </button>
+
+                {error && (
+                  <p className="mt-4 text-[13px] text-[var(--ig-destructive)] text-center">{error}</p>
+                )}
+              </div>
+
+              {/* Instagram Bottom Mode Switcher Pill (Post / Story) */}
+              <div className="flex justify-center pt-4">
+                <div className="inline-flex items-center p-1 rounded-full bg-[var(--ig-secondary-bg)] border border-[var(--ig-border)]">
+                  <button
+                    type="button"
+                    onClick={() => setMode("post")}
+                    className={`px-5 py-1.5 rounded-full text-[13px] font-semibold transition-all ${
+                      mode === "post"
+                        ? "bg-[var(--ig-primary-text)] text-[var(--ig-primary-bg)] shadow-sm"
+                        : "text-[var(--ig-secondary-text)]"
+                    }`}
+                  >
+                    {t.createModal.postShort}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMode("story")}
+                    className={`px-5 py-1.5 rounded-full text-[13px] font-semibold transition-all ${
+                      mode === "story"
+                        ? "bg-[var(--ig-primary-text)] text-[var(--ig-primary-bg)] shadow-sm"
+                        : "text-[var(--ig-secondary-text)]"
+                    }`}
+                  >
+                    {t.createModal.storyShort}
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -698,14 +812,14 @@ export function CreatePostModal() {
                           <input
                             ref={addMoreInputRef}
                             type="file"
-                            accept="image/*,video/mp4,video/webm"
+                            accept="image/*,video/*"
                             multiple
                             onChange={(e) => handleFiles(e.target.files, true)}
                             className="hidden"
                           />
                           <button
                             type="button"
-                            onClick={() => addMoreInputRef.current?.click()}
+                            onClick={() => requestAccess("gallery", () => addMoreInputRef.current?.click())}
                             aria-label={t.nav.create}
                             className="w-14 h-14 rounded-full border border-white/40 text-white text-2xl flex items-center justify-center shrink-0 hover:border-white"
                           >
@@ -1070,6 +1184,7 @@ export function CreatePostModal() {
           </div>
         )}
       </div>
+      {permissionModal}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useApp } from "@/context/AppContext";
 import { uploadMedia } from "@/lib/upload-client";
 import { UserAvatar } from "@/components/common/UserAvatar";
+import { useMediaPermission } from "@/components/common/MediaPermissionModal";
 import { IgSwitch } from "@/components/settings/IgSwitch";
 import {
   SettingsDownChevronIcon,
@@ -17,6 +18,7 @@ export default function EditProfilePage() {
   const router = useRouter();
   const { user, authLoading, t, locale, refreshMe } = useApp();
   const fileRef = useRef<HTMLInputElement>(null);
+  const { requestAccess, permissionModal } = useMediaPermission();
   const genderBoxRef = useRef<HTMLDivElement>(null);
 
   const [bio, setBio] = useState("");
@@ -714,7 +716,7 @@ export default function EditProfilePage() {
             </h3>
             <button
               type="button"
-              onClick={() => fileRef.current?.click()}
+              onClick={() => requestAccess("gallery", () => fileRef.current?.click())}
               className="w-full h-[48px] border-t border-[var(--ig-separator)] text-[15px] font-bold text-[var(--ig-primary-button)] hover:bg-[var(--ig-hover-bg)] transition-colors"
             >
               {ed.uploadPhoto}
@@ -736,6 +738,7 @@ export default function EditProfilePage() {
           </div>
         </div>
       )}
+      {permissionModal}
     </div>
   );
 }

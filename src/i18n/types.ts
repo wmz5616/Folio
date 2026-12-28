@@ -134,6 +134,17 @@ export interface Messages {
     story24h: string;
     dragPrompt: string;
     selectFromComputer: string;
+    mobilePrompt: string;
+    chooseFromGallery: string;
+    takePhoto: string;
+    recordVideo: string;
+    multiSelectHint: string;
+    permGalleryTitle: string;
+    permGalleryDesc: string;
+    permCameraTitle: string;
+    permCameraDesc: string;
+    permAllow: string;
+    permDeny: string;
     unsupportedFile: string;
     aspectRatio: string;
     filters: string;

@@ -6,6 +6,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { useApp } from "@/context/AppContext";
 import { uploadMedia } from "@/lib/upload-client";
 import { UserAvatar } from "@/components/common/UserAvatar";
+import { useMediaPermission } from "@/components/common/MediaPermissionModal";
 import { AccountSwitcherModal } from "@/components/common/AccountSwitcherModal";
 import { NoteComposerModal } from "@/components/direct/NoteComposerModal";
 import { NewMessageModal } from "@/components/direct/NewMessageModal";
@@ -81,6 +82,7 @@ function InboxContent() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const chatInputRef = useRef<HTMLInputElement>(null);
+  const { requestAccess, permissionModal } = useMediaPermission();
   const isComposingRef = useRef(false);
   const mobileInfoMenuRef = useRef<HTMLDivElement>(null);
   const desktopInfoMenuRef = useRef<HTMLDivElement>(null);
@@ -1259,7 +1261,7 @@ function InboxContent() {
                       <input
                         ref={imageInputRef}
                         type="file"
-                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        accept="image/*"
                         onChange={handleImageUpload}
                         className="hidden"
                       />
@@ -1275,7 +1277,7 @@ function InboxContent() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => imageInputRef.current?.click()}
+                        onClick={() => requestAccess("gallery", () => imageInputRef.current?.click())}
                         disabled={uploadingPhoto || sending}
                         className="hover:opacity-60 disabled:opacity-40"
                         title={t.direct.sendPhoto}
@@ -1358,6 +1360,7 @@ function InboxContent() {
           />
         </div>
       )}
+      {permissionModal}
     </div>
   );
 }
