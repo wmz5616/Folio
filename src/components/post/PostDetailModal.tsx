@@ -41,6 +41,9 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
   const [expandedReplies, setExpandedReplies] = useState<Record<string, boolean>>({});
   const [mobileCommentsOpen, setMobileCommentsOpen] = useState(false);
   const [mobileCaptionExpanded, setMobileCaptionExpanded] = useState(false);
+  const [showHeartBurst, setShowHeartBurst] = useState(false);
+  const [heartBurstId, setHeartBurstId] = useState(0);
+  const [likeAnimating, setLikeAnimating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [isFollowingAuthor, setIsFollowingAuthor] = useState(false);
   const [isRequestedAuthor, setIsRequestedAuthor] = useState(false);
@@ -53,6 +56,15 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
   const commentInputRef = useRef<HTMLInputElement>(null);
   const mobileCommentInputRef = useRef<HTMLInputElement>(null);
   const prevPathRef = useRef(pathname);
+  const heartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const likeAnimTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (heartTimerRef.current) clearTimeout(heartTimerRef.current);
+      if (likeAnimTimerRef.current) clearTimeout(likeAnimTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (prevPathRef.current !== pathname) {
@@ -69,6 +81,16 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
     setCommentText("");
     setMobileCommentsOpen(false);
     setMobileCaptionExpanded(false);
+    setShowHeartBurst(false);
+    setLikeAnimating(false);
+    if (heartTimerRef.current) {
+      clearTimeout(heartTimerRef.current);
+      heartTimerRef.current = null;
+    }
+    if (likeAnimTimerRef.current) {
+      clearTimeout(likeAnimTimerRef.current);
+      likeAnimTimerRef.current = null;
+    }
 
     Promise.all([
       fetch(`/api/posts/${postId}`, { cache: "no-store" }).then((r) => r.json()),
@@ -114,26 +136,76 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
 
   if (!postId) return null;
 
-  const togglePostLike = async () => {
+  const togglePostLike = async (forceLike = false) => {
     if (!user) {
       onClose();
       router.push("/login");
       return;
     }
     if (!post) return;
-    triggerHaptic(12);
-    const nextLiked = !post.isLiked;
-    setPost({
-      ...post,
-      isLiked: nextLiked,
-      likeCount: Math.max(0, post.likeCount + (nextLiked ? 1 : -1)),
-    });
+    if (forceLike && post.isLiked) return;
+    if (!forceLike) {
+      triggerHaptic(12);
+    }
+    const nextLiked = forceLike ? true : !post.isLiked;
+    setPost((p) =>
+      p
+        ? {
+            ...p,
+            isLiked: nextLiked,
+            likeCount: Math.max(0, p.likeCount + (nextLiked ? 1 : -1)),
+          }
+        : null
+    );
+    setLikeAnimating(true);
+    if (likeAnimTimerRef.current) clearTimeout(likeAnimTimerRef.current);
+    likeAnimTimerRef.current = setTimeout(() => {
+      setLikeAnimating(false);
+      likeAnimTimerRef.current = null;
+    }, 350);
     const res = await fetch(`/api/posts/${post.id}/like`, { method: "POST" });
     if (res.ok) {
       const data = await res.json();
       setPost((p) => (p ? { ...p, isLiked: data.isLiked, likeCount: data.likeCount } : null));
     }
   };
+
+  const handleDoubleTapLike = () => {
+    triggerHaptic(15);
+    setHeartBurstId((id) => id + 1);
+    setShowHeartBurst(true);
+    if (heartTimerRef.current) clearTimeout(heartTimerRef.current);
+    heartTimerRef.current = setTimeout(() => {
+      setShowHeartBurst(false);
+      heartTimerRef.current = null;
+    }, 850);
+    if (post && !post.isLiked) {
+      void togglePostLike(true);
+    } else if (!user) {
+      onClose();
+      router.push("/login");
+    }
+  };
+
+  const heartBurstOverlay = showHeartBurst ? (
+    <div
+      key={heartBurstId}
+      className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
+    >
+      <div className="relative animate-ig-heart-burst">
+        <HeartIcon
+          size={104}
+          active
+          className="text-[#ff4d8d]/50 blur-[8px] scale-110"
+        />
+        <HeartIcon
+          size={96}
+          active
+          className="absolute inset-0 m-auto text-white drop-shadow-[0_6px_22px_rgba(255,48,108,0.85)]"
+        />
+      </div>
+    </div>
+  ) : null;
 
   const toggleBookmark = async () => {
     if (!user || !post) return;
@@ -316,7 +388,7 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
           - Comments view (`mobileCommentsOpen`) uses `z-[60]` above bottom nav so the bottom comment input docks cleanly
          ===================================================================== */}
       <div
-        className={`md:hidden fixed inset-0 ${
+        className={`md:hidden fixed inset-0 ig-sheet-up ${
           mobileCommentsOpen ? "z-[60]" : "z-[35]"
         } bg-[var(--ig-primary-bg)] text-[var(--ig-primary-text)] flex flex-col`}
       >
@@ -347,7 +419,7 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
           </div>
         ) : mobileCommentsOpen ? (
           /* Official 2026 Mobile Full-Screen Comments Sub-View (matching official `< | 评论` screenshot) */
-          <div className="flex-1 flex flex-col min-h-0">
+          <div className="ig-sheet-up flex-1 flex flex-col min-h-0">
             <div className="flex-1 overflow-y-auto">
               {/* Pinned Author Caption Header Row */}
               {post.caption && (
@@ -669,9 +741,11 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
                 slideIdx={slideIdx}
                 onSlideChange={setSlideIdx}
                 altFallback={post.caption || post.author.username}
-                onDoubleTap={togglePostLike}
+                onDoubleTap={handleDoubleTapLike}
                 variant="feed"
-              />
+              >
+                {heartBurstOverlay}
+              </MediaCarousel>
             </div>
 
             {/* Carousel Dots Below Media */}
@@ -697,10 +771,12 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
               <div className="flex items-center gap-4">
                 <button
                   type="button"
-                  onClick={togglePostLike}
-                  className="flex items-center gap-1.5 active:opacity-60"
+                  onClick={() => togglePostLike(false)}
+                  className="flex items-center gap-1.5 active:scale-90 transition-transform"
                 >
-                  <HeartIcon size={24} active={post.isLiked} red={post.isLiked} />
+                  <span className={likeAnimating ? "animate-ig-like-bounce inline-flex" : "inline-flex"}>
+                    <HeartIcon size={24} active={post.isLiked} red={post.isLiked} />
+                  </span>
                   {!post.hideLikeCount &&
                     !(user?.hideLikeAndShareCounts && user?.id !== post.author.id) &&
                     post.likeCount > 0 && (
@@ -850,7 +926,7 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
           2. OFFICIAL 2026 DESKTOP POST DETAIL MODAL (md+)
          ===================================================================== */}
       <div
-        className="hidden md:flex fixed inset-0 z-50 bg-[var(--ig-overlay)] items-center justify-center p-8"
+        className="hidden md:flex fixed inset-0 z-50 ig-backdrop-in bg-[var(--ig-overlay)] items-center justify-center p-8"
         onClick={onClose}
       >
         <button
@@ -863,7 +939,7 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
         </button>
 
         <div
-          className="w-full max-w-[1084px] h-[calc(100vh-48px)] max-h-[820px] rounded-[16px] overflow-hidden bg-[var(--ig-primary-bg)] flex flex-row border border-[var(--ig-subtle-border)]"
+          className="ig-modal-in w-full max-w-[1084px] h-[calc(100vh-48px)] max-h-[820px] rounded-[16px] overflow-hidden bg-[var(--ig-primary-bg)] flex flex-row border border-[var(--ig-subtle-border)]"
           onClick={(e) => e.stopPropagation()}
         >
 
@@ -880,10 +956,12 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
                   slideIdx={slideIdx}
                   onSlideChange={setSlideIdx}
                   altFallback={post.caption || post.author.username}
-                  onDoubleTap={togglePostLike}
+                  onDoubleTap={handleDoubleTapLike}
                   variant="modal"
                   showInnerDots
-                />
+                >
+                  {heartBurstOverlay}
+                </MediaCarousel>
               </div>
 
               <div className="w-full md:w-[500px] flex flex-col bg-[var(--ig-primary-bg)] flex-1 md:flex-none md:shrink-0 min-h-0 md:h-full border-l border-[var(--ig-separator)]">
@@ -1135,8 +1213,14 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
                 <div className="border-t border-[var(--ig-separator)] px-4 pt-3 pb-2">
                   <div className="flex items-center justify-between mb-2">
                     <div className="flex items-center gap-4">
-                      <button type="button" onClick={togglePostLike} className="hover:opacity-60">
-                        <HeartIcon size={24} active={post.isLiked} red={post.isLiked} />
+                      <button
+                        type="button"
+                        onClick={() => togglePostLike(false)}
+                        className="hover:opacity-60 active:scale-90 transition-transform"
+                      >
+                        <span className={likeAnimating ? "animate-ig-like-bounce inline-flex" : "inline-flex"}>
+                          <HeartIcon size={24} active={post.isLiked} red={post.isLiked} />
+                        </span>
                       </button>
                       <button
                         type="button"

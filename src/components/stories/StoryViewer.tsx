@@ -173,7 +173,7 @@ export function StoryViewer({
   const nextGroup = groupIdx < groups.length - 1 ? groups[groupIdx + 1] : null;
 
   return (
-    <div className="fixed inset-0 z-[60] bg-[#1a1a1a] flex items-center justify-center select-none">
+    <div className="fixed inset-0 z-[60] bg-[#1a1a1a] ig-backdrop-in flex items-center justify-center select-none">
       <div className="hidden md:block fixed top-5 left-6 text-white z-20">
         <InstagramWordmark height={30} />
       </div>
@@ -313,7 +313,7 @@ export function StoryViewer({
                 }
               : undefined
           }
-          className="relative w-full md:max-w-[420px] h-[100dvh] md:h-[92vh] md:max-h-[780px] rounded-none md:rounded-xl overflow-hidden bg-black shadow-2xl flex flex-col transition-transform duration-150"
+          className="relative w-full md:max-w-[420px] h-[100dvh] md:h-[92vh] md:max-h-[780px] rounded-none md:rounded-xl overflow-hidden bg-black shadow-2xl flex flex-col transition-transform duration-150 ig-modal-in"
         >
           {currentStory.mediaType === "VIDEO" ? (
             <video

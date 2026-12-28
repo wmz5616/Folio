@@ -64,17 +64,70 @@ export function MediaCarousel({
   });
 
   const didDragRef = useRef(false);
+  const didDragTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wheelCooldownRef = useRef(0);
+  const lastTouchEndTimeRef = useRef(0);
+  const videoTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const touchTapRef = useRef<{
+    x: number;
+    y: number;
+    time: number;
+    moved: boolean;
+    ignore: boolean;
+  } | null>(null);
+  const lastCleanTapRef = useRef<{
+    x: number;
+    y: number;
+    time: number;
+  } | null>(null);
+
   const count = media.length;
   const canSwipe = count > 1;
+
+  const clearVideoTapTimer = useCallback(() => {
+    if (videoTapTimerRef.current) {
+      clearTimeout(videoTapTimerRef.current);
+      videoTapTimerRef.current = null;
+    }
+  }, []);
+
+  const clearTapState = useCallback(() => {
+    clearVideoTapTimer();
+    lastCleanTapRef.current = null;
+    touchTapRef.current = null;
+  }, [clearVideoTapTimer]);
+
+  const toggleVideoPlay = useCallback((videoId: string) => {
+    const v = videoRefs.current[videoId];
+    if (!v) return;
+    if (v.paused) {
+      v.play().catch(() => {});
+      setPausedMap((prev) => ({ ...prev, [videoId]: false }));
+    } else {
+      v.pause();
+      setPausedMap((prev) => ({ ...prev, [videoId]: true }));
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearVideoTapTimer();
+      if (didDragTimerRef.current) {
+        clearTimeout(didDragTimerRef.current);
+        didDragTimerRef.current = null;
+      }
+    };
+  }, [clearVideoTapTimer]);
 
   const clampIdx = useCallback(
     (idx: number) => Math.max(0, Math.min(count - 1, idx)),
     [count]
   );
 
-  // Pause non-active video slides when swiping
+  // Pause non-active video slides and clear pending tap timers when swiping
   useEffect(() => {
+    clearVideoTapTimer();
+    lastCleanTapRef.current = null;
     media.forEach((m, i) => {
       const v = videoRefs.current[m.id];
       if (!v) return;
@@ -82,7 +135,7 @@ export function MediaCarousel({
         v.pause();
       }
     });
-  }, [slideIdx, media]);
+  }, [slideIdx, media, clearVideoTapTimer]);
 
   const applyRubberBand = useCallback(
     (dx: number) => {
@@ -104,10 +157,15 @@ export function MediaCarousel({
 
       if (Math.abs(dx) > 6) {
         didDragRef.current = true;
-        setTimeout(() => {
+        if (didDragTimerRef.current) clearTimeout(didDragTimerRef.current);
+        didDragTimerRef.current = setTimeout(() => {
           didDragRef.current = false;
-        }, 220);
+          didDragTimerRef.current = null;
+        }, 260);
       }
+
+      clearVideoTapTimer();
+      lastCleanTapRef.current = null;
 
       if (dx < -threshold || (isQuickFlick && dx < 0)) {
         onSlideChange(clampIdx(slideIdx + 1));
@@ -122,16 +180,31 @@ export function MediaCarousel({
       setIsDragging(false);
       setDragOffset(0);
     },
-    [clampIdx, onSlideChange, slideIdx]
+    [clampIdx, clearVideoTapTimer, onSlideChange, slideIdx]
   );
 
-  // --- Touch handlers (mobile / tablet) ---
+  // --- Touch handlers (mobile / tablet: swipe + genuine double-tap detector) ---
   const handleTouchStart = (e: React.TouchEvent) => {
-    if (!canSwipe || e.touches.length !== 1) return;
-    const target = e.target as HTMLElement;
-    if (target.closest("button")) return;
-
+    if (e.touches.length !== 1) {
+      touchTapRef.current = null;
+      lastCleanTapRef.current = null;
+      clearVideoTapTimer();
+      return;
+    }
+    const target = e.target as HTMLElement | null;
+    const isInteractive = Boolean(target?.closest("button, a"));
     const touch = e.touches[0];
+
+    touchTapRef.current = {
+      x: touch.clientX,
+      y: touch.clientY,
+      time: Date.now(),
+      moved: false,
+      ignore: isInteractive,
+    };
+
+    if (!canSwipe || isInteractive) return;
+
     dragRef.current = {
       active: true,
       pointerType: "touch",
@@ -144,8 +217,25 @@ export function MediaCarousel({
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
-    if (!dragRef.current.active || dragRef.current.pointerType !== "touch") return;
+    if (e.touches.length !== 1) {
+      clearTapState();
+      return;
+    }
     const touch = e.touches[0];
+
+    if (touchTapRef.current && !touchTapRef.current.moved) {
+      const moveDist = Math.hypot(
+        touch.clientX - touchTapRef.current.x,
+        touch.clientY - touchTapRef.current.y
+      );
+      if (moveDist >= 12) {
+        touchTapRef.current.moved = true;
+        clearVideoTapTimer();
+        lastCleanTapRef.current = null;
+      }
+    }
+
+    if (!dragRef.current.active || dragRef.current.pointerType !== "touch") return;
     const dx = touch.clientX - dragRef.current.startX;
     const dy = touch.clientY - dragRef.current.startY;
 
@@ -153,6 +243,10 @@ export function MediaCarousel({
       if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
       if (Math.abs(dx) >= Math.abs(dy)) {
         dragRef.current.lockedAxis = "x";
+        // Horizontal swipe strictly cancels any pending tap / double-tap state
+        if (touchTapRef.current) touchTapRef.current.moved = true;
+        clearVideoTapTimer();
+        lastCleanTapRef.current = null;
         setIsDragging(true);
       } else {
         dragRef.current.lockedAxis = "y";
@@ -162,27 +256,98 @@ export function MediaCarousel({
     }
 
     if (dragRef.current.lockedAxis === "x") {
+      if (touchTapRef.current) touchTapRef.current.moved = true;
+      clearVideoTapTimer();
+      lastCleanTapRef.current = null;
       dragRef.current.lastDx = dx;
       setDragOffset(applyRubberBand(dx));
     }
   };
 
-  const handleTouchEnd = () => {
-    if (!dragRef.current.active || dragRef.current.pointerType !== "touch") return;
-    if (dragRef.current.lockedAxis === "x") {
-      finishDrag(dragRef.current.lastDx);
-    } else {
-      dragRef.current.active = false;
-      dragRef.current.pointerType = null;
-      dragRef.current.lockedAxis = null;
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    const now = Date.now();
+    lastTouchEndTimeRef.current = now;
+
+    const tap = touchTapRef.current;
+    touchTapRef.current = null;
+
+    const wasHorizontalSwipe =
+      dragRef.current.active &&
+      dragRef.current.pointerType === "touch" &&
+      dragRef.current.lockedAxis === "x";
+
+    if (dragRef.current.active && dragRef.current.pointerType === "touch") {
+      if (dragRef.current.lockedAxis === "x") {
+        finishDrag(dragRef.current.lastDx);
+      } else {
+        dragRef.current.active = false;
+        dragRef.current.pointerType = null;
+        dragRef.current.lockedAxis = null;
+      }
+    }
+
+    if (wasHorizontalSwipe || didDragRef.current || !tap || tap.ignore || tap.moved) {
+      if (wasHorizontalSwipe) {
+        clearVideoTapTimer();
+        lastCleanTapRef.current = null;
+      }
+      return;
+    }
+
+    const endTouch = e.changedTouches[0];
+    const endX = endTouch ? endTouch.clientX : tap.x;
+    const endY = endTouch ? endTouch.clientY : tap.y;
+    const moveDist = Math.hypot(endX - tap.x, endY - tap.y);
+    const elapsed = now - tap.time;
+
+    if (moveDist >= 12 || elapsed >= 350) {
+      lastCleanTapRef.current = null;
+      return;
+    }
+
+    const prevTap = lastCleanTapRef.current;
+    if (
+      prevTap &&
+      now - prevTap.time <= 300 &&
+      Math.hypot(endX - prevTap.x, endY - prevTap.y) < 48
+    ) {
+      lastCleanTapRef.current = null;
+      clearVideoTapTimer();
+      onDoubleTap?.();
+      return;
+    }
+
+    lastCleanTapRef.current = { x: endX, y: endY, time: now };
+
+    const activeMedia = media[slideIdx];
+    if (activeMedia?.mediaType === "VIDEO") {
+      clearVideoTapTimer();
+      const activeId = activeMedia.id;
+      videoTapTimerRef.current = setTimeout(() => {
+        videoTapTimerRef.current = null;
+        toggleVideoPlay(activeId);
+      }, 260);
+    }
+  };
+
+  const handleTouchCancel = () => {
+    clearTapState();
+    if (dragRef.current.active && dragRef.current.pointerType === "touch") {
+      if (dragRef.current.lockedAxis === "x") {
+        finishDrag(dragRef.current.lastDx);
+      } else {
+        dragRef.current.active = false;
+        dragRef.current.pointerType = null;
+        dragRef.current.lockedAxis = null;
+      }
     }
   };
 
   // --- Mouse drag handlers (desktop) ---
   const handleMouseDown = (e: React.MouseEvent) => {
     if (!canSwipe || e.button !== 0) return;
-    const target = e.target as HTMLElement;
-    if (target.closest("button")) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest("button, a")) return;
 
     dragRef.current = {
       active: true,
@@ -235,8 +400,12 @@ export function MediaCarousel({
     }
   };
 
-  const handleDoubleClick = () => {
+  const handleDoubleClick = (e: React.MouseEvent) => {
     if (didDragRef.current) return;
+    if (Date.now() - lastTouchEndTimeRef.current <= 600) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest("button, a")) return;
+    clearVideoTapTimer();
     onDoubleTap?.();
   };
 
@@ -246,14 +415,14 @@ export function MediaCarousel({
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      onTouchCancel={handleTouchEnd}
+      onTouchCancel={handleTouchCancel}
       onMouseDown={handleMouseDown}
       onWheel={handleWheel}
       onDoubleClick={handleDoubleClick}
       className={`group/carousel relative w-full h-full overflow-hidden bg-black select-none ${
         canSwipe ? (isDragging ? "cursor-grabbing" : "cursor-grab") : ""
       }`}
-      style={{ touchAction: canSwipe ? "pan-y" : "auto" }}
+      style={{ touchAction: canSwipe ? "pan-y" : "manipulation" }}
     >
       {/* Horizontal Sliding Track */}
       <div
@@ -291,15 +460,13 @@ export function MediaCarousel({
                   }
                   onClick={() => {
                     if (didDragRef.current) return;
-                    const v = videoRefs.current[m.id];
-                    if (!v) return;
-                    if (v.paused) {
-                      v.play().catch(() => {});
-                      setPausedMap((prev) => ({ ...prev, [m.id]: false }));
-                    } else {
-                      v.pause();
-                      setPausedMap((prev) => ({ ...prev, [m.id]: true }));
-                    }
+                    if (Date.now() - lastTouchEndTimeRef.current <= 600) return;
+                    clearVideoTapTimer();
+                    const videoId = m.id;
+                    videoTapTimerRef.current = setTimeout(() => {
+                      videoTapTimerRef.current = null;
+                      toggleVideoPlay(videoId);
+                    }, 260);
                   }}
                   className={`w-full h-full ${
                     isLandscapeVideo ? "object-contain bg-black" : "object-cover"

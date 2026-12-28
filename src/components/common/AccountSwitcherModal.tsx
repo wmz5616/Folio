@@ -44,11 +44,11 @@ export function AccountSwitcherModal({ open, onClose }: AccountSwitcherModalProp
 
   return (
     <div
-      className="fixed inset-0 z-[60] bg-[var(--ig-overlay)] flex items-end md:items-center justify-center p-0 md:p-4"
+      className="fixed inset-0 z-[60] bg-[var(--ig-overlay)] ig-backdrop-in flex items-end md:items-center justify-center p-0 md:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full md:max-w-[548px] rounded-t-[24px] md:rounded-[24px] bg-[var(--ig-elevated-bg)] border-t md:border border-[var(--ig-subtle-border)] overflow-hidden ios-safe-pb md:pb-0"
+        className="w-full md:max-w-[548px] rounded-t-[24px] md:rounded-[24px] bg-[var(--ig-elevated-bg)] border-t md:border border-[var(--ig-subtle-border)] overflow-hidden ios-safe-pb md:pb-0 ig-sheet-up md:ig-modal-in"
         style={{ boxShadow: "var(--ig-shadow)" }}
         onClick={(e) => e.stopPropagation()}
       >

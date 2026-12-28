@@ -228,10 +228,10 @@ export function NotificationsDrawer() {
   return (
     <>
       <div
-        className="fixed inset-0 z-30"
+        className="fixed inset-0 z-30 ig-backdrop-in"
         onClick={() => setActiveDrawer(null)}
       />
-      <div className="fixed top-0 bottom-0 left-0 md:left-[72px] w-full max-w-[460px] z-[45] md:z-40 safe-pt bg-[var(--ig-primary-bg)] border-r border-[var(--ig-separator)] flex flex-col">
+      <div className="fixed top-0 bottom-0 left-0 md:left-[72px] w-full max-w-[460px] z-[45] md:z-40 safe-pt bg-[var(--ig-primary-bg)] border-r border-[var(--ig-separator)] flex flex-col ig-drawer-in">
         <div className="px-6 pt-5 md:pt-8 pb-4 flex items-center justify-between gap-3 shrink-0">
           <h2 className="text-[25px] leading-[30px] font-bold tracking-tight truncate">
             {t.notifications.title}

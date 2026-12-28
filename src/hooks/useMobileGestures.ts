@@ -23,9 +23,45 @@ export function usePullToRefresh(onRefresh: () => Promise<void> | void) {
   const [refreshing, setRefreshing] = useState(false);
   const startYRef = useRef<number | null>(null);
   const pullingRef = useRef(false);
+  const rafRef = useRef<number | null>(null);
+  const pendingDistanceRef = useRef(0);
+  const currentDistanceRef = useRef(0);
 
   const THRESHOLD = 68;
   const MAX_PULL = 110;
+
+  const cancelScheduledUpdate = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+  }, []);
+
+  const schedulePullDistance = useCallback((distance: number) => {
+    pendingDistanceRef.current = distance;
+    currentDistanceRef.current = distance;
+    if (rafRef.current !== null) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      setPullDistance(pendingDistanceRef.current);
+    });
+  }, []);
+
+  const setPullDistanceImmediate = useCallback(
+    (distance: number) => {
+      cancelScheduledUpdate();
+      pendingDistanceRef.current = distance;
+      currentDistanceRef.current = distance;
+      setPullDistance(distance);
+    },
+    [cancelScheduledUpdate]
+  );
+
+  useEffect(() => {
+    return () => {
+      cancelScheduledUpdate();
+    };
+  }, [cancelScheduledUpdate]);
 
   const onTouchStart = useCallback(
     (e: React.TouchEvent) => {
@@ -36,42 +72,50 @@ export function usePullToRefresh(onRefresh: () => Promise<void> | void) {
     [refreshing]
   );
 
-  const onTouchMove = useCallback((e: React.TouchEvent) => {
-    if (!pullingRef.current || startYRef.current === null) return;
-    const dy = e.touches[0].clientY - startYRef.current;
-    if (dy <= 0) {
-      setPullDistance(0);
-      return;
-    }
-    if (window.scrollY > 2) {
-      pullingRef.current = false;
-      setPullDistance(0);
-      return;
-    }
-    // Rubber-band resistance
-    const damped = Math.min(MAX_PULL, dy * 0.48);
-    setPullDistance(damped);
-  }, []);
+  const onTouchMove = useCallback(
+    (e: React.TouchEvent) => {
+      if (!pullingRef.current || startYRef.current === null) return;
+      const dy = e.touches[0].clientY - startYRef.current;
+      if (dy <= 0) {
+        if (currentDistanceRef.current !== 0) {
+          schedulePullDistance(0);
+        }
+        return;
+      }
+      if (window.scrollY > 2) {
+        pullingRef.current = false;
+        setPullDistanceImmediate(0);
+        return;
+      }
+      // Rubber-band resistance, throttled via rAF for smooth 60fps WebView scrolling
+      const damped = Math.min(MAX_PULL, dy * 0.48);
+      schedulePullDistance(damped);
+    },
+    [schedulePullDistance, setPullDistanceImmediate]
+  );
 
   const onTouchEnd = useCallback(async () => {
     if (!pullingRef.current) return;
     pullingRef.current = false;
     startYRef.current = null;
 
-    if (pullDistance >= THRESHOLD) {
+    const releaseDistance = currentDistanceRef.current;
+    cancelScheduledUpdate();
+
+    if (releaseDistance >= THRESHOLD) {
       triggerHaptic(15);
       setRefreshing(true);
-      setPullDistance(48);
+      setPullDistanceImmediate(48);
       try {
         await onRefresh();
       } finally {
         setRefreshing(false);
-        setPullDistance(0);
+        setPullDistanceImmediate(0);
       }
     } else {
-      setPullDistance(0);
+      setPullDistanceImmediate(0);
     }
-  }, [pullDistance, onRefresh]);
+  }, [onRefresh, cancelScheduledUpdate, setPullDistanceImmediate]);
 
   return {
     pullDistance,

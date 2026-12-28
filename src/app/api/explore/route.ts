@@ -9,6 +9,10 @@ export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
     const tag = searchParams.get("tag")?.trim().toLowerCase();
+    const rawLimit = Number.parseInt(searchParams.get("limit") || "24", 10);
+    const limit = Number.isFinite(rawLimit) ? Math.min(48, Math.max(1, rawLimit)) : 24;
+    const rawCursor = Number.parseInt(searchParams.get("cursor") || "0", 10);
+    const offset = Number.isFinite(rawCursor) && rawCursor > 0 ? rawCursor : 0;
     const currentUserId = await getCurrentUserId();
 
     const [blockedSet, followRows] = await Promise.all([
@@ -49,37 +53,46 @@ export async function GET(req: Request) {
             },
           }
         : visibilityFilter,
-      orderBy: [{ likes: { _count: "desc" } }, { createdAt: "desc" }],
-      take: 45,
+      orderBy: [{ likes: { _count: "desc" } }, { createdAt: "desc" }, { id: "desc" }],
+      skip: offset,
+      take: limit + 1,
       select: { id: true },
     });
 
+    const hasMore = rows.length > limit;
+    const pageRows = hasMore ? rows.slice(0, limit) : rows;
+    const nextCursor = hasMore ? String(offset + pageRows.length) : null;
+
     const [posts, trendingTags] = await Promise.all([
       serializePosts(
-        rows.map((r) => r.id),
+        pageRows.map((r) => r.id),
         currentUserId
       ),
-      prisma.hashtag.findMany({
-        where: {
-          posts: {
-            some: { post: visibilityFilter },
-          },
-        },
-        take: 14,
-        orderBy: { posts: { _count: "desc" } },
-        select: {
-          name: true,
-          _count: {
-            select: {
-              posts: { where: { post: visibilityFilter } },
+      offset > 0
+        ? Promise.resolve([])
+        : prisma.hashtag.findMany({
+            where: {
+              posts: {
+                some: { post: visibilityFilter },
+              },
             },
-          },
-        },
-      }),
+            take: 14,
+            orderBy: { posts: { _count: "desc" } },
+            select: {
+              name: true,
+              _count: {
+                select: {
+                  posts: { where: { post: visibilityFilter } },
+                },
+              },
+            },
+          }),
     ]);
 
     return NextResponse.json({
       posts,
+      nextCursor,
+      hasMore,
       activeTag: tag || null,
       trendingTags: trendingTags
         .filter((t) => t._count.posts > 0)

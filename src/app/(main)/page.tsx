@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useApp } from "@/context/AppContext";
 import { usePullToRefresh } from "@/hooks/useMobileGestures";
 import { StoriesBar } from "@/components/stories/StoriesBar";
@@ -17,12 +17,22 @@ export default function HomePage() {
   const [nextCursor, setNextCursor] = useState<string | null>(() => cachedInit?.nextCursor ?? null);
   const [loading, setLoading] = useState(() => !cachedInit);
   const [loadingMore, setLoadingMore] = useState(false);
+  const loadingMoreRef = useRef(false);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const requestIdRef = useRef(0);
 
   const loadFeed = useCallback(async (cursor?: string | null, silent = false) => {
     const isInitial = !cursor;
+    let reqId = requestIdRef.current;
+
     if (isInitial) {
+      reqId = ++requestIdRef.current;
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
       if (!silent) setLoading(true);
     } else {
+      if (loadingMoreRef.current) return;
+      loadingMoreRef.current = true;
       setLoadingMore(true);
     }
 
@@ -34,6 +44,7 @@ export default function HomePage() {
       });
       if (res.ok) {
         const data = await res.json();
+        if (reqId !== requestIdRef.current) return;
         const nextPosts: PostDTO[] = data.posts || [];
         const cursorVal: string | null = data.nextCursor ?? null;
         if (isInitial) {
@@ -49,8 +60,14 @@ export default function HomePage() {
         setNextCursor(cursorVal);
       }
     } finally {
-      setLoading(false);
-      setLoadingMore(false);
+      if (reqId === requestIdRef.current) {
+        if (isInitial) {
+          setLoading(false);
+        } else {
+          loadingMoreRef.current = false;
+          setLoadingMore(false);
+        }
+      }
     }
   }, [cacheKey]);
 
@@ -65,6 +82,23 @@ export default function HomePage() {
       void loadFeed(null, false);
     }
   }, [loadFeed, cacheKey, feedVersion]);
+
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || !nextCursor || loading) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && !loadingMoreRef.current) {
+          void loadFeed(nextCursor);
+        }
+      },
+      { rootMargin: "400px 0px" }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [nextCursor, loading, loadFeed]);
 
   const { pullDistance, refreshing, pullHandlers } = usePullToRefresh(async () => {
     bumpStoryVersion();
@@ -128,15 +162,13 @@ export default function HomePage() {
               ))}
 
               {nextCursor ? (
-                <div className="flex justify-center pt-2 pb-6">
-                  <button
-                    type="button"
-                    disabled={loadingMore}
-                    onClick={() => loadFeed(nextCursor)}
-                    className="px-6 py-2 rounded-xl bg-[var(--ig-secondary-bg)] hover:bg-[var(--ig-highlight-hover)] text-sm font-semibold disabled:opacity-50"
-                  >
-                    {loadingMore ? t.feed.loading : t.feed.loadMore}
-                  </button>
+                <div ref={sentinelRef} className="flex justify-center items-center py-6 min-h-[56px]">
+                  {loadingMore && (
+                    <div
+                      className="w-6 h-6 rounded-full border-2 border-[var(--ig-secondary-text)] border-t-[var(--ig-primary-text)] animate-spin"
+                      aria-label={t.feed.loading}
+                    />
+                  )}
                 </div>
               ) : (
                 <div className="w-full max-w-[470px] mx-auto py-10 flex flex-col items-center text-center">

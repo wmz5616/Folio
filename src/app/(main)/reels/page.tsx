@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useApp } from "@/context/AppContext";
@@ -38,6 +38,19 @@ function ReelItem({
   const containerRef = useRef<HTMLDivElement>(null);
   const tapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const heartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const likeAnimTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastTouchEndTimeRef = useRef(0);
+  const touchStartRef = useRef<{
+    x: number;
+    y: number;
+    time: number;
+    moved: boolean;
+  } | null>(null);
+  const lastCleanTapRef = useRef<{
+    x: number;
+    y: number;
+    time: number;
+  } | null>(null);
 
   const [paused, setPaused] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
@@ -49,6 +62,12 @@ function ReelItem({
   );
   const [isFollowing, setIsFollowing] = useState(Boolean(reel.author.isFollowing));
   const [isRequested, setIsRequested] = useState(authorIsRequested);
+
+  useEffect(() => {
+    setIsLiked(reel.isLiked);
+    setLikeCount(reel.likeCount);
+    setIsBookmarked(reel.isBookmarked);
+  }, [reel.isLiked, reel.likeCount, reel.isBookmarked]);
 
   useEffect(() => {
     setIsFollowing(Boolean(reel.author.isFollowing));
@@ -63,6 +82,7 @@ function ReelItem({
     return () => {
       if (tapTimerRef.current) clearTimeout(tapTimerRef.current);
       if (heartTimerRef.current) clearTimeout(heartTimerRef.current);
+      if (likeAnimTimerRef.current) clearTimeout(likeAnimTimerRef.current);
     };
   }, []);
 
@@ -83,6 +103,11 @@ function ReelItem({
             vid.play().catch(() => { });
             setPaused(false);
           } else {
+            if (tapTimerRef.current) {
+              clearTimeout(tapTimerRef.current);
+              tapTimerRef.current = null;
+            }
+            lastCleanTapRef.current = null;
             vid.pause();
           }
         });
@@ -119,7 +144,11 @@ function ReelItem({
     setIsLiked(next);
     setLikeCount((c) => Math.max(0, c + (next ? 1 : -1)));
     setLikeAnimating(true);
-    setTimeout(() => setLikeAnimating(false), 350);
+    if (likeAnimTimerRef.current) clearTimeout(likeAnimTimerRef.current);
+    likeAnimTimerRef.current = setTimeout(() => {
+      setLikeAnimating(false);
+      likeAnimTimerRef.current = null;
+    }, 350);
     const res = await fetch(`/api/posts/${reel.id}/like`, { method: "POST" });
     if (res.ok) {
       const data = await res.json();
@@ -142,17 +171,115 @@ function ReelItem({
     }
   };
 
+  const handleMediaTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length !== 1) {
+      touchStartRef.current = null;
+      lastCleanTapRef.current = null;
+      if (tapTimerRef.current) {
+        clearTimeout(tapTimerRef.current);
+        tapTimerRef.current = null;
+      }
+      return;
+    }
+    const touch = e.touches[0];
+    touchStartRef.current = {
+      x: touch.clientX,
+      y: touch.clientY,
+      time: Date.now(),
+      moved: false,
+    };
+  };
+
+  const handleMediaTouchMove = (e: React.TouchEvent) => {
+    if (!touchStartRef.current || e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    const dist = Math.hypot(
+      touch.clientX - touchStartRef.current.x,
+      touch.clientY - touchStartRef.current.y
+    );
+    if (dist >= 12) {
+      touchStartRef.current.moved = true;
+      lastCleanTapRef.current = null;
+      if (tapTimerRef.current) {
+        clearTimeout(tapTimerRef.current);
+        tapTimerRef.current = null;
+      }
+    }
+  };
+
+  const handleMediaTouchEnd = (e: React.TouchEvent) => {
+    const now = Date.now();
+    lastTouchEndTimeRef.current = now;
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || start.moved) {
+      lastCleanTapRef.current = null;
+      return;
+    }
+
+    const endTouch = e.changedTouches[0];
+    const endX = endTouch ? endTouch.clientX : start.x;
+    const endY = endTouch ? endTouch.clientY : start.y;
+    const dist = Math.hypot(endX - start.x, endY - start.y);
+    const elapsed = now - start.time;
+    if (dist >= 12 || elapsed >= 350) {
+      lastCleanTapRef.current = null;
+      return;
+    }
+
+    const prevTap = lastCleanTapRef.current;
+    if (
+      prevTap &&
+      now - prevTap.time <= 300 &&
+      Math.hypot(endX - prevTap.x, endY - prevTap.y) < 48
+    ) {
+      lastCleanTapRef.current = null;
+      if (tapTimerRef.current) {
+        clearTimeout(tapTimerRef.current);
+        tapTimerRef.current = null;
+      }
+      handleDoubleTapLike();
+      return;
+    }
+
+    lastCleanTapRef.current = { x: endX, y: endY, time: now };
+    if (media?.mediaType === "VIDEO") {
+      if (tapTimerRef.current) clearTimeout(tapTimerRef.current);
+      tapTimerRef.current = setTimeout(() => {
+        tapTimerRef.current = null;
+        togglePlay();
+      }, 260);
+    }
+  };
+
+  const handleMediaTouchCancel = () => {
+    touchStartRef.current = null;
+    lastCleanTapRef.current = null;
+    if (tapTimerRef.current) {
+      clearTimeout(tapTimerRef.current);
+      tapTimerRef.current = null;
+    }
+  };
+
   const handleMediaTap = () => {
+    // Guard against synthesized mouse click after touch
+    if (Date.now() - lastTouchEndTimeRef.current <= 600) return;
     if (tapTimerRef.current) {
       clearTimeout(tapTimerRef.current);
       tapTimerRef.current = null;
       handleDoubleTapLike();
       return;
     }
-    tapTimerRef.current = setTimeout(() => {
-      tapTimerRef.current = null;
-      togglePlay();
-    }, 250);
+    if (media?.mediaType === "VIDEO") {
+      tapTimerRef.current = setTimeout(() => {
+        tapTimerRef.current = null;
+        togglePlay();
+      }, 260);
+    } else {
+      tapTimerRef.current = setTimeout(() => {
+        tapTimerRef.current = null;
+      }, 260);
+    }
   };
 
   const toggleBookmark = async () => {
@@ -300,7 +427,12 @@ function ReelItem({
                   setVideoReady(true);
                 }
               }}
+              onTouchStart={handleMediaTouchStart}
+              onTouchMove={handleMediaTouchMove}
+              onTouchEnd={handleMediaTouchEnd}
+              onTouchCancel={handleMediaTouchCancel}
               onClick={handleMediaTap}
+              style={{ touchAction: "pan-y" }}
               className={`relative z-[1] w-full h-full ${isLandscape ? "object-contain" : "object-cover"
                 } cursor-pointer transition-opacity duration-200 ${videoReady ? "opacity-100" : "opacity-0"
                 }`}
@@ -309,7 +441,12 @@ function ReelItem({
             <img
               src={media?.mediaUrl}
               alt={reel.caption || reel.author.username}
+              onTouchStart={handleMediaTouchStart}
+              onTouchMove={handleMediaTouchMove}
+              onTouchEnd={handleMediaTouchEnd}
+              onTouchCancel={handleMediaTouchCancel}
               onClick={handleMediaTap}
+              style={{ touchAction: "pan-y" }}
               className="relative z-[1] w-full h-full object-cover cursor-pointer"
             />
           )}
@@ -567,8 +704,24 @@ export default function ReelsPage() {
   const { isIOS, feedVersion, t } = useApp();
   const [reels, setReels] = useState<PostDTO[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
   const [muted, setMuted] = useState(true);
+
+  const [pullDistance, setPullDistance] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const loadingMoreRef = useRef(false);
+  const pullStartYRef = useRef<number | null>(null);
+  const pullingRef = useRef(false);
+  const pullDistanceRef = useRef(0);
+  const pullRafRef = useRef<number | null>(null);
+
+  const PULL_THRESHOLD = 68;
+  const PULL_MAX = 110;
 
   useEffect(() => {
     try {
@@ -578,6 +731,9 @@ export default function ReelsPage() {
     } catch {
       // ignore storage errors
     }
+    return () => {
+      if (pullRafRef.current !== null) cancelAnimationFrame(pullRafRef.current);
+    };
   }, []);
 
   const handleToggleMute = () => {
@@ -592,13 +748,131 @@ export default function ReelsPage() {
     });
   };
 
+  const loadReels = useCallback(async (cursor?: string | null, replace = false) => {
+    if (cursor && !replace) {
+      if (loadingMoreRef.current) return;
+      loadingMoreRef.current = true;
+      setLoadingMore(true);
+    }
+
+    try {
+      const params = new URLSearchParams({ limit: "10" });
+      if (cursor && !replace) params.set("cursor", cursor);
+      const res = await fetch(`/api/reels?${params.toString()}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      const items: PostDTO[] = Array.isArray(data.reels) ? data.reels : [];
+      const nc: string | null = typeof data.nextCursor === "string" ? data.nextCursor : null;
+      const hm = Boolean(data.hasMore && nc);
+
+      if (cursor && !replace) {
+        setReels((prev) => {
+          const seen = new Set(prev.map((r) => r.id));
+          return [...prev, ...items.filter((r) => !seen.has(r.id))];
+        });
+      } else {
+        setReels(items);
+      }
+      setNextCursor(nc);
+      setHasMore(hm);
+    } finally {
+      if (cursor && !replace) {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      }
+    }
+  }, []);
+
   useEffect(() => {
+    let active = true;
+    loadingMoreRef.current = false;
+    setLoadingMore(false);
     setLoading(true);
-    fetch("/api/reels", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((data) => setReels(data.reels || []))
-      .finally(() => setLoading(false));
-  }, [feedVersion]);
+    loadReels(null, true).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [feedVersion, loadReels]);
+
+  useEffect(() => {
+    if (loading || !hasMore || !nextCursor) return;
+    const root = scrollerRef.current;
+    const sentinel = sentinelRef.current;
+    if (!root || !sentinel) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting) && !loadingMoreRef.current) {
+          void loadReels(nextCursor, false);
+        }
+      },
+      { root, rootMargin: "600px 0px" }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [loading, hasMore, nextCursor, loadReels]);
+
+  const schedulePullDistance = (next: number) => {
+    pullDistanceRef.current = next;
+    if (pullRafRef.current !== null) return;
+    pullRafRef.current = requestAnimationFrame(() => {
+      pullRafRef.current = null;
+      setPullDistance(pullDistanceRef.current);
+    });
+  };
+
+  const handlePullTouchStart = (e: React.TouchEvent) => {
+    if (refreshing || e.touches.length !== 1) return;
+    if ((scrollerRef.current?.scrollTop ?? 0) > 2) return;
+    pullStartYRef.current = e.touches[0].clientY;
+    pullingRef.current = true;
+  };
+
+  const handlePullTouchMove = (e: React.TouchEvent) => {
+    if (!pullingRef.current || pullStartYRef.current === null) return;
+    if ((scrollerRef.current?.scrollTop ?? 0) > 2) {
+      pullingRef.current = false;
+      pullStartYRef.current = null;
+      schedulePullDistance(0);
+      return;
+    }
+    const dy = e.touches[0].clientY - pullStartYRef.current;
+    if (dy <= 0) {
+      schedulePullDistance(0);
+      return;
+    }
+    schedulePullDistance(Math.min(PULL_MAX, dy * 0.48));
+  };
+
+  const handlePullTouchEnd = async () => {
+    if (!pullingRef.current) return;
+    pullingRef.current = false;
+    pullStartYRef.current = null;
+
+    if (pullDistanceRef.current >= PULL_THRESHOLD) {
+      triggerHaptic(15);
+      setRefreshing(true);
+      if (pullRafRef.current !== null) {
+        cancelAnimationFrame(pullRafRef.current);
+        pullRafRef.current = null;
+      }
+      pullDistanceRef.current = 48;
+      setPullDistance(48);
+      try {
+        await loadReels(null, true);
+        scrollerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+      } finally {
+        setRefreshing(false);
+        pullDistanceRef.current = 0;
+        setPullDistance(0);
+      }
+    } else {
+      schedulePullDistance(0);
+    }
+  };
 
   const scrollReel = (dir: -1 | 1) => {
     const el = scrollerRef.current;
@@ -641,10 +915,45 @@ export default function ReelsPage() {
     );
   }
 
+  const showPullIndicator = pullDistance > 4 || refreshing;
+  const pullReady = pullDistance >= PULL_THRESHOLD;
+
   return (
     <div className="relative">
+      {showPullIndicator && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed left-1/2 top-[calc(12px+env(safe-area-inset-top,0px))] z-30 transition-opacity duration-150"
+          style={{
+            transform: `translate(-50%, ${Math.min(56, pullDistance * 0.72)}px)`,
+            opacity: refreshing ? 1 : Math.min(1, pullDistance / 36),
+          }}
+        >
+          <div className="w-9 h-9 rounded-full bg-[var(--ig-elevated-bg)] border border-[var(--ig-subtle-border)] shadow-lg flex items-center justify-center">
+            <div
+              className={`w-5 h-5 rounded-full border-2 border-[var(--ig-stroke)] ${
+                refreshing
+                  ? "border-t-[var(--ig-primary-text)] animate-spin"
+                  : pullReady
+                  ? "border-t-[var(--ig-link-text)]"
+                  : "border-t-[var(--ig-primary-text)]"
+              }`}
+              style={
+                refreshing
+                  ? undefined
+                  : { transform: `rotate(${Math.round(pullDistance * 4)}deg)` }
+              }
+            />
+          </div>
+        </div>
+      )}
+
       <div
         ref={scrollerRef}
+        onTouchStart={handlePullTouchStart}
+        onTouchMove={handlePullTouchMove}
+        onTouchEnd={handlePullTouchEnd}
+        onTouchCancel={handlePullTouchEnd}
         className={`${
           isIOS ? "h-[100dvh]" : "h-[calc(100dvh-49px)]"
         } md:h-screen overflow-y-scroll snap-y snap-mandatory no-scrollbar`}
@@ -657,6 +966,18 @@ export default function ReelsPage() {
             onToggleMute={handleToggleMute}
           />
         ))}
+
+        {/* Infinite scroll sentinel & bottom loader */}
+        {hasMore && (
+          <div
+            ref={sentinelRef}
+            className="h-16 w-full flex items-center justify-center shrink-0"
+          >
+            {loadingMore && (
+              <div className="w-6 h-6 rounded-full border-2 border-[var(--ig-stroke)] border-t-[var(--ig-primary-text)] animate-spin" />
+            )}
+          </div>
+        )}
       </div>
 
       <div className="hidden md:flex flex-col gap-4 fixed right-8 top-1/2 -translate-y-1/2 z-20">

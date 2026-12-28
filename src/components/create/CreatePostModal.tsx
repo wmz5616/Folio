@@ -8,6 +8,18 @@ import { UserAvatar } from "@/components/common/UserAvatar";
 import { useMediaPermission } from "@/components/common/MediaPermissionModal";
 import { IgSwitch } from "@/components/settings/IgSwitch";
 import {
+  ReelsEditor,
+  ReelsSubtitleOverlay,
+  captureVideoCoverFile,
+  type ReelsEditorValue,
+} from "@/components/create/ReelsEditor";
+import {
+  StoryEditorCanvas,
+  EMPTY_STORY_OVERLAYS,
+  bakeStoryToFile,
+  type StoryOverlayState,
+} from "@/components/create/StoryEditor";
+import {
   CloseIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -65,8 +77,8 @@ export function CreatePostModal() {
     t,
   } = useApp();
 
-  const [mode, setMode] = useState<"post" | "story" | "reel">(createModalMode);
-  /** Step 1 = Select media, Step 2 = Crop/Zoom/Multi-photo, Step 3 = Edit (Filters & Adjustments), Step 4 = Caption & Share */
+  const [mode, setMode] = useState<"post" | "story" | "reel" | "live">(createModalMode);
+  /** Step 1 = Select media, Step 2 = Crop/Zoom/Multi-photo, Step 3 = Edit (Filters & Adjustments / Reels Editor), Step 4 = Caption & Share / Story Studio */
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [items, setItems] = useState<SelectedMedia[]>([]);
   const [previewIdx, setPreviewIdx] = useState(0);
@@ -77,6 +89,24 @@ export function CreatePostModal() {
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [cameraToolLabel, setCameraToolLabel] = useState<string | null>(null);
+  const [liveTitle, setLiveTitle] = useState("");
+  const [liveLink, setLiveLink] = useState("");
+  const [liveTitleOpen, setLiveTitleOpen] = useState(false);
+  const [liveLinkOpen, setLiveLinkOpen] = useState(false);
+  const [liveNotice, setLiveNotice] = useState<string | null>(null);
+  const [storyOverlays, setStoryOverlays] = useState<StoryOverlayState>(EMPTY_STORY_OVERLAYS);
+  const [reelEditor, setReelEditor] = useState<ReelsEditorValue>({
+    trimStart: 0,
+    trimEnd: 0,
+    durationSec: 0,
+    coverTime: 0,
+    customCoverFile: null,
+    customCoverUrl: null,
+    audioName: "",
+    subtitleText: "",
+    showSubtitleOverlay: false,
+    subtitleStyle: "classic",
+  });
   const [aspectRatio, setAspectRatio] = useState<"1:1" | "4:5" | "16:9">("1:1");
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -153,7 +183,7 @@ export function CreatePostModal() {
   };
 
   useEffect(() => {
-    if (!createModalOpen || step !== 1 || mode !== "story") {
+    if (!createModalOpen || step !== 1 || (mode !== "story" && mode !== "live")) {
       stopLiveCamera();
     }
     return () => {
@@ -189,6 +219,24 @@ export function CreatePostModal() {
       setPreviewContain(false);
       setCameraError("");
       setCameraToolLabel(null);
+      setLiveTitle("");
+      setLiveLink("");
+      setLiveTitleOpen(false);
+      setLiveLinkOpen(false);
+      setLiveNotice(null);
+      setStoryOverlays(EMPTY_STORY_OVERLAYS);
+      setReelEditor({
+        trimStart: 0,
+        trimEnd: 0,
+        durationSec: 0,
+        coverTime: 0,
+        customCoverFile: null,
+        customCoverUrl: null,
+        audioName: "",
+        subtitleText: "",
+        showSubtitleOverlay: false,
+        subtitleStyle: "classic",
+      });
     }
   }, [createModalOpen, createModalMode]);
 
@@ -385,24 +433,44 @@ export function CreatePostModal() {
   };
 
   const handlePublish = async () => {
-    if (items.length === 0 || submitting) return;
+    if (items.length === 0 || submitting || mode === "live") return;
     setSubmitting(true);
     setError("");
 
     try {
-      const filesToUpload = await Promise.all(
-        items.map((it, idx) =>
-          mode === "post" && idx === previewIdx
-            ? cropImageToFile(it, aspectRatio, zoom, pan)
-            : mode === "post"
-            ? cropImageToFile(it, aspectRatio, 1, { x: 0, y: 0 })
-            : Promise.resolve(it.file)
-        )
-      );
-      const { files } = await uploadMedia(
-        mode === "story" ? "stories" : "posts",
-        filesToUpload
-      );
+      let filesToUpload: File[];
+      if (mode === "story") {
+        const base = items[0];
+        const hasOverlays =
+          storyOverlays.texts.length > 0 ||
+          storyOverlays.stickers.length > 0 ||
+          storyOverlays.strokes.length > 0;
+        if (base.mediaType === "IMAGE" && (hasOverlays || combinedFilterCss !== "none")) {
+          const baked = await bakeStoryToFile({
+            mediaUrl: base.previewUrl,
+            mediaType: base.mediaType,
+            bgGradient: STORY_GRADIENTS[storyBgIdx],
+            filterCss: combinedFilterCss,
+            overlays: storyOverlays,
+          });
+          filesToUpload = [baked || base.file];
+        } else {
+          filesToUpload = [base.file];
+        }
+      } else {
+        filesToUpload = await Promise.all(
+          items.map((it, idx) =>
+            mode === "post" && idx === previewIdx
+              ? cropImageToFile(it, aspectRatio, zoom, pan)
+              : mode === "post"
+              ? cropImageToFile(it, aspectRatio, 1, { x: 0, y: 0 })
+              : Promise.resolve(it.file)
+          )
+        );
+      }
+
+      const uploadTarget = mode === "story" ? "stories" : mode === "reel" ? "reels" : "posts";
+      const { files } = await uploadMedia(uploadTarget, filesToUpload);
 
       if (mode === "story") {
         const storyRes = await fetch("/api/stories", {
@@ -420,21 +488,58 @@ export function CreatePostModal() {
       } else {
         const isVideoSingle = files.length === 1 && files[0].mediaType === "VIDEO";
         const isReel = mode === "reel" || isVideoSingle;
+
+        // Upload Reel cover thumbnail (custom uploaded image or captured video frame)
+        let uploadedCoverUrl: string | null = null;
+        if (isReel) {
+          let coverFile: File | null = reelEditor.customCoverFile;
+          if (!coverFile && items[0]?.mediaType === "VIDEO") {
+            coverFile = await captureVideoCoverFile(
+              items[0].previewUrl,
+              reelEditor.coverTime
+            );
+          }
+          if (coverFile) {
+            try {
+              const coverUpload = await uploadMedia("posts", [coverFile]);
+              uploadedCoverUrl = coverUpload.files?.[0]?.url || null;
+            } catch {
+              uploadedCoverUrl = null;
+            }
+          }
+        }
+
+        const effectiveCaption =
+          isReel && reelEditor.showSubtitleOverlay && reelEditor.subtitleText.trim()
+            ? caption.trim()
+              ? `${caption.trim()}\n${reelEditor.subtitleText.trim()}`
+              : reelEditor.subtitleText.trim()
+            : caption;
+
+        const trimmedDuration =
+          isReel && reelEditor.durationSec > 0 ? reelEditor.durationSec : null;
+
         const postRes = await fetch("/api/posts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             type: files.length > 1 ? "CAROUSEL" : isReel ? "REEL" : "POST",
-            caption,
+            caption: effectiveCaption,
             location,
             aspectRatio: isReel ? "9:16" : aspectRatio,
+            audioName:
+              isReel && reelEditor.audioName.trim()
+                ? reelEditor.audioName.trim()
+                : undefined,
             hideLikeCount,
             disableComments,
-            media: files.map((f: { url: string; mediaType: "IMAGE" | "VIDEO" }) => ({
+            media: files.map((f: { url: string; mediaType: "IMAGE" | "VIDEO" }, idx: number) => ({
               mediaUrl: f.url,
+              thumbnailUrl: idx === 0 && uploadedCoverUrl ? uploadedCoverUrl : null,
               mediaType: f.mediaType,
               filterCss: combinedFilterCss === "none" ? null : combinedFilterCss,
-              altText: altText || null,
+              altText: altText || (reelEditor.subtitleText.trim() || null),
+              durationSec: idx === 0 ? trimmedDuration : null,
             })),
           }),
         });
@@ -453,8 +558,12 @@ export function CreatePostModal() {
   const currentItem = items[previewIdx];
 
   const headerTitle =
-    mode === "story"
+    mode === "live"
+      ? t.createModal.liveTitle
+      : mode === "story"
       ? t.createModal.addStoryTitle
+      : mode === "reel"
+      ? t.createModal.newReelTitle
       : step === 1
       ? t.createModal.createPostTitle
       : step === 2
@@ -484,7 +593,7 @@ export function CreatePostModal() {
 
   return (
     <div
-      className="fixed inset-0 z-[60] bg-[var(--ig-overlay)] flex items-center justify-center p-0 md:p-4"
+      className="fixed inset-0 z-[60] bg-[var(--ig-overlay)] ig-backdrop-in flex items-center justify-center p-0 md:p-4"
       onClick={closeCreateModal}
     >
       <button
@@ -497,7 +606,7 @@ export function CreatePostModal() {
       </button>
 
       <div
-        className={`rounded-none md:rounded-[16px] bg-[var(--ig-elevated-bg)] border-0 md:border border-[var(--ig-subtle-border)] overflow-hidden flex flex-col transition-all duration-200 ${
+        className={`rounded-none md:rounded-[16px] bg-[var(--ig-elevated-bg)] border-0 md:border border-[var(--ig-subtle-border)] overflow-hidden flex flex-col transition-all duration-200 ig-sheet-up md:ig-modal-in ${
           step <= 2
             ? "w-full h-[100dvh] md:max-w-[608px] md:h-[651px]"
             : "w-full h-[100dvh] md:max-w-[940px] md:h-[651px]"
@@ -628,27 +737,324 @@ export function CreatePostModal() {
               className="hidden"
             />
 
-            {/* Desktop Drag & Drop */}
-            <div className="hidden md:flex flex-1 flex-col items-center justify-center p-8 text-center">
-              <MediaUploadIllustration className="mb-4 text-[var(--ig-primary-text)]" />
-              <p className="text-[20px] font-normal leading-[25px] mb-5 text-[var(--ig-primary-text)]">
-                {t.createModal.dragPrompt}
-              </p>
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="h-[32px] px-4 rounded-[8px] bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] text-white text-[14px] font-semibold transition-colors"
-              >
-                {t.createModal.selectFromComputer}
-              </button>
-              {error && (
-                <p className="mt-4 text-[13px] text-[var(--ig-destructive)]">{error}</p>
-              )}
+            {/* Desktop Drag & Drop + 4-Mode Switcher + Camera */}
+            <div className="hidden md:flex flex-1 flex-col items-center justify-between p-8 text-center">
+              <div className="flex-1 flex flex-col items-center justify-center w-full">
+                {mode === "live" ? (
+                  <div className="w-full max-w-[340px] flex flex-col items-center gap-4">
+                    <div className="relative w-full aspect-[9/16] max-h-[380px] rounded-2xl overflow-hidden bg-[#121212] flex items-center justify-center border border-[var(--ig-subtle-border)]">
+                      <video
+                        ref={liveVideoRef}
+                        autoPlay
+                        playsInline
+                        muted
+                        className={`w-full h-full object-cover ${
+                          cameraActive ? "opacity-100" : "opacity-0 pointer-events-none"
+                        } ${cameraFacing === "user" ? "-scale-x-100" : ""}`}
+                      />
+                      {!cameraActive && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            requestAccess("camera", () => startLiveCamera(cameraFacing))
+                          }
+                          className="flex flex-col items-center gap-2.5 px-5 py-4 rounded-xl bg-white/10 text-white hover:bg-white/15 transition-colors"
+                        >
+                          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                            <circle cx="12" cy="12" r="2" />
+                            <path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14" />
+                          </svg>
+                          <span className="text-[14px] font-semibold">
+                            {t.createModal.tapToEnableCamera}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLiveNotice(t.createModal.liveNotConnected);
+                        setTimeout(() => setLiveNotice(null), 2600);
+                      }}
+                      className="h-[36px] px-6 rounded-full bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] text-white text-[14px] font-semibold transition-colors"
+                    >
+                      {t.createModal.liveTitle}
+                    </button>
+                    {liveNotice && (
+                      <p className="text-[12px] text-[var(--ig-secondary-text)]">{liveNotice}</p>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <MediaUploadIllustration className="mb-4 text-[var(--ig-primary-text)]" />
+                    <p className="text-[20px] font-normal leading-[25px] mb-5 text-[var(--ig-primary-text)]">
+                      {t.createModal.dragPrompt}
+                    </p>
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          requestAccess("gallery", () => fileInputRef.current?.click())
+                        }
+                        className="h-[34px] px-4 rounded-[8px] bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] text-white text-[14px] font-semibold transition-colors"
+                      >
+                        {t.createModal.selectFromComputer}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          requestAccess("camera", () =>
+                            mode === "reel"
+                              ? cameraVideoInputRef.current?.click()
+                              : cameraPhotoInputRef.current?.click()
+                          )
+                        }
+                        className="h-[34px] px-3.5 rounded-[8px] bg-[var(--ig-secondary-bg)] hover:bg-[var(--ig-highlight-hover)] text-[var(--ig-primary-text)] text-[14px] font-semibold transition-colors flex items-center gap-1.5"
+                      >
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                          <circle cx="12" cy="13" r="4" />
+                        </svg>
+                        <span>
+                          {mode === "reel"
+                            ? t.createModal.recordVideo
+                            : t.createModal.takePhoto}
+                        </span>
+                      </button>
+                    </div>
+                    {error && (
+                      <p className="mt-4 text-[13px] text-[var(--ig-destructive)]">{error}</p>
+                    )}
+                  </>
+                )}
+              </div>
+
+              {/* Desktop 4-Mode Switcher Pill */}
+              <div className="inline-flex items-center p-1 rounded-full bg-[var(--ig-secondary-bg)] border border-[var(--ig-subtle-border)] mt-4">
+                {(["post", "reel", "story", "live"] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setMode(m)}
+                    className={`px-4 py-1.5 rounded-full text-[13px] font-semibold transition-colors ${
+                      mode === m
+                        ? "bg-[var(--ig-primary-text)] text-[var(--ig-primary-bg)]"
+                        : "text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)]"
+                    }`}
+                  >
+                    {m === "post"
+                      ? t.createModal.postShort
+                      : m === "reel"
+                      ? t.createModal.reelShort
+                      : m === "story"
+                      ? t.createModal.storyShort
+                      : t.createModal.liveShort}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {/* Mobile Android Instagram Create Studio (Post / Story / Reels) */}
+            {/* Mobile Android Instagram Create Studio (Post / Story / Reels / Live) */}
             <div className="relative flex md:hidden flex-1 flex-col bg-[#000000] text-white min-h-0 overflow-hidden">
-              {mode === "story" ? (
+              {mode === "live" ? (
+                /* LIVE MODE: Full-Screen Dark Broadcast Preview */
+                <div className="relative flex-1 flex flex-col justify-between bg-[#000000] overflow-hidden">
+                  <div className="absolute inset-0 bg-[#0d0d0d] flex items-center justify-center">
+                    <video
+                      ref={liveVideoRef}
+                      autoPlay
+                      playsInline
+                      muted
+                      className={`w-full h-full object-cover ${
+                        cameraActive ? "opacity-100" : "opacity-0 pointer-events-none"
+                      } ${cameraFacing === "user" ? "-scale-x-100" : ""}`}
+                    />
+                    {!cameraActive && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          requestAccess("camera", () => startLiveCamera(cameraFacing))
+                        }
+                        className="relative z-10 flex flex-col items-center gap-3 px-6 py-5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 active:scale-95 transition-transform"
+                      >
+                        <div className="w-14 h-14 rounded-full bg-white/15 flex items-center justify-center">
+                          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                            <circle cx="12" cy="12" r="2" />
+                            <path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14" />
+                          </svg>
+                        </div>
+                        <span className="text-[15px] font-semibold text-white">
+                          {t.createModal.tapToEnableCamera}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Live Top Bar */}
+                  <div className="relative z-20 safe-pt px-4 pt-3 pb-2 flex items-center justify-between">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopLiveCamera();
+                        closeCreateModal();
+                      }}
+                      aria-label={t.feed.cancel}
+                      className="w-9 h-9 rounded-full bg-black/35 backdrop-blur-sm flex items-center justify-center text-white active:opacity-70"
+                    >
+                      <CloseIcon size={22} />
+                    </button>
+                    <span className="text-[15px] font-semibold text-white drop-shadow">
+                      {t.createModal.liveTitle}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLiveNotice(t.createModal.liveNotConnected);
+                        setTimeout(() => setLiveNotice(null), 2600);
+                      }}
+                      aria-label={t.more.settings}
+                      className="w-9 h-9 rounded-full bg-black/35 backdrop-blur-sm flex items-center justify-center text-white active:opacity-70"
+                    >
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                        <circle cx="12" cy="12" r="3" />
+                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                      </svg>
+                    </button>
+                  </div>
+
+                  {/* Left Quick Tools: Link | Title */}
+                  <div className="relative z-20 flex-1 flex items-center pl-4 pointer-events-none">
+                    <div className="pointer-events-auto flex flex-col items-start gap-4">
+                      <button
+                        type="button"
+                        onClick={() => setLiveLinkOpen((v) => !v)}
+                        className="flex items-center gap-2 text-white active:opacity-70"
+                      >
+                        <span className="w-9 h-9 rounded-full bg-black/40 backdrop-blur-sm flex items-center justify-center">
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                          </svg>
+                        </span>
+                        <span className="text-[13px] font-medium drop-shadow">
+                          {t.createModal.liveLinkLabel}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setLiveTitleOpen((v) => !v)}
+                        className="flex items-center gap-2 text-white active:opacity-70"
+                      >
+                        <span className="w-9 h-9 rounded-full bg-black/40 backdrop-blur-sm flex items-center justify-center">
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <line x1="17" y1="10" x2="3" y2="10" />
+                            <line x1="21" y1="6" x2="3" y2="6" />
+                            <line x1="21" y1="14" x2="3" y2="14" />
+                            <line x1="17" y1="18" x2="3" y2="18" />
+                          </svg>
+                        </span>
+                        <span className="text-[13px] font-medium drop-shadow">
+                          {t.createModal.liveTitleLabel}
+                        </span>
+                      </button>
+
+                      {liveTitleOpen && (
+                        <input
+                          type="text"
+                          value={liveTitle}
+                          onChange={(e) => setLiveTitle(e.target.value)}
+                          placeholder={t.createModal.liveTitleLabel}
+                          className="w-[210px] h-9 px-3 rounded-xl bg-black/65 backdrop-blur-md border border-white/20 text-[13px] text-white placeholder:text-white/55 outline-none"
+                        />
+                      )}
+                      {liveLinkOpen && (
+                        <input
+                          type="url"
+                          value={liveLink}
+                          onChange={(e) => setLiveLink(e.target.value)}
+                          placeholder="https://..."
+                          className="w-[210px] h-9 px-3 rounded-xl bg-black/65 backdrop-blur-md border border-white/20 text-[13px] text-white placeholder:text-white/55 outline-none"
+                        />
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Bottom Audience Pill + Broadcast Button + Mode Switcher */}
+                  <div className="relative z-20 flex flex-col items-center pb-5 px-4 gap-4">
+                    {liveNotice && (
+                      <div className="px-4 py-2 rounded-full bg-black/75 backdrop-blur-md border border-white/15 text-[12px] text-white text-center">
+                        {liveNotice}
+                      </div>
+                    )}
+
+                    <div className="px-3.5 py-1.5 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-[12px] font-semibold text-white flex items-center gap-1.5">
+                      <span>👥</span>
+                      <span>{t.createModal.liveAudienceAll}</span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLiveNotice(t.createModal.liveNotConnected);
+                        setTimeout(() => setLiveNotice(null), 2600);
+                      }}
+                      aria-label={t.createModal.liveTitle}
+                      className="w-[76px] h-[76px] rounded-full border-[4px] border-white flex items-center justify-center p-1 active:scale-95 transition-transform"
+                    >
+                      <span className="w-full h-full rounded-full bg-white text-black flex items-center justify-center">
+                        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                          <circle cx="12" cy="12" r="2" />
+                          <path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14" />
+                        </svg>
+                      </span>
+                    </button>
+
+                    <div className="w-full flex items-center justify-between gap-2">
+                      <span className="w-10 h-10 shrink-0" />
+                      <div className="inline-flex items-center p-1 rounded-full bg-black/65 backdrop-blur-md border border-white/15">
+                        {(["post", "story", "reel", "live"] as const).map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => setMode(m)}
+                            className={`px-3 py-1.5 rounded-full text-[11px] font-semibold tracking-wide transition-colors whitespace-nowrap ${
+                              mode === m
+                                ? "bg-white text-black"
+                                : "text-white/75 hover:text-white"
+                            }`}
+                          >
+                            {m === "post"
+                              ? t.createModal.postShort
+                              : m === "story"
+                              ? t.createModal.storyShort
+                              : m === "reel"
+                              ? t.createModal.reelShort
+                              : t.createModal.liveShort}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextFacing =
+                            cameraFacing === "environment" ? "user" : "environment";
+                          setCameraFacing(nextFacing);
+                          if (cameraActive) startLiveCamera(nextFacing);
+                        }}
+                        aria-label="Flip camera"
+                        className="w-10 h-10 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center text-white shrink-0 active:scale-95 transition-transform"
+                      >
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                          <polyline points="23 4 23 10 17 10" />
+                          <polyline points="1 20 1 14 7 14" />
+                          <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : mode === "story" ? (
                 /* STORY MODE: Full-Screen Dark Live Camera Viewfinder */
                 <div className="relative flex-1 flex flex-col justify-between bg-[#000000] overflow-hidden">
                   {/* Live Video Stream or Tap-to-Enable Camera Prompt */}
@@ -832,12 +1238,12 @@ export function CreatePostModal() {
 
                       {/* Center Floating Dark Mode Pill Switcher */}
                       <div className="inline-flex items-center p-1 rounded-full bg-black/65 backdrop-blur-md border border-white/15">
-                        {(["post", "story", "reel"] as const).map((m) => (
+                        {(["post", "story", "reel", "live"] as const).map((m) => (
                           <button
                             key={m}
                             type="button"
                             onClick={() => setMode(m)}
-                            className={`px-3.5 py-1.5 rounded-full text-[12px] font-semibold tracking-wide transition-colors ${
+                            className={`px-3 py-1.5 rounded-full text-[11px] font-semibold tracking-wide transition-colors whitespace-nowrap ${
                               mode === m
                                 ? "bg-white text-black"
                                 : "text-white/75 hover:text-white"
@@ -847,7 +1253,9 @@ export function CreatePostModal() {
                               ? t.createModal.postShort
                               : m === "story"
                               ? t.createModal.storyShort
-                              : t.createModal.reelShort}
+                              : m === "reel"
+                              ? t.createModal.reelShort
+                              : t.createModal.liveShort}
                           </button>
                         ))}
                       </div>
@@ -1120,15 +1528,15 @@ export function CreatePostModal() {
                     )}
                   </div>
 
-                  {/* Floating Dark Bottom Mode Pill Switcher: 帖子 | 快拍 | REELS */}
+                  {/* Floating Dark Bottom Mode Pill Switcher: 帖子 | 快拍 | REELS | 直播 */}
                   <div className="pointer-events-none fixed inset-x-0 bottom-5 safe-pb flex justify-center z-30">
                     <div className="pointer-events-auto inline-flex items-center p-1 rounded-full bg-[#1a1a1a]/90 backdrop-blur-md border border-white/15 shadow-lg">
-                      {(["post", "story", "reel"] as const).map((m) => (
+                      {(["post", "story", "reel", "live"] as const).map((m) => (
                         <button
                           key={m}
                           type="button"
                           onClick={() => setMode(m)}
-                          className={`px-4 py-1.5 rounded-full text-[12px] font-semibold tracking-wide transition-colors ${
+                          className={`px-3.5 py-1.5 rounded-full text-[12px] font-semibold tracking-wide transition-colors whitespace-nowrap ${
                             mode === m
                               ? "bg-white text-black"
                               : "text-white/75 hover:text-white"
@@ -1138,7 +1546,9 @@ export function CreatePostModal() {
                             ? t.createModal.postShort
                             : m === "story"
                             ? t.createModal.storyShort
-                            : t.createModal.reelShort}
+                            : m === "reel"
+                            ? t.createModal.reelShort
+                            : t.createModal.liveShort}
                         </button>
                       ))}
                     </div>
@@ -1149,8 +1559,46 @@ export function CreatePostModal() {
           </div>
         )}
 
-        {/* STEP 2, 3, 4: Preview Canvas + Right Inspector */}
-        {step >= 2 && currentItem && (
+        {/* STEP 4 STORY: Full Interactive Story Creative Studio */}
+        {step >= 2 && currentItem && mode === "story" && (
+          <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden bg-black">
+            <div className="flex-1 min-h-0 relative flex items-center justify-center overflow-hidden">
+              <StoryEditorCanvas
+                mediaUrl={currentItem.previewUrl}
+                mediaType={currentItem.mediaType}
+                bgGradient={STORY_GRADIENTS[storyBgIdx]}
+                filterCss={combinedFilterCss}
+                overlays={storyOverlays}
+                onChange={setStoryOverlays}
+                defaultUsername={user.username}
+                bgGradients={STORY_GRADIENTS}
+                bgGradientIdx={storyBgIdx}
+                onBgGradientChange={setStoryBgIdx}
+              />
+            </div>
+
+            <div className="hidden md:flex flex-col w-[300px] shrink-0 border-l border-[var(--ig-elevated-separator)] bg-[var(--ig-elevated-bg)] overflow-y-auto p-4 space-y-4">
+              <div className="flex items-center gap-3">
+                <UserAvatar src={user.avatarUrl} alt={user.username} size={28} />
+                <span className="font-semibold text-[14px]">{user.username}</span>
+              </div>
+              <textarea
+                rows={4}
+                maxLength={300}
+                value={caption}
+                onChange={(e) => setCaption(e.target.value)}
+                placeholder={t.createModal.storyCaptionPlaceholder}
+                className="w-full bg-transparent text-[14px] leading-[20px] outline-none resize-none placeholder:text-[var(--ig-secondary-text)] border border-[var(--ig-separator)] rounded-lg p-2.5"
+              />
+              {error && (
+                <p className="text-[13px] text-[var(--ig-destructive)]">{error}</p>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* STEP 2, 3, 4 POST & REEL: Preview Canvas + Right Inspector */}
+        {step >= 2 && currentItem && mode !== "story" && (
           <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
             {/* Media Preview Canvas */}
             <div
@@ -1159,11 +1607,6 @@ export function CreatePostModal() {
                   ? "h-[36dvh] max-h-[280px] min-h-[170px] shrink-0 md:h-auto md:max-h-none md:min-h-0 md:flex-1"
                   : "flex-1 min-h-0"
               }`}
-              style={
-                mode === "story"
-                  ? { background: STORY_GRADIENTS[storyBgIdx] }
-                  : undefined
-              }
             >
               <div
                 onPointerDown={(e) => {
@@ -1271,14 +1714,16 @@ export function CreatePostModal() {
                   </div>
                 )}
 
-                {/* Live Story Text Overlay Preview */}
-                {mode === "story" && caption.trim() && (
-                  <div className="pointer-events-none absolute inset-x-4 bottom-8 text-center">
-                    <span className="inline-block px-3 py-1.5 rounded-[8px] bg-black/55 text-white text-[15px] font-medium leading-[20px] backdrop-blur-sm">
-                      {caption}
-                    </span>
-                  </div>
-                )}
+                {/* Live Reel Subtitle Overlay Preview */}
+                {mode === "reel" &&
+                  reelEditor.showSubtitleOverlay &&
+                  reelEditor.subtitleText.trim() && (
+                    <ReelsSubtitleOverlay
+                      text={reelEditor.subtitleText}
+                      subtitleStyle={reelEditor.subtitleStyle}
+                      visible={reelEditor.showSubtitleOverlay}
+                    />
+                  )}
               </div>
 
               {/* Multi-Photo Navigation Chevrons */}
@@ -1313,7 +1758,7 @@ export function CreatePostModal() {
                 <div className="absolute inset-x-4 bottom-4 safe-pb flex flex-col gap-2.5 pointer-events-none">
                   {/* Popover: Aspect Ratio Menu */}
                   {cropTray === "ratio" && (
-                    <div className="pointer-events-auto self-start flex flex-col bg-black/80 backdrop-blur-md rounded-[12px] overflow-hidden text-white min-w-[116px] shadow-xl border border-white/10">
+                    <div className="pointer-events-auto self-start flex flex-col bg-black/80 backdrop-blur-md rounded-[12px] overflow-hidden text-white min-w-[116px] shadow-xl border border-white/10 origin-bottom-left ig-menu-pop">
                       {(["1:1", "4:5", "16:9"] as const).map((ratio) => (
                         <button
                           key={ratio}
@@ -1337,7 +1782,7 @@ export function CreatePostModal() {
 
                   {/* Popover: Zoom Slider */}
                   {cropTray === "zoom" && (
-                    <div className="pointer-events-auto self-start ml-10 flex items-center gap-2.5 bg-black/80 backdrop-blur-md rounded-[10px] px-3.5 py-2 text-white text-[12px] shadow-xl border border-white/10">
+                    <div className="pointer-events-auto self-start ml-10 flex items-center gap-2.5 bg-black/80 backdrop-blur-md rounded-[10px] px-3.5 py-2 text-white text-[12px] shadow-xl border border-white/10 origin-bottom-left ig-menu-pop">
                       <span className="tabular-nums w-8">{zoom.toFixed(1)}×</span>
                       <input
                         type="range"
@@ -1360,7 +1805,7 @@ export function CreatePostModal() {
                           e.currentTarget.scrollLeft += e.deltaY;
                         }
                       }}
-                      className="pointer-events-auto self-end max-w-full flex items-center gap-2 overflow-x-auto no-scrollbar bg-black/80 backdrop-blur-md rounded-[12px] p-2 shadow-xl border border-white/10"
+                      className="pointer-events-auto self-end max-w-full flex items-center gap-2 overflow-x-auto no-scrollbar bg-black/80 backdrop-blur-md rounded-[12px] p-2 shadow-xl border border-white/10 origin-bottom-right ig-menu-pop"
                     >
                       {items.map((it, idx) => (
                         <div
@@ -1476,7 +1921,18 @@ export function CreatePostModal() {
 
             {step >= 3 && (
               <div className="flex-1 min-h-0 w-full md:w-[340px] md:flex-none md:shrink-0 border-t md:border-t-0 md:border-l border-[var(--ig-elevated-separator)] overflow-y-auto overscroll-contain bg-[var(--ig-elevated-bg)]">
-                {step === 3 ? (
+                {step === 3 && mode === "reel" ? (
+                  <div className="flex flex-col safe-pb">
+                    <ReelsEditor
+                      mediaUrl={currentItem.previewUrl}
+                      mediaType={currentItem.mediaType}
+                      videoRef={previewVideoRef}
+                      value={reelEditor}
+                      onChange={setReelEditor}
+                      defaultUsername={user.username}
+                    />
+                  </div>
+                ) : step === 3 ? (
                   <div className="flex flex-col safe-pb">
                     {/* Official 2-Tab Bar: 滤镜 | 调整 */}
                     <div className="sticky top-0 z-10 grid grid-cols-2 border-b border-[var(--ig-elevated-separator)] bg-[var(--ig-elevated-bg)] shrink-0">
@@ -1611,11 +2067,7 @@ export function CreatePostModal() {
                         maxLength={2200}
                         value={caption}
                         onChange={(e) => setCaption(e.target.value)}
-                        placeholder={
-                          mode === "story"
-                            ? t.createModal.storyCaptionPlaceholder
-                            : t.createModal.postCaptionPlaceholder
-                        }
+                        placeholder={t.createModal.postCaptionPlaceholder}
                         className="w-full bg-transparent text-[15px] leading-[20px] outline-none resize-none placeholder:text-[var(--ig-secondary-text)]"
                       />
 
@@ -1649,29 +2101,7 @@ export function CreatePostModal() {
                       )}
                     </div>
 
-                    {mode === "story" ? (
-                      <div className="p-4 space-y-3">
-                        <div className="text-[14px] font-semibold">
-                          {t.createModal.storyBackground}
-                        </div>
-                        <div className="flex items-center gap-2.5">
-                          {STORY_GRADIENTS.map((grad, idx) => (
-                            <button
-                              key={idx}
-                              type="button"
-                              onClick={() => setStoryBgIdx(idx)}
-                              className={`w-9 h-9 rounded-full border-2 transition-transform ${
-                                storyBgIdx === idx
-                                  ? "border-[var(--ig-primary-text)] scale-110"
-                                  : "border-transparent"
-                              }`}
-                              style={{ background: grad }}
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    ) : (
-                      <>
+                    <>
                         {/* Location Row */}
                         <div className="px-4 py-3 flex items-center justify-between gap-2">
                           <input
@@ -1752,7 +2182,6 @@ export function CreatePostModal() {
                           )}
                         </div>
                       </>
-                    )}
 
                     {error && (
                       <p className="p-4 text-[13px] text-[var(--ig-destructive)]">{error}</p>

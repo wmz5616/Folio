@@ -12,6 +12,8 @@ import {
   MessengerIcon,
   HeartIcon,
   CreateIcon,
+  CreatePostGridIcon,
+  CreateStoryDashedIcon,
   MoreMenuIcon,
   AlsoFromMetaIcon,
   ThreadsIcon,
@@ -49,13 +51,18 @@ export function Sidebar() {
   const [hovered, setHovered] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [metaOpen, setMetaOpen] = useState(false);
+  const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [morePanel, setMorePanel] = useState<"main" | "appearance">("main");
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const createMenuRef = useRef<HTMLDivElement>(null);
 
   const isDirectPage = pathname.startsWith("/direct");
-  const isExpanded = (hovered || moreOpen || metaOpen) && !activeDrawer && !isDirectPage;
+  const isExpanded =
+    (hovered || moreOpen || metaOpen || createMenuOpen) &&
+    !activeDrawer &&
+    !isDirectPage;
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -64,9 +71,26 @@ export function Sidebar() {
         setMetaOpen(false);
         setMorePanel("main");
       }
+      if (
+        createMenuRef.current &&
+        !createMenuRef.current.contains(e.target as Node)
+      ) {
+        setCreateMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setCreateMenuOpen(false);
+        setMoreOpen(false);
+        setMetaOpen(false);
+      }
     };
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, []);
 
   const navItemBase =
@@ -86,7 +110,7 @@ export function Sidebar() {
       <aside
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => {
-          if (!moreOpen && !metaOpen) setHovered(false);
+          if (!moreOpen && !metaOpen && !createMenuOpen) setHovered(false);
         }}
         className={`hidden md:flex flex-col justify-between fixed top-0 left-0 bottom-0 z-40 bg-[var(--ig-primary-bg)] px-3 pt-6 pb-5 transition-[width,box-shadow] duration-200 ease-out ${isExpanded ? "w-[244px]" : "w-[72px]"
           }`}
@@ -195,29 +219,107 @@ export function Sidebar() {
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              if (!user) {
-                router.push("/login");
-                return;
-              }
-              setActiveDrawer(null);
-              setHovered(false);
-              openCreateModal("post");
-            }}
-            className={navItemBase}
-          >
-            <span className="shrink-0 transition-transform duration-150 group-hover:scale-105">
-              <CreateIcon size={24} />
-            </span>
-            <span
-              className={`transition-opacity duration-150 font-normal ${isExpanded ? "opacity-100" : "opacity-0 pointer-events-none"
-                }`}
+          <div className="relative" ref={createMenuRef}>
+            <button
+              type="button"
+              aria-expanded={createMenuOpen}
+              aria-haspopup="menu"
+              onClick={() => {
+                if (!user) {
+                  router.push("/login");
+                  return;
+                }
+                setActiveDrawer(null);
+                setMoreOpen(false);
+                setMetaOpen(false);
+                setCreateMenuOpen((o) => !o);
+              }}
+              className={`${navItemBase} ${createMenuOpen ? "bg-[var(--ig-hover-bg)]" : ""}`}
             >
-              {t.nav.create}
-            </span>
-          </button>
+              <span className="shrink-0 transition-transform duration-150 group-hover:scale-105">
+                <CreateIcon size={24} />
+              </span>
+              <span
+                className={`transition-opacity duration-150 ${isExpanded ? "opacity-100" : "opacity-0 pointer-events-none"
+                  } ${createMenuOpen ? "font-bold" : "font-normal"}`}
+              >
+                {t.nav.create}
+              </span>
+            </button>
+
+            {createMenuOpen && (
+              <div
+                role="menu"
+                aria-label={t.createModal.createMenuTitle}
+                className="absolute left-0 top-full mt-1 w-[212px] rounded-[16px] bg-[var(--ig-menu-bg)] border border-[var(--ig-elevated-separator)]/60 p-1.5 z-50 ig-menu-pop origin-top-left"
+                style={{ boxShadow: "0 4px 16px rgba(0, 0, 0, 0.28)" }}
+              >
+                {(
+                  [
+                    {
+                      mode: "post",
+                      label: t.createModal.postShort,
+                      icon: <CreatePostGridIcon size={20} className="shrink-0" />,
+                    },
+                    {
+                      mode: "reel",
+                      label: t.nav.reels,
+                      icon: <ReelsIcon size={20} className="shrink-0" />,
+                    },
+                    {
+                      mode: "story",
+                      label: t.createModal.storyShort,
+                      icon: <CreateStoryDashedIcon size={20} className="shrink-0" />,
+                    },
+                    {
+                      mode: "live",
+                      label: t.createModal.liveShort,
+                      icon: (
+                        <svg
+                          aria-hidden="true"
+                          fill="none"
+                          height={20}
+                          width={20}
+                          viewBox="0 0 24 24"
+                          className="shrink-0"
+                        >
+                          <circle cx="12" cy="12" r="2.2" fill="currentColor" />
+                          <path
+                            d="M8.46 15.54a5 5 0 0 1 0-7.08M15.54 8.46a5 5 0 0 1 0 7.08"
+                            stroke="currentColor"
+                            strokeWidth="1.9"
+                            strokeLinecap="round"
+                          />
+                          <path
+                            d="M5.64 18.36a9 9 0 0 1 0-12.72M18.36 5.64a9 9 0 0 1 0 12.72"
+                            stroke="currentColor"
+                            strokeWidth="1.9"
+                            strokeLinecap="round"
+                          />
+                        </svg>
+                      ),
+                    },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.mode}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setCreateMenuOpen(false);
+                      setActiveDrawer(null);
+                      setHovered(false);
+                      openCreateModal(item.mode);
+                    }}
+                    className="flex items-center justify-between w-full h-[44px] px-3.5 rounded-[10px] hover:bg-[var(--ig-hover-bg)] active:bg-[var(--ig-active-bg)] text-[15px] leading-[18px] text-[var(--ig-primary-text)] transition-colors"
+                  >
+                    <span>{item.label}</span>
+                    {item.icon}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
 
           <Link
             href={profileHref}
@@ -254,6 +356,7 @@ export function Sidebar() {
             onClick={() => {
               setMoreOpen((o) => !o);
               setMetaOpen(false);
+              setCreateMenuOpen(false);
               setMorePanel("main");
             }}
             className={`${navItemBase} ${moreOpen ? "bg-[var(--ig-hover-bg)]" : ""}`}
@@ -274,6 +377,7 @@ export function Sidebar() {
             onClick={() => {
               setMetaOpen((o) => !o);
               setMoreOpen(false);
+              setCreateMenuOpen(false);
               setMorePanel("main");
             }}
             className={`${navItemBase} ${metaOpen ? "bg-[var(--ig-hover-bg)]" : ""}`}

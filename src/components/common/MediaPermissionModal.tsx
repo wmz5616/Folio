@@ -81,11 +81,11 @@ export function MediaPermissionModal({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-[90] bg-[var(--ig-overlay)] flex items-center justify-center p-6"
+      className="fixed inset-0 z-[90] bg-[var(--ig-overlay)] ig-backdrop-in flex items-center justify-center p-6"
       onClick={onDeny}
     >
       <div
-        className="w-full max-w-[320px] rounded-[18px] bg-[var(--ig-elevated-bg)] border border-[var(--ig-subtle-border)] overflow-hidden text-center"
+        className="w-full max-w-[320px] rounded-[18px] bg-[var(--ig-elevated-bg)] border border-[var(--ig-subtle-border)] overflow-hidden text-center ig-modal-in"
         style={{ boxShadow: "var(--ig-shadow)" }}
         onClick={(e) => e.stopPropagation()}
       >

@@ -74,11 +74,11 @@ export function ReportProblemModal({ open, onClose }: ReportProblemModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-[60] bg-[var(--ig-overlay)] flex items-center justify-center p-4"
+      className="fixed inset-0 z-[60] bg-[var(--ig-overlay)] ig-backdrop-in flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[548px] rounded-[24px] bg-[var(--ig-elevated-bg)] border border-[var(--ig-subtle-border)] overflow-hidden text-[var(--ig-primary-text)]"
+        className="w-full max-w-[548px] rounded-[24px] bg-[var(--ig-elevated-bg)] border border-[var(--ig-subtle-border)] overflow-hidden text-[var(--ig-primary-text)] ig-modal-in"
         style={{ boxShadow: "var(--ig-shadow)" }}
         onClick={(e) => e.stopPropagation()}
       >

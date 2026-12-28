@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState, useEffect, Suspense } from "react";
+import React, { useState, useEffect, useCallback, useRef, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useApp } from "@/context/AppContext";
+import { usePullToRefresh } from "@/hooks/useMobileGestures";
 import { fmt } from "@/i18n";
 import { UserAvatar } from "@/components/common/UserAvatar";
 import { LanguageSelect } from "@/components/common/LanguageSelect";
@@ -50,9 +51,14 @@ function ExploreContent() {
 
   const activeTag = searchParams.get("tag");
   const exploreCacheKey = `explore:${activeTag || "all"}`;
-  const cachedExplore = getCached<PostDTO[]>(exploreCacheKey);
-  const [posts, setPosts] = useState<PostDTO[]>(() => cachedExplore ?? []);
+  const cachedExplore = getCached<{ posts: PostDTO[]; nextCursor: string | null }>(exploreCacheKey);
+  const [posts, setPosts] = useState<PostDTO[]>(() => cachedExplore?.posts ?? []);
+  const [nextCursor, setNextCursor] = useState<string | null>(() => cachedExplore?.nextCursor ?? null);
   const [loading, setLoading] = useState(() => !cachedExplore);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const loadingMoreRef = useRef(false);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const requestIdRef = useRef(0);
 
   const [searchFocused, setSearchFocused] = useState(false);
   const [query, setQuery] = useState("");
@@ -61,26 +67,96 @@ function ExploreContent() {
   const [searchTags, setSearchTags] = useState<SearchHashtag[]>([]);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
 
+  const loadExplore = useCallback(
+    async (cursor?: string | null, silent = false) => {
+      const isInitial = !cursor;
+      let reqId = requestIdRef.current;
+
+      if (isInitial) {
+        reqId = ++requestIdRef.current;
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+        if (!silent) setLoading(true);
+      } else {
+        if (loadingMoreRef.current) return;
+        loadingMoreRef.current = true;
+        setLoadingMore(true);
+      }
+
+      try {
+        const params = new URLSearchParams({ limit: "24" });
+        if (activeTag) params.set("tag", activeTag);
+        if (cursor) params.set("cursor", cursor);
+
+        const res = await fetch(`/api/explore?${params.toString()}`, {
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (reqId !== requestIdRef.current) return;
+
+        const nextPosts: PostDTO[] = data.posts || [];
+        const cursorVal: string | null = data.nextCursor ?? null;
+
+        if (isInitial) {
+          setPosts(nextPosts);
+          setNextCursor(cursorVal);
+          setCached(exploreCacheKey, { posts: nextPosts, nextCursor: cursorVal });
+        } else {
+          setPosts((prev) => {
+            const seen = new Set(prev.map((p) => p.id));
+            const fresh = nextPosts.filter((p) => !seen.has(p.id));
+            return [...prev, ...fresh];
+          });
+          setNextCursor(cursorVal);
+        }
+      } finally {
+        if (reqId === requestIdRef.current) {
+          if (isInitial) {
+            setLoading(false);
+          } else {
+            loadingMoreRef.current = false;
+            setLoadingMore(false);
+          }
+        }
+      }
+    },
+    [activeTag, exploreCacheKey]
+  );
+
   useEffect(() => {
-    const hit = getCached<PostDTO[]>(exploreCacheKey);
+    const hit = getCached<{ posts: PostDTO[]; nextCursor: string | null }>(exploreCacheKey);
     if (hit && feedVersion === 0) {
-      setPosts(hit);
+      setPosts(hit.posts);
+      setNextCursor(hit.nextCursor);
       setLoading(false);
+      void loadExplore(null, true);
     } else {
-      setLoading(true);
+      void loadExplore(null, false);
     }
-    const url = activeTag
-      ? `/api/explore?tag=${encodeURIComponent(activeTag)}`
-      : "/api/explore";
-    fetch(url, { cache: "no-store" })
-      .then((r) => r.json())
-      .then((data) => {
-        const list: PostDTO[] = data.posts || [];
-        setPosts(list);
-        setCached(exploreCacheKey, list);
-      })
-      .finally(() => setLoading(false));
-  }, [activeTag, exploreCacheKey, feedVersion]);
+  }, [loadExplore, exploreCacheKey, feedVersion]);
+
+  useEffect(() => {
+    if (searchFocused) return;
+    const el = sentinelRef.current;
+    if (!el || !nextCursor || loading) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && !loadingMoreRef.current) {
+          void loadExplore(nextCursor);
+        }
+      },
+      { rootMargin: "400px 0px" }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [nextCursor, loading, searchFocused, loadExplore]);
+
+  const { pullDistance, refreshing, pullHandlers } = usePullToRefresh(async () => {
+    await loadExplore(null, true);
+  });
 
   useEffect(() => {
     if (!searchFocused || !user) return;
@@ -380,7 +456,22 @@ function ExploreContent() {
           </footer>
         </div>
       ) : (
-        <div className="w-full max-w-[1060px] mx-auto">
+        <div {...pullHandlers} className="w-full max-w-[1060px] mx-auto">
+          {(pullDistance > 4 || refreshing) && (
+            <div
+              className="md:hidden w-full flex items-center justify-center overflow-hidden transition-[height] duration-150"
+              style={{ height: `${Math.max(refreshing ? 44 : 0, pullDistance)}px` }}
+            >
+              <div
+                className={`w-6 h-6 rounded-full border-2 border-[var(--ig-secondary-text)] border-t-[var(--ig-primary-text)] ${
+                  refreshing ? "animate-spin" : ""
+                }`}
+                style={
+                  !refreshing ? { transform: `rotate(${pullDistance * 4}deg)` } : undefined
+                }
+              />
+            </div>
+          )}
           {activeTag && (
             <div className="flex items-center justify-between mb-4 px-4 md:px-1">
               <div>
@@ -504,6 +595,17 @@ function ExploreContent() {
                   );
                 })}
               </div>
+
+              {nextCursor && (
+                <div ref={sentinelRef} className="flex justify-center items-center py-6 min-h-[56px]">
+                  {loadingMore && (
+                    <div
+                      className="w-6 h-6 rounded-full border-2 border-[var(--ig-secondary-text)] border-t-[var(--ig-primary-text)] animate-spin"
+                      aria-label={t.feed.loading}
+                    />
+                  )}
+                </div>
+              )}
             </>
           )}
         </div>

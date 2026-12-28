@@ -48,8 +48,8 @@ interface AppContextValue {
   setActiveDrawer: (drawer: DrawerType) => void;
   toggleDrawer: (drawer: "search" | "notifications") => void;
   createModalOpen: boolean;
-  createModalMode: "post" | "story";
-  openCreateModal: (mode?: "post" | "story") => void;
+  createModalMode: "post" | "reel" | "story" | "live";
+  openCreateModal: (mode?: "post" | "reel" | "story" | "live") => void;
   closeCreateModal: () => void;
   activePostModalId: string | null;
   openPostModal: (postId: string) => void;
@@ -114,7 +114,9 @@ export function AppProvider({
   const [unreadMessages, setUnreadMessages] = useState(0);
   const [activeDrawer, setActiveDrawer] = useState<DrawerType>(null);
   const [createModalOpen, setCreateModalOpen] = useState(false);
-  const [createModalMode, setCreateModalMode] = useState<"post" | "story">("post");
+  const [createModalMode, setCreateModalMode] = useState<
+    "post" | "reel" | "story" | "live"
+  >("post");
   const [activePostModalId, setActivePostModalId] = useState<string | null>(null);
   const [sharePostTarget, setSharePostTarget] = useState<PostDTO | null>(null);
   const [feedVersion, setFeedVersion] = useState(0);
@@ -320,7 +322,7 @@ export function AppProvider({
   );
 
   const openCreateModal = useCallback(
-    (mode: "post" | "story" = "post") => {
+    (mode: "post" | "reel" | "story" | "live" = "post") => {
       if (!user) {
         router.push("/login");
         return;

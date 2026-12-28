@@ -44,11 +44,21 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
   }, [post.author.isFollowing, authorIsRequested]);
   const [slideIdx, setSlideIdx] = useState(0);
   const [showBigHeart, setShowBigHeart] = useState(false);
+  const [heartBurstId, setHeartBurstId] = useState(0);
   const [likeAnimating, setLikeAnimating] = useState(false);
   const [captionExpanded, setCaptionExpanded] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [noticeText, setNoticeText] = useState<string | null>(null);
   const optionsRef = useRef<HTMLDivElement>(null);
+  const heartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const likeAnimTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (heartTimerRef.current) clearTimeout(heartTimerRef.current);
+      if (likeAnimTimerRef.current) clearTimeout(likeAnimTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!optionsOpen) return;
@@ -88,12 +98,18 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
     if (requireLogin()) return;
     if (forceLike && isLiked) return;
 
-    const nextLiked = !isLiked;
-    triggerHaptic(12);
+    const nextLiked = forceLike ? true : !isLiked;
+    if (!forceLike) {
+      triggerHaptic(12);
+    }
     setIsLiked(nextLiked);
     setLikeCount((c) => Math.max(0, c + (nextLiked ? 1 : -1)));
     setLikeAnimating(true);
-    setTimeout(() => setLikeAnimating(false), 350);
+    if (likeAnimTimerRef.current) clearTimeout(likeAnimTimerRef.current);
+    likeAnimTimerRef.current = setTimeout(() => {
+      setLikeAnimating(false);
+      likeAnimTimerRef.current = null;
+    }, 350);
 
     const res = await fetch(`/api/posts/${post.id}/like`, { method: "POST" });
     if (res.ok) {
@@ -104,10 +120,16 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
   };
 
   const handleDoubleTap = () => {
+    triggerHaptic(15);
+    setHeartBurstId((id) => id + 1);
     setShowBigHeart(true);
-    setTimeout(() => setShowBigHeart(false), 850);
+    if (heartTimerRef.current) clearTimeout(heartTimerRef.current);
+    heartTimerRef.current = setTimeout(() => {
+      setShowBigHeart(false);
+      heartTimerRef.current = null;
+    }, 850);
     if (!isLiked) {
-      toggleLike(true);
+      void toggleLike(true);
     }
   };
 
@@ -246,7 +268,7 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
           {optionsOpen && (
             <div
               role="menu"
-              className="absolute right-0 top-[36px] z-40 w-[282px] rounded-[16px] bg-[var(--ig-menu-bg)] p-2 text-left"
+              className="ig-menu-pop origin-top-right absolute right-0 top-[36px] z-40 w-[282px] rounded-[16px] bg-[var(--ig-menu-bg)] p-2 text-left"
               style={{ boxShadow: "0 4px 20px rgba(0, 0, 0, 0.4)" }}
             >
               {isAuthor ? (
@@ -380,13 +402,22 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
           variant="feed"
         >
           {showBigHeart && (
-            <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
-              <HeartIcon
-                size={96}
-                active
-                red
-                className="animate-ig-heart-burst drop-shadow-[0_6px_18px_rgba(0,0,0,0.45)]"
-              />
+            <div
+              key={heartBurstId}
+              className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
+            >
+              <div className="relative animate-ig-heart-burst">
+                <HeartIcon
+                  size={104}
+                  active
+                  className="text-[#ff4d8d]/50 blur-[8px] scale-110"
+                />
+                <HeartIcon
+                  size={96}
+                  active
+                  className="absolute inset-0 m-auto text-white drop-shadow-[0_6px_22px_rgba(255,48,108,0.85)]"
+                />
+              </div>
             </div>
           )}
         </MediaCarousel>
