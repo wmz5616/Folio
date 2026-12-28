@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import {
   View,
   Text,
@@ -9,9 +9,11 @@ import {
   ScrollView,
   ActivityIndicator,
   Alert,
+  Modal,
   useWindowDimensions,
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
+import { CameraView, useCameraPermissions } from "expo-camera";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -47,6 +49,12 @@ export default function CreatePostScreen() {
   const [caption, setCaption] = useState("");
   const [location, setLocation] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraFacing, setCameraFacing] = useState<"back" | "front">("back");
+  const [cameraFlash, setCameraFlash] = useState<"off" | "on">("off");
+  const [capturing, setCapturing] = useState(false);
+  const [camPerm, requestCamPerm] = useCameraPermissions();
+  const cameraRef = useRef<CameraView>(null);
 
   const activeAsset = assets[activeIndex] ?? assets[0] ?? null;
   const tileSize = screenW / 4;
@@ -89,33 +97,70 @@ export default function CreatePostScreen() {
   };
 
   const takePhoto = async () => {
-    const perm = await ImagePicker.requestCameraPermissionsAsync();
-    if (!perm.granted) {
-      Alert.alert(t.permissionTitle, t.cameraPermissionRequired);
+    if (mode === "reels") {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert(t.permissionTitle, t.cameraPermissionRequired);
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ["videos", "images"],
+        allowsEditing: false,
+        quality: 0.88,
+      });
+      if (!result.canceled && result.assets[0]) {
+        const a = result.assets[0];
+        setAssets([
+          {
+            uri: a.uri,
+            mimeType: a.mimeType || (a.type === "video" ? "video/mp4" : "image/jpeg"),
+            isVideo: a.type === "video" || (a.mimeType?.startsWith("video/") ?? false),
+          },
+        ]);
+        setActiveIndex(0);
+      }
       return;
     }
-    const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: mode === "reels" ? ["videos", "images"] : ["images"],
-      allowsEditing: mode !== "reels",
-      aspect: [1, 1],
-      quality: 0.88,
-    });
-    if (!result.canceled && result.assets[0]) {
-      const a = result.assets[0];
-      const nextAsset: PickedAsset = {
-        uri: a.uri,
-        mimeType: a.mimeType || (a.type === "video" ? "video/mp4" : "image/jpeg"),
-        isVideo: a.type === "video" || (a.mimeType?.startsWith("video/") ?? false),
-      };
-      setAssets((prev) => {
-        if (mode === "post" && multiSelect) {
-          const merged = [nextAsset, ...prev].slice(0, 10);
+
+    if (!camPerm?.granted) {
+      const res = await requestCamPerm();
+      if (!res.granted) {
+        Alert.alert(t.permissionTitle, t.cameraPermissionRequired);
+        return;
+      }
+    }
+    setCameraOpen(true);
+  };
+
+  const handleCaptureNative = async () => {
+    if (!cameraRef.current || capturing) return;
+    setCapturing(true);
+    try {
+      const photo = await cameraRef.current.takePictureAsync({ quality: 0.88 });
+      if (photo?.uri) {
+        const nextAsset: PickedAsset = {
+          uri: photo.uri,
+          mimeType: "image/jpeg",
+          isVideo: false,
+        };
+        setAssets((prev) => {
+          if (mode === "post" && multiSelect) {
+            const merged = [nextAsset, ...prev].slice(0, 10);
+            setActiveIndex(0);
+            return merged;
+          }
           setActiveIndex(0);
-          return merged;
+          return [nextAsset];
+        });
+        setCameraOpen(false);
+        if (mode === "story") {
+          setStep("details");
         }
-        setActiveIndex(0);
-        return [nextAsset];
-      });
+      }
+    } catch {
+      Alert.alert(t.errorTitle, t.cameraPermissionRequired);
+    } finally {
+      setCapturing(false);
     }
   };
 
@@ -317,6 +362,136 @@ export default function CreatePostScreen() {
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: Math.max(96, insets.bottom + 80) }}
       >
+        {/* Native Live Camera Modal */}
+        <Modal
+          visible={cameraOpen}
+          animationType="slide"
+          onRequestClose={() => setCameraOpen(false)}
+        >
+          <View style={{ flex: 1, backgroundColor: "#000000" }}>
+            <CameraView
+              ref={cameraRef}
+              style={{ flex: 1 }}
+              facing={cameraFacing}
+              flash={cameraFlash}
+            />
+            <View
+              style={{
+                position: "absolute",
+                top: insets.top + 12,
+                left: 16,
+                right: 16,
+                flexDirection: "row",
+                justifyContent: "space-between",
+                alignItems: "center",
+              }}
+            >
+              <TouchableOpacity
+                onPress={() => setCameraOpen(false)}
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  backgroundColor: "rgba(0,0,0,0.45)",
+                  justifyContent: "center",
+                  alignItems: "center",
+                }}
+              >
+                <Ionicons name="close" size={24} color="#ffffff" />
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setCameraFlash((f) => (f === "off" ? "on" : "off"))}
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  backgroundColor: "rgba(0,0,0,0.45)",
+                  justifyContent: "center",
+                  alignItems: "center",
+                }}
+              >
+                <Ionicons
+                  name={cameraFlash === "on" ? "flash" : "flash-off"}
+                  size={22}
+                  color={cameraFlash === "on" ? "#ffd60a" : "#ffffff"}
+                />
+              </TouchableOpacity>
+            </View>
+
+            <View
+              style={{
+                position: "absolute",
+                bottom: Math.max(32, insets.bottom + 24),
+                left: 24,
+                right: 24,
+                flexDirection: "row",
+                justifyContent: "space-between",
+                alignItems: "center",
+              }}
+            >
+              <TouchableOpacity
+                onPress={() => {
+                  setCameraOpen(false);
+                  void pickMedia();
+                }}
+                style={{
+                  width: 44,
+                  height: 44,
+                  borderRadius: 10,
+                  borderWidth: 2,
+                  borderColor: "rgba(255,255,255,0.8)",
+                  backgroundColor: "rgba(0,0,0,0.45)",
+                  justifyContent: "center",
+                  alignItems: "center",
+                }}
+              >
+                <Ionicons name="images-outline" size={22} color="#ffffff" />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                disabled={capturing}
+                onPress={handleCaptureNative}
+                style={{
+                  width: 78,
+                  height: 78,
+                  borderRadius: 39,
+                  borderWidth: 4,
+                  borderColor: "#ffffff",
+                  padding: 5,
+                  justifyContent: "center",
+                  alignItems: "center",
+                }}
+              >
+                <View
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    borderRadius: 34,
+                    backgroundColor: "#ffffff",
+                    opacity: capturing ? 0.5 : 1,
+                  }}
+                />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() =>
+                  setCameraFacing((f) => (f === "back" ? "front" : "back"))
+                }
+                style={{
+                  width: 44,
+                  height: 44,
+                  borderRadius: 22,
+                  backgroundColor: "rgba(0,0,0,0.45)",
+                  justifyContent: "center",
+                  alignItems: "center",
+                }}
+              >
+                <Ionicons name="camera-reverse-outline" size={24} color="#ffffff" />
+              </TouchableOpacity>
+            </View>
+          </View>
+        </Modal>
+
         {/* Upper Square Preview with 3x3 Grid Lines */}
         <TouchableOpacity
           activeOpacity={0.9}

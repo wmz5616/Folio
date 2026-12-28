@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { apiFetch, resolveMediaUrl } from "@/lib/api";
+import { getLocalCache, setLocalCache } from "@/lib/cache";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
 
@@ -355,9 +356,11 @@ export default function HomeFeedScreen() {
       if (postsRes.ok && Array.isArray(postsRes.data.posts)) {
         setPosts(postsRes.data.posts);
         setNextCursor(postsRes.data.nextCursor ?? null);
+        void setLocalCache("home_posts", postsRes.data.posts);
       }
       if (storiesRes.ok && Array.isArray(storiesRes.data.groups)) {
         setStories(storiesRes.data.groups);
+        void setLocalCache("home_stories", storiesRes.data.groups);
       }
     } finally {
       setInitialLoading(false);
@@ -390,7 +393,24 @@ export default function HomeFeedScreen() {
   }, [nextCursor, initialLoading, refreshing]);
 
   useEffect(() => {
-    loadAll(false);
+    let mounted = true;
+    Promise.all([
+      getLocalCache<PostItem[]>("home_posts"),
+      getLocalCache<StoryGroup[]>("home_stories"),
+    ]).then(([cachedPosts, cachedStories]) => {
+      if (!mounted) return;
+      if (cachedPosts && cachedPosts.length > 0) {
+        setPosts(cachedPosts);
+        setInitialLoading(false);
+      }
+      if (cachedStories && cachedStories.length > 0) {
+        setStories(cachedStories);
+      }
+      void loadAll(false);
+    });
+    return () => {
+      mounted = false;
+    };
   }, [loadAll]);
 
   const toggleLike = async (postId: string, forceLike = false) => {

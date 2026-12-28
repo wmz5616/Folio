@@ -9,14 +9,16 @@ import {
   Animated,
   ActivityIndicator,
   RefreshControl,
-  Linking,
   useWindowDimensions,
+  type ViewToken,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import { Video, ResizeMode } from "expo-av";
 import * as Haptics from "expo-haptics";
 import { apiFetch, resolveMediaUrl } from "@/lib/api";
+import { getLocalCache, setLocalCache } from "@/lib/cache";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
 
@@ -68,41 +70,98 @@ export default function ReelsScreen() {
   const { width: W, height: H } = useWindowDimensions();
 
   const [reels, setReels] = useState<ReelItem[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [muted, setMuted] = useState(true);
+  const [pausedMap, setPausedMap] = useState<Record<string, boolean>>({});
   const [failedCovers, setFailedCovers] = useState<Record<string, boolean>>({});
 
+  const loadingMoreRef = useRef(false);
   const lastTapRef = useRef(0);
+  const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const heartOpacity = useRef(new Animated.Value(0)).current;
   const heartScale = useRef(new Animated.Value(0.3)).current;
 
-  const loadReels = useCallback(async (isRefresh = false) => {
-    if (isRefresh) {
+  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 65 }).current;
+  const onViewableItemsChanged = useRef(
+    ({ viewableItems }: { viewableItems: ViewToken[] }) => {
+      const first = viewableItems.find((v) => v.isViewable && typeof v.index === "number");
+      if (first && typeof first.index === "number") {
+        setActiveIndex(first.index);
+      }
+    }
+  ).current;
+
+  useEffect(() => {
+    return () => {
+      if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
+    };
+  }, []);
+
+  const hydrateReels = (list: ReelItem[]) =>
+    list.map((r) => ({
+      ...r,
+      media: Array.isArray(r.media) ? r.media : [],
+      author: {
+        ...r.author,
+        isFollowing: Boolean(r.author?.isFollowing),
+        isRequested: Boolean(r.author?.isRequested),
+      },
+    }));
+
+  const loadReels = useCallback(async (isRefresh = false, cursor?: string | null) => {
+    if (cursor) {
+      if (loadingMoreRef.current) return;
+      loadingMoreRef.current = true;
+      setLoadingMore(true);
+    } else if (isRefresh) {
       setRefreshing(true);
     }
+
     try {
-      const { ok, data } = await apiFetch<{ reels?: ReelItem[] }>("/api/reels");
+      const qs = new URLSearchParams({ limit: "10" });
+      if (cursor) qs.set("cursor", cursor);
+      const { ok, data } = await apiFetch<{
+        reels?: ReelItem[];
+        nextCursor?: string | null;
+      }>(`/api/reels?${qs.toString()}`);
       if (ok && Array.isArray(data.reels)) {
-        const hydrated = data.reels.map((r) => ({
-          ...r,
-          media: Array.isArray(r.media) ? r.media : [],
-          author: {
-            ...r.author,
-            isFollowing: Boolean(r.author?.isFollowing),
-            isRequested: Boolean(r.author?.isRequested),
-          },
-        }));
-        setReels(hydrated);
-        if (isRefresh) setFailedCovers({});
+        const hydrated = hydrateReels(data.reels);
+        if (cursor) {
+          setReels((prev) => {
+            const seen = new Set(prev.map((x) => x.id));
+            return [...prev, ...hydrated.filter((x) => !seen.has(x.id))];
+          });
+        } else {
+          setReels(hydrated);
+          void setLocalCache("reels", hydrated);
+          if (isRefresh) setFailedCovers({});
+        }
+        setNextCursor(data.nextCursor ?? null);
       }
     } finally {
       setLoading(false);
       setRefreshing(false);
+      setLoadingMore(false);
+      loadingMoreRef.current = false;
     }
   }, []);
 
   useEffect(() => {
-    loadReels(false);
+    let mounted = true;
+    getLocalCache<ReelItem[]>("reels").then((cached) => {
+      if (mounted && cached && cached.length > 0) {
+        setReels(cached);
+        setLoading(false);
+      }
+      void loadReels(false, null);
+    });
+    return () => {
+      mounted = false;
+    };
   }, [loadReels]);
 
   const toggleLike = async (id: string, forceLike = false, skipHaptic = false) => {
@@ -189,9 +248,13 @@ export default function ReelsScreen() {
     }
   };
 
-  const handleTap = (id: string) => {
+  const handleTap = (id: string, isVideo: boolean) => {
     const now = Date.now();
     if (now - lastTapRef.current < 280) {
+      if (singleTapTimerRef.current) {
+        clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = null;
+      }
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
       heartScale.setValue(0.3);
       heartOpacity.setValue(1);
@@ -205,13 +268,17 @@ export default function ReelsScreen() {
         }),
       ]).start();
       toggleLike(id, true, true);
+      lastTapRef.current = 0;
+      return;
     }
     lastTapRef.current = now;
-  };
-
-  const openVideoExternally = (url: string) => {
-    if (!url) return;
-    Linking.openURL(url).catch(() => {});
+    if (isVideo) {
+      if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
+      singleTapTimerRef.current = setTimeout(() => {
+        singleTapTimerRef.current = null;
+        setPausedMap((prev) => ({ ...prev, [id]: !prev[id] }));
+      }, 280);
+    }
   };
 
   if (loading) {
@@ -263,21 +330,37 @@ export default function ReelsScreen() {
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
-          onRefresh={() => loadReels(true)}
+          onRefresh={() => loadReels(true, null)}
           tintColor="#ffffff"
           colors={["#ffffff"]}
           progressBackgroundColor="#161b22"
         />
       }
-      renderItem={({ item }) => {
+      onViewableItemsChanged={onViewableItemsChanged}
+      viewabilityConfig={viewabilityConfig}
+      onEndReachedThreshold={0.5}
+      onEndReached={() => {
+        if (nextCursor && !loadingMoreRef.current) {
+          void loadReels(false, nextCursor);
+        }
+      }}
+      ListFooterComponent={
+        loadingMore ? (
+          <View style={{ paddingVertical: 20, alignItems: "center" }}>
+            <ActivityIndicator size="small" color="#ffffff" />
+          </View>
+        ) : null
+      }
+      renderItem={({ item, index }) => {
         const primaryMedia = item.media[0];
         const isVideo = isVideoMedia(primaryMedia);
         const videoUrl = resolveMediaUrl(primaryMedia?.mediaUrl);
         const thumbUrl = resolveMediaUrl(primaryMedia?.thumbnailUrl);
-        // Only pass image URLs to <Image>; for VIDEO without thumbnailUrl, render clean poster card
         const coverUri = isVideo ? thumbUrl : thumbUrl || videoUrl;
         const canRenderCover = Boolean(coverUri && !failedCovers[item.id]);
         const durationLabel = formatDuration(primaryMedia?.durationSec);
+        const isPaused = Boolean(pausedMap[item.id]);
+        const shouldPlay = isVideo && index === activeIndex && !isPaused;
 
         const avatarUri = resolveMediaUrl(item.author?.avatarUrl);
         const isSelf = Boolean(user && user.id === item.author?.id);
@@ -292,10 +375,21 @@ export default function ReelsScreen() {
         return (
           <TouchableOpacity
             activeOpacity={1}
-            onPress={() => handleTap(item.id)}
+            onPress={() => handleTap(item.id, isVideo)}
             style={[styles.reel, { width: W, height: H, backgroundColor: "#000000" }]}
           >
-            {canRenderCover ? (
+            {isVideo && videoUrl ? (
+              <Video
+                source={{ uri: videoUrl }}
+                posterSource={thumbUrl ? { uri: thumbUrl } : undefined}
+                usePoster={Boolean(thumbUrl)}
+                style={styles.cover}
+                resizeMode={ResizeMode.COVER}
+                isLooping
+                isMuted={muted}
+                shouldPlay={shouldPlay}
+              />
+            ) : canRenderCover ? (
               <Image
                 source={{ uri: coverUri }}
                 style={styles.cover}
@@ -320,27 +414,37 @@ export default function ReelsScreen() {
               style={[styles.topHeader, { top: insets.top + 12 }]}
             >
               <Text style={styles.reelsHeaderTitle}>{t.reels}</Text>
-              {isVideo ? (
-                <View style={styles.videoTag}>
-                  <Ionicons name="videocam" size={13} color="#ffffff" />
-                  <Text style={styles.videoTagText}>
-                    {durationLabel || t.videoReel}
-                  </Text>
-                </View>
-              ) : null}
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                {isVideo ? (
+                  <View style={styles.videoTag}>
+                    <Ionicons name="videocam" size={13} color="#ffffff" />
+                    <Text style={styles.videoTagText}>
+                      {durationLabel || t.videoReel}
+                    </Text>
+                  </View>
+                ) : null}
+                {isVideo ? (
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={() => setMuted((m) => !m)}
+                    style={styles.muteBtn}
+                  >
+                    <Ionicons
+                      name={muted ? "volume-mute" : "volume-high"}
+                      size={16}
+                      color="#ffffff"
+                    />
+                  </TouchableOpacity>
+                ) : null}
+              </View>
             </View>
 
-            {/* Centered video play launcher for VIDEO items (without requiring native video deps) */}
-            {isVideo && videoUrl ? (
-              <View pointerEvents="box-none" style={styles.videoCenterWrap}>
-                <TouchableOpacity
-                  activeOpacity={0.85}
-                  style={styles.playPill}
-                  onPress={() => openVideoExternally(videoUrl)}
-                >
-                  <Ionicons name="play" size={22} color="#ffffff" />
-                  <Text style={styles.playPillText}>{t.watchVideo}</Text>
-                </TouchableOpacity>
+            {/* Centered pause indicator when user taps to pause native video */}
+            {isVideo && isPaused ? (
+              <View pointerEvents="none" style={styles.videoCenterWrap}>
+                <View style={styles.pauseCircle}>
+                  <Ionicons name="play" size={32} color="#ffffff" />
+                </View>
               </View>
             ) : null}
 
@@ -479,6 +583,23 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0,0,0,0.45)",
   },
   videoTagText: { color: "#ffffff", fontSize: 12, fontWeight: "600" },
+  muteBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: "rgba(0,0,0,0.48)",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  pauseCircle: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: "rgba(0,0,0,0.52)",
+    justifyContent: "center",
+    alignItems: "center",
+    paddingLeft: 4,
+  },
   videoCenterWrap: {
     position: "absolute",
     inset: 0,

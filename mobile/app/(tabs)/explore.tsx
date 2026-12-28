@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   Animated,
+  ActivityIndicator,
   RefreshControl,
   useWindowDimensions,
 } from "react-native";
@@ -15,6 +16,7 @@ import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { apiFetch, resolveMediaUrl } from "@/lib/api";
+import { getLocalCache, setLocalCache } from "@/lib/cache";
 import { useTheme } from "@/context/ThemeContext";
 
 interface ExplorePost {
@@ -80,29 +82,62 @@ export default function ExploreScreen() {
 
   const [query, setQuery] = useState("");
   const [posts, setPosts] = useState<ExplorePost[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [users, setUsers] = useState<SearchUser[]>([]);
   const [tags, setTags] = useState<SearchTag[]>([]);
   const [searching, setSearching] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const loadingMoreRef = useRef(false);
 
-  const loadExplore = useCallback(async (isRefresh = false) => {
-    if (isRefresh) {
+  const loadExplore = useCallback(async (isRefresh = false, cursor?: string | null) => {
+    if (cursor) {
+      if (loadingMoreRef.current) return;
+      loadingMoreRef.current = true;
+      setLoadingMore(true);
+    } else if (isRefresh) {
       setRefreshing(true);
     }
     try {
-      const { ok, data } = await apiFetch<{ posts?: ExplorePost[] }>("/api/explore");
+      const qs = new URLSearchParams({ limit: "24" });
+      if (cursor) qs.set("cursor", cursor);
+      const { ok, data } = await apiFetch<{
+        posts?: ExplorePost[];
+        nextCursor?: string | null;
+      }>(`/api/explore?${qs.toString()}`);
       if (ok && Array.isArray(data.posts)) {
-        setPosts(data.posts);
+        if (cursor) {
+          setPosts((prev) => {
+            const seen = new Set(prev.map((p) => p.id));
+            return [...prev, ...data.posts!.filter((p) => !seen.has(p.id))];
+          });
+        } else {
+          setPosts(data.posts);
+          void setLocalCache("explore_posts", data.posts);
+        }
+        setNextCursor(data.nextCursor ?? null);
       }
     } finally {
       setInitialLoading(false);
       setRefreshing(false);
+      setLoadingMore(false);
+      loadingMoreRef.current = false;
     }
   }, []);
 
   useEffect(() => {
-    loadExplore(false);
+    let mounted = true;
+    getLocalCache<ExplorePost[]>("explore_posts").then((cached) => {
+      if (mounted && cached && cached.length > 0) {
+        setPosts(cached);
+        setInitialLoading(false);
+      }
+      void loadExplore(false, null);
+    });
+    return () => {
+      mounted = false;
+    };
   }, [loadExplore]);
 
   useEffect(() => {
@@ -227,11 +262,24 @@ export default function ExploreScreen() {
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
-              onRefresh={() => loadExplore(true)}
+              onRefresh={() => loadExplore(true, null)}
               tintColor={theme.text}
               colors={[theme.text]}
               progressBackgroundColor={theme.elevated}
             />
+          }
+          onEndReachedThreshold={0.5}
+          onEndReached={() => {
+            if (nextCursor && !loadingMoreRef.current) {
+              void loadExplore(false, nextCursor);
+            }
+          }}
+          ListFooterComponent={
+            loadingMore ? (
+              <View style={{ paddingVertical: 18, alignItems: "center" }}>
+                <ActivityIndicator size="small" color={theme.secondaryText} />
+              </View>
+            ) : null
           }
           ListEmptyComponent={
             initialLoading ? (
