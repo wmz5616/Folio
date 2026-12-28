@@ -37,6 +37,7 @@ jobs:
         working-directory: mobile/android
         env:
           NODE_ENV: production
+          GRADLE_OPTS: -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m"
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon

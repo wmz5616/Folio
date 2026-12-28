@@ -44,7 +44,9 @@
         {
           "photosPermission": "Allow Instagram to access your photos to share posts."
         }
-      ]
+      ],
+      "expo-asset",
+      "expo-font"
     ],
     "extra": {
       "apiBaseUrl": "https://supernanyuan.com"
