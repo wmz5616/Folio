@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
-import * as SecureStore from "expo-secure-store";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { MOBILE_MESSAGES, type MobileLocale, type MobileMessages } from "@/lib/i18n";
 
 const THEME_KEY = "ig_mobile_theme";
@@ -62,15 +62,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [locale, setLocaleState] = useState<MobileLocale>("zh-CN");
 
   useEffect(() => {
-    SecureStore.getItemAsync(THEME_KEY)
-      .then((val) => {
-        if (val === "light" || val === "dark") setMode(val);
-      })
-      .catch(() => {});
-    SecureStore.getItemAsync(LOCALE_KEY)
-      .then((val) => {
-        if (val && val in MOBILE_MESSAGES) {
-          setLocaleState(val as MobileLocale);
+    AsyncStorage.multiGet([THEME_KEY, LOCALE_KEY])
+      .then((entries) => {
+        for (const [key, val] of entries) {
+          if (key === THEME_KEY && (val === "light" || val === "dark")) {
+            setMode(val);
+          } else if (key === LOCALE_KEY && val && val in MOBILE_MESSAGES) {
+            setLocaleState(val as MobileLocale);
+          }
         }
       })
       .catch(() => {});
@@ -79,12 +78,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const toggleTheme = useCallback(async () => {
     const next = mode === "dark" ? "light" : "dark";
     setMode(next);
-    await SecureStore.setItemAsync(THEME_KEY, next).catch(() => {});
+    await AsyncStorage.setItem(THEME_KEY, next).catch(() => {});
   }, [mode]);
 
   const setLocale = useCallback(async (next: MobileLocale) => {
     setLocaleState(next);
-    await SecureStore.setItemAsync(LOCALE_KEY, next).catch(() => {});
+    await AsyncStorage.setItem(LOCALE_KEY, next).catch(() => {});
   }, []);
 
   const theme = mode === "dark" ? DARK_PALETTE : LIGHT_PALETTE;

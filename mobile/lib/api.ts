@@ -31,7 +31,8 @@ export function resolveMediaUrl(url: string | null | undefined): string {
 
 export async function apiFetch<T = unknown>(
   path: string,
-  init: RequestInit = {}
+  init: RequestInit = {},
+  timeoutMs = 12000
 ): Promise<{ ok: boolean; status: number; data: T }> {
   const token = await getStoredToken();
   const headers = new Headers(init.headers || {});
@@ -42,15 +43,42 @@ export async function apiFetch<T = unknown>(
     headers.set("Content-Type", "application/json");
   }
 
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const externalSignal = init.signal;
+  const onExternalAbort = () => controller.abort();
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
+
+  if (timeoutMs > 0) {
+    timer = setTimeout(() => {
+      controller.abort();
+    }, timeoutMs);
+  }
+
   try {
     const res = await fetch(`${API_BASE_URL}${path}`, {
       ...init,
       headers,
+      signal: controller.signal,
     });
 
     const data = (await res.json().catch(() => ({}))) as T;
     return { ok: res.ok, status: res.status, data };
   } catch {
     return { ok: false, status: 0, data: {} as T };
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+    if (externalSignal) {
+      externalSignal.removeEventListener("abort", onExternalAbort);
+    }
   }
 }

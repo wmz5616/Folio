@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   View,
-  Image,
   TouchableOpacity,
   StyleSheet,
   Animated,
@@ -13,8 +12,15 @@ import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BlurView } from "expo-blur";
+import { Image as ExpoImage } from "expo-image";
 import * as Haptics from "expo-haptics";
-import { Ionicons } from "@expo/vector-icons";
+import Svg, { Circle, Path } from "react-native-svg";
+import {
+  HomeIcon,
+  ReelsIcon,
+  MessengerIcon,
+  SearchIcon,
+} from "@/components/InstagramIcons";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
 import { resolveMediaUrl } from "@/lib/api";
@@ -23,21 +29,47 @@ const PILL_ROUTES = ["index", "reels", "messages", "explore", "profile"] as cons
 type PillRoute = (typeof PILL_ROUTES)[number];
 const PILL_PADDING_H = 6;
 
-function getTabIcon(
-  name: PillRoute,
-  focused: boolean
-): keyof typeof Ionicons.glyphMap {
+function ProfileFallbackIcon({
+  size = 25,
+  color = "#0c1014",
+  active = false,
+}: {
+  size?: number;
+  color?: string;
+  active?: boolean;
+}) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Circle
+        cx="12"
+        cy="12"
+        r="9.5"
+        stroke={color}
+        strokeWidth={active ? "2.4" : "1.9"}
+      />
+      <Circle cx="12" cy="9.2" r="3" fill={active ? color : "none"} stroke={color} strokeWidth="1.8" />
+      <Path
+        d="M6.8 18.4c1.2-2.2 3.1-3.4 5.2-3.4s4 1.2 5.2 3.4"
+        stroke={color}
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+    </Svg>
+  );
+}
+
+function renderTabIcon(name: PillRoute, focused: boolean, color: string) {
   switch (name) {
     case "index":
-      return focused ? "home" : "home-outline";
+      return <HomeIcon size={24} color={color} active={focused} />;
     case "reels":
-      return focused ? "film" : "film-outline";
+      return <ReelsIcon size={24} color={color} active={focused} />;
     case "messages":
-      return focused ? "paper-plane" : "paper-plane-outline";
+      return <MessengerIcon size={24} color={color} active={focused} />;
     case "explore":
-      return focused ? "search" : "search-outline";
+      return <SearchIcon size={24} color={color} active={focused} />;
     case "profile":
-      return focused ? "person-circle" : "person-circle-outline";
+      return <ProfileFallbackIcon size={25} color={color} active={focused} />;
   }
 }
 
@@ -321,16 +353,14 @@ export function LiquidGlassTabBar({ state, navigation }: BottomTabBarProps) {
                 style={[styles.slot, { width: slotW }]}
               >
                 {routeName === "profile" && avatarUri ? (
-                  <Image
+                  <ExpoImage
                     source={{ uri: avatarUri }}
                     style={styles.profileAvatar}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
                   />
                 ) : (
-                  <Ionicons
-                    name={getTabIcon(routeName, focused)}
-                    size={routeName === "profile" ? 26 : 24}
-                    color={iconColor}
-                  />
+                  renderTabIcon(routeName, focused, iconColor)
                 )}
               </TouchableOpacity>
             );

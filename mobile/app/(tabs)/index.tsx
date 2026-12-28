@@ -3,7 +3,6 @@ import {
   View,
   Text,
   FlatList,
-  Image,
   TouchableOpacity,
   StyleSheet,
   RefreshControl,
@@ -21,20 +20,36 @@ import {
 } from "react-native";
 import { useRouter, useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
+import { Image as ExpoImage } from "expo-image";
 import { Video, ResizeMode } from "expo-av";
 import * as Haptics from "expo-haptics";
+import Svg, { Path, Circle, Rect, Line } from "react-native-svg";
 import { apiFetch, resolveMediaUrl } from "@/lib/api";
 import { getLocalCache, setLocalCache } from "@/lib/cache";
 import { formatRelativeTime } from "@/lib/i18n";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
 import { SharePostSheet } from "@/components/SharePostSheet";
+import {
+  InstagramWordmark,
+  ReelsIcon,
+  CreateIcon,
+  PlusIcon,
+  HeartIcon,
+  CommentIcon,
+  ShareIcon,
+  BookmarkIcon,
+  EllipsisIcon,
+  VerifiedBadgeIcon,
+  VolumeIcon,
+  PlayIcon,
+} from "@/components/InstagramIcons";
 
 interface PostItem {
   id: string;
   caption: string | null;
   location: string | null;
+  aspectRatio?: string | null;
   createdAt?: string;
   likeCount: number;
   commentCount: number;
@@ -54,6 +69,195 @@ interface PostItem {
     thumbnailUrl?: string | null;
     mediaType: "IMAGE" | "VIDEO";
   }>;
+}
+
+function getMediaHeight(screenW: number, aspectRatio?: string | null): number {
+  if (aspectRatio === "4:5") return Math.round(screenW * 1.25);
+  if (aspectRatio === "16:9") return Math.round(screenW * 0.5625);
+  return screenW;
+}
+
+function FeedMediaImage({
+  uri,
+  width,
+  height,
+}: {
+  uri: string;
+  width: number;
+  height: number;
+}) {
+  const { theme, locale } = useTheme();
+  const [failed, setFailed] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [uri]);
+
+  if (failed) {
+    return (
+      <View
+        style={[
+          styles.imageFallback,
+          { width, height, backgroundColor: theme.secondaryBg },
+        ]}
+      >
+        <Svg width={36} height={36} viewBox="0 0 24 24" fill="none">
+          <Rect
+            x="3"
+            y="4"
+            width="18"
+            height="16"
+            rx="2.5"
+            stroke={theme.secondaryText}
+            strokeWidth="1.8"
+          />
+          <Circle cx="8.5" cy="9.5" r="1.5" fill={theme.secondaryText} />
+          <Path
+            d="M4.5 17.5 10 12l3.5 3.5 2.5-2.5 3.5 4.5"
+            stroke={theme.secondaryText}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </Svg>
+        <Text style={[styles.imageFallbackText, { color: theme.secondaryText }]}>
+          {locale.startsWith("zh") ? "图片加载失败" : "Couldn't load image"}
+        </Text>
+        <TouchableOpacity
+          style={[styles.retryPill, { borderColor: theme.border, backgroundColor: theme.elevated }]}
+          onPress={(e) => {
+            e.stopPropagation();
+            setFailed(false);
+            setRetryKey((k) => k + 1);
+          }}
+        >
+          <Text style={[styles.retryPillText, { color: theme.text }]}>
+            {locale.startsWith("zh") ? "点击重试" : "Tap to retry"}
+          </Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  return (
+    <ExpoImage
+      key={`${uri}-${retryKey}`}
+      source={{ uri }}
+      style={{ width, height }}
+      contentFit="cover"
+      cachePolicy={retryKey > 0 ? "none" : "memory-disk"}
+      transition={200}
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
+function SmallSvgIcon({
+  name,
+  size = 20,
+  color = "#0c1014",
+}: {
+  name: "person" | "checkmark" | "grid" | "live" | "chevron-right" | "edit" | "trash" | "profile-circle";
+  size?: number;
+  color?: string;
+}) {
+  switch (name) {
+    case "person":
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+          <Circle cx="12" cy="8.5" r="4" stroke={color} strokeWidth="2" />
+          <Path
+            d="M4.5 20c1.4-3.4 4.1-5 7.5-5s6.1 1.6 7.5 5"
+            stroke={color}
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+        </Svg>
+      );
+    case "checkmark":
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+          <Path
+            d="M5 12.5 10 17.5 19 7.5"
+            stroke={color}
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </Svg>
+      );
+    case "grid":
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+          <Rect x="3" y="3" width="18" height="18" rx="2" stroke={color} strokeWidth="1.9" />
+          <Line x1="9" y1="3" x2="9" y2="21" stroke={color} strokeWidth="1.8" />
+          <Line x1="15" y1="3" x2="15" y2="21" stroke={color} strokeWidth="1.8" />
+          <Line x1="3" y1="9" x2="21" y2="9" stroke={color} strokeWidth="1.8" />
+          <Line x1="3" y1="15" x2="21" y2="15" stroke={color} strokeWidth="1.8" />
+        </Svg>
+      );
+    case "live":
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+          <Circle cx="12" cy="12" r="2.2" fill={color} />
+          <Path
+            d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.5 5.5a9.2 9.2 0 0 0 0 13M18.5 5.5a9.2 9.2 0 0 1 0 13"
+            stroke={color}
+            strokeWidth="1.9"
+            strokeLinecap="round"
+          />
+        </Svg>
+      );
+    case "chevron-right":
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+          <Path
+            d="M9 5l7 7-7 7"
+            stroke={color}
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </Svg>
+      );
+    case "edit":
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+          <Path
+            d="M4 20h4l10.5-10.5a2 2 0 0 0-2.8-2.8L5.2 17.2 4 20Z"
+            stroke={color}
+            strokeWidth="1.9"
+            strokeLinejoin="round"
+          />
+        </Svg>
+      );
+    case "trash":
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+          <Path
+            d="M4 7h16M9.5 4h5M6.5 7l1 13h9l1-13"
+            stroke={color}
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </Svg>
+      );
+    case "profile-circle":
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+          <Circle cx="12" cy="12" r="9.5" stroke={color} strokeWidth="1.9" />
+          <Circle cx="12" cy="9.2" r="2.8" stroke={color} strokeWidth="1.8" />
+          <Path
+            d="M7 18.2c1.2-2.1 3-3.2 5-3.2s3.8 1.1 5 3.2"
+            stroke={color}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+        </Svg>
+      );
+  }
 }
 
 interface StoryGroup {
@@ -250,6 +454,7 @@ function FeedPostRow({
   );
   const activeMedia = mediaList[slideIdx];
   const isCurrentSlideVideo = activeMedia?.mediaType === "VIDEO";
+  const mediaHeight = getMediaHeight(screenW, item.aspectRatio);
 
   return (
     <View style={[styles.card, { borderBottomColor: theme.border }]}>
@@ -259,7 +464,13 @@ function FeedPostRow({
           onPress={() => router.push(`/user/${encodeURIComponent(item.author.username)}`)}
         >
           {avatarUri ? (
-            <Image source={{ uri: avatarUri }} style={styles.avatar} />
+            <ExpoImage
+              source={{ uri: avatarUri }}
+              style={styles.avatar}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              transition={200}
+            />
           ) : (
             <View style={[styles.avatar, { backgroundColor: theme.secondaryBg }]} />
           )}
@@ -268,9 +479,7 @@ function FeedPostRow({
               <Text style={[styles.username, { color: theme.text }]} numberOfLines={1}>
                 {item.author.username}
               </Text>
-              {item.author.isVerified ? (
-                <Ionicons name="checkmark-circle" size={14} color="#0095F6" />
-              ) : null}
+              {item.author.isVerified ? <VerifiedBadgeIcon size={14} /> : null}
               {relTime ? (
                 <Text style={[styles.timeDot, { color: theme.secondaryText }]}>
                   {" "}
@@ -318,7 +527,7 @@ function FeedPostRow({
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             accessibilityLabel={t.moreOptions}
           >
-            <Ionicons name="ellipsis-horizontal" size={20} color={theme.text} />
+            <EllipsisIcon size={20} color={theme.text} />
           </TouchableOpacity>
         </View>
       </View>
@@ -346,30 +555,28 @@ function FeedPostRow({
                 activeOpacity={1}
                 onPress={() => handleMediaPress(isVideo)}
               >
-                <View style={{ width: screenW, height: screenW, backgroundColor: theme.secondaryBg }}>
+                <View style={{ width: screenW, height: mediaHeight, backgroundColor: theme.secondaryBg }}>
                   {isVideo && videoUri ? (
                     <Video
                       source={{ uri: videoUri }}
                       posterSource={posterUri && posterUri !== videoUri ? { uri: posterUri } : undefined}
                       usePoster={Boolean(posterUri && posterUri !== videoUri)}
-                      style={{ width: screenW, height: screenW }}
+                      style={{ width: screenW, height: mediaHeight }}
                       resizeMode={ResizeMode.COVER}
                       isLooping
                       isMuted={muted}
                       shouldPlay={shouldPlayVideo}
                     />
                   ) : posterUri ? (
-                    <Image
-                      source={{ uri: posterUri }}
-                      style={{ width: screenW, height: screenW }}
-                      resizeMode="cover"
-                    />
+                    <FeedMediaImage uri={posterUri} width={screenW} height={mediaHeight} />
                   ) : null}
 
                   {isVideo && paused && idx === slideIdx ? (
                     <View pointerEvents="none" style={styles.pausedOverlay}>
                       <View style={styles.pausedCircle}>
-                        <Ionicons name="play" size={32} color="#ffffff" style={{ marginLeft: 3 }} />
+                        <View style={{ marginLeft: 3 }}>
+                          <PlayIcon size={28} color="#ffffff" />
+                        </View>
                       </View>
                     </View>
                   ) : null}
@@ -385,11 +592,7 @@ function FeedPostRow({
             onPress={() => setMuted((prev) => !prev)}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Ionicons
-              name={muted ? "volume-mute" : "volume-high"}
-              size={15}
-              color="#ffffff"
-            />
+            <VolumeIcon size={15} color="#ffffff" muted={muted} />
           </TouchableOpacity>
         ) : null}
 
@@ -400,7 +603,7 @@ function FeedPostRow({
             { opacity: heartOpacity, transform: [{ scale: heartScale }] },
           ]}
         >
-          <Ionicons name="heart" size={92} color="#ffffff" />
+          <HeartIcon size={96} active red />
         </Animated.View>
 
         {mediaList.length > 1 && (
@@ -421,25 +624,22 @@ function FeedPostRow({
       <View style={styles.actions}>
         <View style={styles.leftActions}>
           <TouchableOpacity onPress={() => onToggleLike(item.id)}>
-            <Ionicons
-              name={item.isLiked ? "heart" : "heart-outline"}
-              size={26}
-              color={item.isLiked ? theme.danger : theme.text}
+            <HeartIcon
+              size={25}
+              color={theme.text}
+              active={item.isLiked}
+              red={item.isLiked}
             />
           </TouchableOpacity>
           <TouchableOpacity onPress={() => router.push(`/post/${item.id}`)}>
-            <Ionicons name="chatbubble-outline" size={24} color={theme.text} />
+            <CommentIcon size={24} color={theme.text} />
           </TouchableOpacity>
           <TouchableOpacity onPress={() => onOpenShare(item)}>
-            <Ionicons name="paper-plane-outline" size={24} color={theme.text} />
+            <ShareIcon size={24} color={theme.text} />
           </TouchableOpacity>
         </View>
         <TouchableOpacity onPress={() => onToggleBookmark(item.id)}>
-          <Ionicons
-            name={item.isBookmarked ? "bookmark" : "bookmark-outline"}
-            size={24}
-            color={theme.text}
-          />
+          <BookmarkIcon size={24} color={theme.text} active={item.isBookmarked} />
         </TouchableOpacity>
       </View>
 
@@ -695,12 +895,12 @@ export default function HomeFeedScreen() {
   const createModes: Array<{
     mode: "post" | "reels" | "story" | "live";
     label: string;
-    icon: React.ComponentProps<typeof Ionicons>["name"];
+    renderIcon: () => React.ReactNode;
   }> = [
-    { mode: "post", label: t.postTab, icon: "grid-outline" },
-    { mode: "reels", label: t.reels, icon: "film-outline" },
-    { mode: "story", label: t.story, icon: "add-circle-outline" },
-    { mode: "live", label: t.live, icon: "radio-outline" },
+    { mode: "post", label: t.postTab, renderIcon: () => <SmallSvgIcon name="grid" size={20} color={theme.text} /> },
+    { mode: "reels", label: t.reels, renderIcon: () => <ReelsIcon size={20} color={theme.text} /> },
+    { mode: "story", label: t.story, renderIcon: () => <CreateIcon size={20} color={theme.text} /> },
+    { mode: "live", label: t.live, renderIcon: () => <SmallSvgIcon name="live" size={20} color={theme.text} /> },
   ];
 
   return (
@@ -723,15 +923,15 @@ export default function HomeFeedScreen() {
           }}
           accessibilityLabel={t.create}
         >
-          <Ionicons name="add" size={28} color={theme.text} />
+          <CreateIcon size={26} color={theme.text} />
         </TouchableOpacity>
-        <Text style={[styles.brandWordmark, { color: theme.text }]}>Instagram</Text>
+        <InstagramWordmark height={28} color={theme.text} />
         <TouchableOpacity
           style={styles.topHeaderBtn}
           onPress={() => router.push("/notifications")}
           accessibilityLabel={t.notifications}
         >
-          <Ionicons name="heart-outline" size={25} color={theme.text} />
+          <HeartIcon size={24} color={theme.text} />
           {unreadNotifCount > 0 ? (
             <View style={[styles.unreadDot, { borderColor: theme.bg }]} />
           ) : null}
@@ -770,7 +970,13 @@ export default function HomeFeedScreen() {
               <View style={styles.yourStoryWrap}>
                 <View style={[styles.storyRing, { borderColor: theme.border }]}>
                   {myAvatarUri ? (
-                    <Image source={{ uri: myAvatarUri }} style={styles.storyAvatar} />
+                    <ExpoImage
+                      source={{ uri: myAvatarUri }}
+                      style={styles.storyAvatar}
+                      contentFit="cover"
+                      cachePolicy="memory-disk"
+                      transition={200}
+                    />
                   ) : (
                     <View
                       style={[
@@ -779,7 +985,7 @@ export default function HomeFeedScreen() {
                         { backgroundColor: theme.secondaryBg },
                       ]}
                     >
-                      <Ionicons name="person" size={26} color={theme.secondaryText} />
+                      <SmallSvgIcon name="person" size={26} color={theme.secondaryText} />
                     </View>
                   )}
                 </View>
@@ -789,7 +995,7 @@ export default function HomeFeedScreen() {
                     { backgroundColor: theme.primary, borderColor: theme.bg },
                   ]}
                 >
-                  <Ionicons name="add" size={14} color="#ffffff" />
+                  <PlusIcon size={12} color="#ffffff" />
                 </View>
               </View>
               <Text style={[styles.storyName, { color: theme.text }]} numberOfLines={1}>
@@ -812,7 +1018,13 @@ export default function HomeFeedScreen() {
                     ]}
                   >
                     {uri ? (
-                      <Image source={{ uri }} style={styles.storyAvatar} />
+                      <ExpoImage
+                        source={{ uri }}
+                        style={styles.storyAvatar}
+                        contentFit="cover"
+                        cachePolicy="memory-disk"
+                        transition={200}
+                      />
                     ) : (
                       <View style={[styles.storyAvatar, { backgroundColor: theme.secondaryBg }]} />
                     )}
@@ -842,7 +1054,7 @@ export default function HomeFeedScreen() {
           ) : !nextCursor && posts.length > 0 ? (
             <View style={styles.caughtUpWrap}>
               <View style={[styles.caughtUpRing, { borderColor: theme.primary }]}>
-                <Ionicons name="checkmark" size={28} color={theme.primary} />
+                <SmallSvgIcon name="checkmark" size={26} color={theme.primary} />
               </View>
               <Text style={[styles.caughtUpTitle, { color: theme.text }]}>
                 {t.allCaughtUp}
@@ -898,10 +1110,10 @@ export default function HomeFeedScreen() {
                 onPress={() => handleSelectCreateMode(item.mode)}
               >
                 <View style={[styles.createIconCircle, { backgroundColor: theme.secondaryBg }]}>
-                  <Ionicons name={item.icon} size={20} color={theme.text} />
+                  {item.renderIcon()}
                 </View>
                 <Text style={[styles.sheetOptionText, { color: theme.text }]}>{item.label}</Text>
-                <Ionicons name="chevron-forward" size={18} color={theme.secondaryText} />
+                <SmallSvgIcon name="chevron-right" size={18} color={theme.secondaryText} />
               </TouchableOpacity>
             ))}
             <TouchableOpacity
@@ -946,7 +1158,7 @@ export default function HomeFeedScreen() {
                     setEditingPost(target);
                   }}
                 >
-                  <Ionicons name="create-outline" size={21} color={theme.text} />
+                  <SmallSvgIcon name="edit" size={21} color={theme.text} />
                   <Text style={[styles.sheetOptionText, { color: theme.text }]}>
                     {t.editPost}
                   </Text>
@@ -955,7 +1167,7 @@ export default function HomeFeedScreen() {
                   style={[styles.sheetOptionRow, { borderBottomColor: theme.border }]}
                   onPress={() => handleDeletePost(optionsPost)}
                 >
-                  <Ionicons name="trash-outline" size={21} color={theme.danger} />
+                  <SmallSvgIcon name="trash" size={21} color={theme.danger} />
                   <Text style={[styles.sheetOptionText, { color: theme.danger }]}>
                     {t.deleteAction}
                   </Text>
@@ -973,7 +1185,7 @@ export default function HomeFeedScreen() {
                     setSharePost(target);
                   }}
                 >
-                  <Ionicons name="paper-plane-outline" size={21} color={theme.text} />
+                  <ShareIcon size={21} color={theme.text} />
                   <Text style={[styles.sheetOptionText, { color: theme.text }]}>
                     {t.sharePost}
                   </Text>
@@ -986,7 +1198,7 @@ export default function HomeFeedScreen() {
                     router.push(`/user/${encodeURIComponent(username)}`);
                   }}
                 >
-                  <Ionicons name="person-circle-outline" size={21} color={theme.text} />
+                  <SmallSvgIcon name="profile-circle" size={21} color={theme.text} />
                   <Text style={[styles.sheetOptionText, { color: theme.text }]}>
                     {t.viewProfile}
                   </Text>
@@ -1175,6 +1387,25 @@ const styles = StyleSheet.create({
   timeDot: { fontSize: 12 },
   location: { fontSize: 12 },
   mediaWrap: { position: "relative" },
+  imageFallback: {
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 10,
+  },
+  imageFallbackText: {
+    fontSize: 13,
+    fontWeight: "500",
+  },
+  retryPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  retryPillText: {
+    fontSize: 13,
+    fontWeight: "600",
+  },
   pausedOverlay: {
     ...StyleSheet.absoluteFillObject,
     justifyContent: "center",

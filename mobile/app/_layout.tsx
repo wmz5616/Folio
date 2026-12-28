@@ -1,25 +1,38 @@
-import React, { useEffect } from "react";
-import { ActivityIndicator, View } from "react-native";
+import React, { useEffect, useRef } from "react";
+import { View } from "react-native";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { useFonts } from "expo-font";
+import { Ionicons } from "@expo/vector-icons";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { ThemeProvider, useTheme } from "@/context/ThemeContext";
+import { InstagramLogoIcon } from "@/components/InstagramIcons";
 
 function RootNavigator() {
   const { user, loading } = useAuth();
   const { theme } = useTheme();
   const segments = useSegments();
   const router = useRouter();
+  const didInitialAuthRedirectRef = useRef(false);
 
   useEffect(() => {
     if (loading) return;
-    const inAuthGroup = segments[0] === "(auth)";
-    if (!user && !inAuthGroup) {
-      router.replace("/(auth)/login");
-    } else if (user && inAuthGroup) {
-      router.replace("/(tabs)");
+    const segmentList = segments as string[];
+    const inAuthGroup = segmentList[0] === "(auth)";
+    if (!user) {
+      if (!inAuthGroup || !didInitialAuthRedirectRef.current) {
+        didInitialAuthRedirectRef.current = true;
+        if (segmentList[0] !== "(auth)" || segmentList[1] !== "login") {
+          router.replace("/(auth)/login");
+        }
+      }
+    } else {
+      didInitialAuthRedirectRef.current = false;
+      if (inAuthGroup) {
+        router.replace("/(tabs)");
+      }
     }
   }, [user, loading, segments, router]);
 
@@ -41,7 +54,7 @@ function RootNavigator() {
         }}
       >
         <StatusBar style={statusBarStyle} />
-        <ActivityIndicator size="large" color={theme.text} />
+        <InstagramLogoIcon size={76} />
       </View>
     );
   }
@@ -57,7 +70,7 @@ function RootNavigator() {
         }}
       >
         <Stack.Screen name="(auth)" />
-        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="(tabs)" redirect={!user} />
         <Stack.Screen
           name="post/[id]"
           options={{
@@ -137,6 +150,8 @@ function RootNavigator() {
 }
 
 export default function RootLayout() {
+  useFonts(Ionicons.font);
+
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
