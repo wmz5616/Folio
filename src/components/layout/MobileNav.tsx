@@ -41,10 +41,10 @@ export function MobileNav() {
     <>
       {isHome && (
         <header
-          className={`md:hidden fixed top-0 left-0 right-0 z-30 px-4 flex items-center justify-between ${
+          className={`md:hidden fixed top-0 left-0 right-0 z-30 px-4 safe-pt flex items-center justify-between ${
             isIOS
               ? "ios-liquid-glass-header min-h-[44px] border-b border-[var(--ig-separator)]/35"
-              : "h-[44px] bg-[var(--ig-primary-bg)]"
+              : "min-h-[44px] bg-[var(--ig-primary-bg)] border-b border-[var(--ig-separator)]/40"
           }`}
         >
           <div className="h-[44px] w-full flex items-center justify-between">
@@ -78,7 +78,7 @@ export function MobileNav() {
         ) : (
           <nav
             aria-label="Mobile navigation"
-            className="md:hidden fixed bottom-0 left-0 right-0 h-[49px] z-40 bg-[var(--ig-primary-bg)] border-t border-[var(--ig-separator)] flex items-center justify-around"
+            className="md:hidden fixed bottom-0 left-0 right-0 min-h-[49px] safe-pb z-40 bg-[var(--ig-primary-bg)] border-t border-[var(--ig-separator)] flex items-center justify-around"
           >
             <Link
               href="/"

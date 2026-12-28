@@ -84,6 +84,38 @@ export async function addSavedAccountId(userId: string): Promise<void> {
   });
 }
 
+export async function removeSavedAccountId(userId: string): Promise<void> {
+  const [existingIds, cookieStore, isHttps] = await Promise.all([
+    getSavedAccountIds(),
+    cookies(),
+    isHttpsRequest(),
+  ]);
+  const nextIds = existingIds.filter((id) => id !== userId);
+  if (nextIds.length === 0) {
+    cookieStore.set(SAVED_ACCOUNTS_COOKIE_NAME, "", {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: isHttps,
+      path: "/",
+      maxAge: 0,
+    });
+    return;
+  }
+  const token = await new SignJWT({ ids: nextIds })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime("30d")
+    .sign(getSecretKey());
+
+  cookieStore.set(SAVED_ACCOUNTS_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: isHttps,
+    path: "/",
+    maxAge: 60 * 60 * 24 * 30,
+  });
+}
+
 export async function setSessionCookie(userId: string): Promise<string> {
   const [token, cookieStore, isHttps] = await Promise.all([
     createSessionToken(userId),

@@ -305,7 +305,7 @@ function ProfileContent() {
   return (
     <div className="max-w-[1440px] mx-auto px-0 md:px-6 pt-0 md:pt-8 pb-8 md:pb-24">
       {/* Official 44px Mobile Profile Top Bar */}
-      <div className="md:hidden sticky top-0 z-20 min-h-[44px] ios-safe-pt px-4 bg-[var(--ig-primary-bg)] flex items-center justify-between">
+      <div className="md:hidden sticky top-0 z-20 min-h-[44px] ios-liquid-glass-header border-b border-[var(--ig-separator)]/35 px-4 flex items-center justify-between">
         {profile.isSelf ? (
           <>
             <Link

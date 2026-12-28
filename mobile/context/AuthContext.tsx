@@ -16,13 +16,18 @@ interface AuthContextValue {
   user: MobileUser | null;
   loading: boolean;
   refreshMe: () => Promise<void>;
-  login: (identifier: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  login: (
+    identifier: string,
+    password: string,
+    locale?: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   register: (payload: {
     email: string;
     code: string;
     fullName: string;
     username: string;
     password: string;
+    locale?: string;
   }) => Promise<{ ok: boolean; error?: string }>;
   logout: () => Promise<void>;
 }
@@ -54,16 +59,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     refreshMe();
   }, [refreshMe]);
 
-  const login = async (identifier: string, password: string) => {
+  const login = async (identifier: string, password: string, locale = "zh-CN") => {
     const { ok, data } = await apiFetch<{ token?: string; user?: MobileUser; error?: string }>(
       "/api/auth/login",
       {
         method: "POST",
-        body: JSON.stringify({ identifier, password, locale: "zh-CN" }),
+        body: JSON.stringify({ identifier, password, locale }),
       }
     );
     if (!ok || !data.token || !data.user) {
-      return { ok: false, error: data.error || "登录失败，请重试" };
+      return { ok: false, error: data.error || "Login failed" };
     }
     await setStoredToken(data.token);
     setUser(data.user);
@@ -76,16 +81,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     fullName: string;
     username: string;
     password: string;
+    locale?: string;
   }) => {
     const { ok, data } = await apiFetch<{ token?: string; user?: MobileUser; error?: string }>(
       "/api/auth/register",
       {
         method: "POST",
-        body: JSON.stringify({ ...payload, locale: "zh-CN" }),
+        body: JSON.stringify({ ...payload, locale: payload.locale || "zh-CN" }),
       }
     );
     if (!ok || !data.token || !data.user) {
-      return { ok: false, error: data.error || "注册失败，请重试" };
+      return { ok: false, error: data.error || "Registration failed" };
     }
     await setStoredToken(data.token);
     setUser(data.user);

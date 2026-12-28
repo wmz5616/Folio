@@ -196,7 +196,7 @@ export default function NotificationsPage() {
   return (
     <div className="w-full max-w-[600px] mx-auto pb-8">
       {/* Official 44px Top Header: < | centered 通知 */}
-      <header className="sticky top-0 z-20 min-h-[44px] ios-safe-pt px-4 bg-[var(--ig-primary-bg)] flex items-center justify-between">
+      <header className="sticky top-0 z-20 min-h-[44px] ios-liquid-glass-header border-b border-[var(--ig-separator)]/35 px-4 flex items-center justify-between">
         <button
           type="button"
           onClick={() => router.back()}

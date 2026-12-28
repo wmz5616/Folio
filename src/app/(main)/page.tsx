@@ -2,13 +2,14 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import { useApp } from "@/context/AppContext";
+import { usePullToRefresh } from "@/hooks/useMobileGestures";
 import { StoriesBar } from "@/components/stories/StoriesBar";
 import { FeedPostCard } from "@/components/feed/FeedPostCard";
 import { RightSidebar } from "@/components/feed/RightSidebar";
 import type { PostDTO } from "@/types/instagram";
 
 export default function HomePage() {
-  const { user, feedVersion, t } = useApp();
+  const { user, feedVersion, bumpStoryVersion, t } = useApp();
   const [posts, setPosts] = useState<PostDTO[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -48,8 +49,31 @@ export default function HomePage() {
     loadFeed(null);
   }, [loadFeed, user?.id, feedVersion]);
 
+  const { pullDistance, refreshing, pullHandlers } = usePullToRefresh(async () => {
+    bumpStoryVersion();
+    await loadFeed(null);
+  });
+
   return (
-    <div className="w-full max-w-[1060px] mx-auto px-0 md:px-4 pt-1 md:pt-4 pb-8 md:pb-20 flex justify-center">
+    <div
+      {...pullHandlers}
+      className="w-full max-w-[1060px] mx-auto px-0 md:px-4 pt-1 md:pt-4 pb-8 md:pb-20 flex flex-col md:flex-row items-center md:items-start justify-center"
+    >
+      {(pullDistance > 4 || refreshing) && (
+        <div
+          className="md:hidden w-full flex items-center justify-center overflow-hidden transition-[height] duration-150"
+          style={{ height: `${Math.max(refreshing ? 44 : 0, pullDistance)}px` }}
+        >
+          <div
+            className={`w-6 h-6 rounded-full border-2 border-[var(--ig-secondary-text)] border-t-[var(--ig-primary-text)] ${
+              refreshing ? "animate-spin" : ""
+            }`}
+            style={
+              !refreshing ? { transform: `rotate(${pullDistance * 4}deg)` } : undefined
+            }
+          />
+        </div>
+      )}
       <div className="w-full max-w-[630px] flex flex-col items-center">
         <StoriesBar />
 

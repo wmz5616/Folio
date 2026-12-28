@@ -36,11 +36,24 @@ export default function HashtagExplorePage() {
   }, [rawTag]);
 
   return (
-    <div className="max-w-[935px] mx-auto px-4 py-6 sm:py-8">
+    <div className="max-w-[935px] mx-auto pb-8">
+      <div className="md:hidden sticky top-0 z-20 min-h-[44px] ios-liquid-glass-header border-b border-[var(--ig-separator)]/35 px-4 flex items-center justify-between">
+        <Link
+          href="/explore"
+          className="w-8 h-8 -ml-1.5 flex items-center justify-center text-[var(--ig-primary-text)]"
+          aria-label="Back"
+        >
+          <ChevronLeftIcon size={22} />
+        </Link>
+        <span className="text-[16px] font-semibold truncate">#{rawTag}</span>
+        <span className="w-8" />
+      </div>
+
+      <div className="px-4 py-6 sm:py-8">
       <div className="flex items-center gap-4 mb-8">
         <Link
           href="/explore"
-          className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-[var(--ig-hover-bg)] transition-colors"
+          className="hidden md:flex w-9 h-9 rounded-full items-center justify-center hover:bg-[var(--ig-hover-bg)] transition-colors"
           aria-label="Back"
         >
           <ChevronLeftIcon size={22} />
@@ -137,6 +150,7 @@ export default function HashtagExplorePage() {
           onClose={() => setActivePostId(null)}
         />
       )}
+      </div>
     </div>
   );
 }

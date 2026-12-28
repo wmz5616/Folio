@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useApp } from "@/context/AppContext";
+import { triggerHaptic } from "@/hooks/useMobileGestures";
 import {
   HomeIcon,
   ReelsIcon,
@@ -39,10 +40,13 @@ export function IOSLiquidGlassNav() {
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [minimized, setMinimized] = useState(false);
   const [pressingPill, setPressingPill] = useState(false);
+  const [scrubIndex, setScrubIndex] = useState<number | null>(null);
 
   const pillRef = useRef<HTMLElement>(null);
   const createRef = useRef<HTMLDivElement>(null);
   const lastScrollYRef = useRef(0);
+  const scrubStartXRef = useRef<number | null>(null);
+  const didScrubRef = useRef(false);
 
   const isHome = pathname === "/";
   const isExplore = pathname.startsWith("/explore");
@@ -109,6 +113,17 @@ export function IOSLiquidGlassNav() {
     return () => window.removeEventListener("scroll", onScroll);
   }, [isReels, createMenuOpen]);
 
+  const tabHrefs = ["/", "/explore", "/reels", "/direct/inbox", profileHref];
+  const displayLensIndex = scrubIndex !== null ? scrubIndex : activeTabIndex;
+
+  const computeSlotFromClientX = (clientX: number): number | null => {
+    const el = pillRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    const rel = Math.max(0, Math.min(rect.width - 1, clientX - rect.left));
+    return Math.min(4, Math.floor((rel / rect.width) * 5));
+  };
+
   const handlePillPointerMove = (e: React.PointerEvent<HTMLElement>) => {
     const el = pillRef.current;
     if (!el) return;
@@ -118,10 +133,23 @@ export function IOSLiquidGlassNav() {
     el.style.setProperty("--glass-x", `${xPct.toFixed(1)}%`);
     el.style.setProperty("--glass-y", `${yPct.toFixed(1)}%`);
     el.style.setProperty("--glass-glare-opacity", "1");
+
+    if (pressingPill && scrubStartXRef.current !== null) {
+      if (Math.abs(e.clientX - scrubStartXRef.current) > 10) {
+        didScrubRef.current = true;
+        const slot = computeSlotFromClientX(e.clientX);
+        if (slot !== null && slot !== scrubIndex) {
+          setScrubIndex(slot);
+          triggerHaptic(6);
+        }
+      }
+    }
   };
 
   const handlePillPointerLeave = () => {
     setPressingPill(false);
+    setScrubIndex(null);
+    scrubStartXRef.current = null;
     const el = pillRef.current;
     if (el) {
       el.style.setProperty("--glass-glare-opacity", "0");
@@ -171,25 +199,50 @@ export function IOSLiquidGlassNav() {
           onPointerDown={(e) => {
             setPressingPill(true);
             setMinimized(false);
+            scrubStartXRef.current = e.clientX;
+            didScrubRef.current = false;
             handlePillPointerMove(e);
           }}
-          onPointerUp={() => setPressingPill(false)}
+          onPointerUp={() => {
+            const targetIdx = scrubIndex;
+            const scrubbed = didScrubRef.current;
+            setPressingPill(false);
+            setScrubIndex(null);
+            scrubStartXRef.current = null;
+            if (scrubbed && targetIdx !== null) {
+              const targetHref = tabHrefs[targetIdx];
+              if (targetHref && targetHref !== "#") {
+                setActiveDrawer(null);
+                router.push(targetHref);
+              }
+              setTimeout(() => {
+                didScrubRef.current = false;
+              }, 80);
+            }
+          }}
+          onClickCapture={(e) => {
+            if (didScrubRef.current) {
+              e.preventDefault();
+              e.stopPropagation();
+              didScrubRef.current = false;
+            }
+          }}
           onPointerCancel={handlePillPointerLeave}
           onPointerLeave={handlePillPointerLeave}
-          className={`pointer-events-auto ios-liquid-glass-surface flex-1 h-[58px] rounded-full px-1.5 grid grid-cols-5 items-center overflow-hidden select-none ${
-            pressingPill ? "translate-y-0 scale-[1.018]" : condensedClass
+          className={`pointer-events-auto ios-liquid-glass-surface flex-1 h-[58px] rounded-full px-1.5 grid grid-cols-5 items-center overflow-hidden select-none touch-none ${
+            pressingPill ? "translate-y-0 scale-[1.024]" : condensedClass
           }`}
         >
           {/* Gliding Liquid Glass Active Lens */}
-          {activeTabIndex >= 0 && (
+          {displayLensIndex >= 0 && (
             <span
               aria-hidden="true"
               className="ios-liquid-glass-lens"
               style={{
                 width: "calc((100% - 12px) / 5)",
                 left: "6px",
-                transform: `translate3d(${activeTabIndex * 100}%, 0, 0) scale(${
-                  pressingPill ? 1.05 : 1
+                transform: `translate3d(${displayLensIndex * 100}%, 0, 0) scale(${
+                  pressingPill ? 1.08 : 1
                 })`,
               }}
             />
@@ -309,6 +362,7 @@ export function IOSLiquidGlassNav() {
             aria-haspopup="menu"
             aria-expanded={createMenuOpen}
             onClick={() => {
+              triggerHaptic(10);
               setMinimized(false);
               setCreateMenuOpen((o) => !o);
             }}

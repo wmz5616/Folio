@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { useApp } from "@/context/AppContext";
+import { useSwipeDownDismiss } from "@/hooks/useMobileGestures";
 import { useModalEffect } from "@/hooks/useModalEffect";
 import { fmt } from "@/i18n";
 import { UserAvatar } from "@/components/common/UserAvatar";
@@ -27,6 +28,7 @@ interface SharePostModalProps {
 
 export function SharePostModal({ post, onClose }: SharePostModalProps) {
   const { user, t } = useApp();
+  const { dragY, swipeHandlers } = useSwipeDownDismiss(onClose, Boolean(post));
   const [query, setQuery] = useState("");
   const [users, setUsers] = useState<UserSummary[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -192,26 +194,31 @@ export function SharePostModal({ post, onClose }: SharePostModalProps) {
       onClick={onClose}
     >
       <div
-        className="w-full md:max-w-[548px] max-h-[85vh] md:max-h-[780px] rounded-t-[24px] md:rounded-[24px] bg-[var(--ig-elevated-bg)] border-t md:border border-[var(--ig-subtle-border)] overflow-hidden flex flex-col ios-safe-pb md:pb-0"
-        style={{ boxShadow: "var(--ig-shadow)" }}
+        className="w-full md:max-w-[548px] max-h-[85dvh] md:max-h-[780px] rounded-t-[24px] md:rounded-[24px] bg-[var(--ig-elevated-bg)] border-t md:border border-[var(--ig-subtle-border)] overflow-hidden flex flex-col safe-pb md:pb-0 transition-transform duration-150"
+        style={{
+          boxShadow: "var(--ig-shadow)",
+          transform: dragY > 0 ? `translateY(${dragY}px)` : undefined,
+        }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="md:hidden flex justify-center pt-2.5 pb-1">
-          <span className="w-10 h-1 rounded-full bg-[var(--ig-secondary-text)]/40" />
-        </div>
+        <div {...swipeHandlers}>
+          <div className="md:hidden flex justify-center pt-2.5 pb-1">
+            <span className="w-10 h-1 rounded-full bg-[var(--ig-secondary-text)]/40" />
+          </div>
 
-        <div className="relative h-[56px] px-5 flex items-center justify-center shrink-0">
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t.feed.cancel}
-            className="absolute left-5 p-1 text-[var(--ig-primary-text)] hover:opacity-70"
-          >
-            <CloseIcon size={20} />
-          </button>
-          <h3 className="font-bold text-[16px] text-[var(--ig-primary-text)]">
-            {t.shareModal.title}
-          </h3>
+          <div className="relative h-[56px] px-5 flex items-center justify-center shrink-0">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t.feed.cancel}
+              className="absolute left-5 p-1 text-[var(--ig-primary-text)] hover:opacity-70"
+            >
+              <CloseIcon size={20} />
+            </button>
+            <h3 className="font-bold text-[16px] text-[var(--ig-primary-text)]">
+              {t.shareModal.title}
+            </h3>
+          </div>
         </div>
 
         <div className="px-4 pb-3 shrink-0">

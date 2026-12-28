@@ -42,6 +42,9 @@ export function StoryViewer({
   const [replySent, setReplySent] = useState(false);
   const [likedMap, setLikedMap] = useState<Record<string, boolean>>({});
   const [deletingStory, setDeletingStory] = useState(false);
+  const [swipeY, setSwipeY] = useState(0);
+  const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number; wasPaused: boolean; held: boolean } | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const currentGroup = groups[groupIdx];
@@ -236,7 +239,82 @@ export function StoryViewer({
           <ChevronLeftIcon size={18} />
         </button>
 
-        <div className="relative w-full md:max-w-[420px] h-[100dvh] md:h-[92vh] md:max-h-[780px] rounded-none md:rounded-xl overflow-hidden bg-black shadow-2xl flex flex-col">
+        <div
+          onTouchStart={(e) => {
+            const target = e.target as HTMLElement | null;
+            if (target?.closest("button, a, input, form")) return;
+            const t0 = e.touches[0];
+            touchStartRef.current = { x: t0.clientX, y: t0.clientY, wasPaused: paused, held: false };
+            holdTimerRef.current = setTimeout(() => {
+              if (touchStartRef.current) {
+                touchStartRef.current.held = true;
+                setPaused(true);
+              }
+            }, 180);
+          }}
+          onTouchMove={(e) => {
+            if (!touchStartRef.current) return;
+            const t0 = e.touches[0];
+            const dx = t0.clientX - touchStartRef.current.x;
+            const dy = t0.clientY - touchStartRef.current.y;
+            if (Math.abs(dx) > 12 || Math.abs(dy) > 12) {
+              if (holdTimerRef.current) {
+                clearTimeout(holdTimerRef.current);
+                holdTimerRef.current = null;
+              }
+            }
+            if (dy > 16 && Math.abs(dy) > Math.abs(dx)) {
+              setSwipeY(Math.min(240, dy));
+            }
+          }}
+          onTouchEnd={(e) => {
+            if (holdTimerRef.current) {
+              clearTimeout(holdTimerRef.current);
+              holdTimerRef.current = null;
+            }
+            const start = touchStartRef.current;
+            touchStartRef.current = null;
+            if (!start) return;
+            if (start.held) {
+              setPaused(start.wasPaused);
+              setSwipeY(0);
+              return;
+            }
+            const t0 = e.changedTouches[0];
+            const dx = t0.clientX - start.x;
+            const dy = t0.clientY - start.y;
+            if (dy > 90 && Math.abs(dy) > Math.abs(dx)) {
+              setSwipeY(0);
+              onClose();
+              return;
+            }
+            setSwipeY(0);
+            if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) {
+              if (dx < 0) {
+                if (groupIdx < groups.length - 1) {
+                  setGroupIdx((g) => g + 1);
+                  setStoryIdx(0);
+                  setProgress(0);
+                } else {
+                  onClose();
+                }
+              } else if (groupIdx > 0) {
+                setGroupIdx((g) => g - 1);
+                setStoryIdx(0);
+                setProgress(0);
+              }
+            }
+          }}
+          style={
+            swipeY > 0
+              ? {
+                  transform: `translateY(${swipeY}px) scale(${Math.max(0.88, 1 - swipeY / 1000)})`,
+                  borderRadius: "16px",
+                }
+              : undefined
+          }
+          className="relative w-full md:max-w-[420px] h-[100dvh] md:h-[92vh] md:max-h-[780px] rounded-none md:rounded-xl overflow-hidden bg-black shadow-2xl flex flex-col transition-transform duration-150"
+        >
           {currentStory.mediaType === "VIDEO" ? (
             <video
               ref={videoRef}

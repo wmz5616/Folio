@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useApp } from "@/context/AppContext";
+import { triggerHaptic } from "@/hooks/useMobileGestures";
 import { fmt } from "@/i18n";
 import { UserAvatar } from "@/components/common/UserAvatar";
 import { RichCaption } from "@/components/common/RichCaption";
@@ -79,6 +80,7 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
     if (forceLike && isLiked) return;
 
     const nextLiked = !isLiked;
+    triggerHaptic(12);
     setIsLiked(nextLiked);
     setLikeCount((c) => Math.max(0, c + (nextLiked ? 1 : -1)));
     setLikeAnimating(true);
@@ -102,6 +104,7 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
 
   const toggleBookmark = async () => {
     if (requireLogin()) return;
+    triggerHaptic(10);
     setIsBookmarked((b) => !b);
     const res = await fetch(`/api/posts/${post.id}/bookmark`, { method: "POST" });
     if (res.ok) {

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
 import { serializePosts } from "@/lib/serializers";
+import { removeUploadedFile } from "@/lib/storage";
 import {
   canAccessUserContent,
   handlePrismaRouteError,
@@ -129,7 +130,10 @@ export async function DELETE(
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const existing = await prisma.post.findUnique({ where: { id } });
+    const existing = await prisma.post.findUnique({
+      where: { id },
+      include: { media: { select: { mediaUrl: true, thumbnailUrl: true } } },
+    });
     if (!existing) {
       return NextResponse.json({ error: "Post not found" }, { status: 404 });
     }
@@ -138,6 +142,13 @@ export async function DELETE(
     }
 
     await prisma.post.delete({ where: { id } });
+
+    const mediaUrls = existing.media.flatMap((m) =>
+      [m.mediaUrl, m.thumbnailUrl].filter((u): u is string => Boolean(u))
+    );
+    if (mediaUrls.length > 0) {
+      await Promise.allSettled(mediaUrls.map((u) => removeUploadedFile(u)));
+    }
     return NextResponse.json({ ok: true });
   } catch (err) {
     return handlePrismaRouteError(err, "Failed to delete post");

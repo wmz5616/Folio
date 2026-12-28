@@ -47,11 +47,15 @@ export function detectClientPlatform(): ClientPlatform {
   }
 
   const ua = navigator.userAgent || "";
-  const isIOSUA = /iPhone|iPad|iPod/i.test(ua);
+  const isMobileOSUA = /iPhone|iPad|iPod|Android|Mobile/i.test(ua);
   const isIPadOSDesktopUA =
     navigator.platform === "MacIntel" &&
     typeof navigator.maxTouchPoints === "number" &&
     navigator.maxTouchPoints > 1;
+  const isCapacitorNative = Boolean(
+    (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor
+      ?.isNativePlatform?.()
+  );
 
-  return isIOSUA || isIPadOSDesktopUA ? "ios" : "web";
+  return isMobileOSUA || isIPadOSDesktopUA || isCapacitorNative ? "ios" : "web";
 }

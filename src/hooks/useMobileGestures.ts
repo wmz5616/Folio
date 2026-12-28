@@ -1,0 +1,186 @@
+"use client";
+
+import { useEffect, useRef, useState, useCallback } from "react";
+
+/**
+ * Lightweight haptic vibration for mobile interactions (Android WebView & mobile browsers).
+ */
+export function triggerHaptic(durationMs = 12): void {
+  if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+    try {
+      navigator.vibrate(durationMs);
+    } catch {
+      // ignore unsupported environments
+    }
+  }
+}
+
+/**
+ * Mobile pull-to-refresh gesture for scrollable top-level feeds.
+ */
+export function usePullToRefresh(onRefresh: () => Promise<void> | void) {
+  const [pullDistance, setPullDistance] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const startYRef = useRef<number | null>(null);
+  const pullingRef = useRef(false);
+
+  const THRESHOLD = 68;
+  const MAX_PULL = 110;
+
+  const onTouchStart = useCallback(
+    (e: React.TouchEvent) => {
+      if (refreshing || window.scrollY > 2) return;
+      startYRef.current = e.touches[0].clientY;
+      pullingRef.current = true;
+    },
+    [refreshing]
+  );
+
+  const onTouchMove = useCallback((e: React.TouchEvent) => {
+    if (!pullingRef.current || startYRef.current === null) return;
+    const dy = e.touches[0].clientY - startYRef.current;
+    if (dy <= 0) {
+      setPullDistance(0);
+      return;
+    }
+    if (window.scrollY > 2) {
+      pullingRef.current = false;
+      setPullDistance(0);
+      return;
+    }
+    // Rubber-band resistance
+    const damped = Math.min(MAX_PULL, dy * 0.48);
+    setPullDistance(damped);
+  }, []);
+
+  const onTouchEnd = useCallback(async () => {
+    if (!pullingRef.current) return;
+    pullingRef.current = false;
+    startYRef.current = null;
+
+    if (pullDistance >= THRESHOLD) {
+      triggerHaptic(15);
+      setRefreshing(true);
+      setPullDistance(48);
+      try {
+        await onRefresh();
+      } finally {
+        setRefreshing(false);
+        setPullDistance(0);
+      }
+    } else {
+      setPullDistance(0);
+    }
+  }, [pullDistance, onRefresh]);
+
+  return {
+    pullDistance,
+    refreshing,
+    ready: pullDistance >= THRESHOLD,
+    pullHandlers: {
+      onTouchStart,
+      onTouchMove,
+      onTouchEnd,
+      onTouchCancel: onTouchEnd,
+    },
+  };
+}
+
+/**
+ * Swipe-down-to-dismiss gesture for mobile bottom sheets and full-screen overlays.
+ */
+export function useSwipeDownDismiss(onDismiss: () => void, enabled = true) {
+  const [dragY, setDragY] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const startRef = useRef<{ x: number; y: number } | null>(null);
+
+  const onTouchStart = useCallback(
+    (e: React.TouchEvent) => {
+      if (!enabled) return;
+      startRef.current = {
+        x: e.touches[0].clientX,
+        y: e.touches[0].clientY,
+      };
+      setDragging(true);
+    },
+    [enabled]
+  );
+
+  const onTouchMove = useCallback(
+    (e: React.TouchEvent) => {
+      if (!enabled || !startRef.current) return;
+      const dx = e.touches[0].clientX - startRef.current.x;
+      const dy = e.touches[0].clientY - startRef.current.y;
+      if (dy > 0 && Math.abs(dy) > Math.abs(dx)) {
+        setDragY(Math.min(260, dy));
+      }
+    },
+    [enabled]
+  );
+
+  const onTouchEnd = useCallback(() => {
+    if (!startRef.current) return;
+    startRef.current = null;
+    setDragging(false);
+    if (dragY > 95) {
+      triggerHaptic(10);
+      setDragY(0);
+      onDismiss();
+    } else {
+      setDragY(0);
+    }
+  }, [dragY, onDismiss]);
+
+  return {
+    dragY,
+    dragging,
+    swipeHandlers: {
+      onTouchStart,
+      onTouchMove,
+      onTouchEnd,
+      onTouchCancel: onTouchEnd,
+    },
+  };
+}
+
+/**
+ * Left-edge swipe-right gesture to navigate back on secondary mobile pages.
+ */
+export function useEdgeSwipeBack(enabled: boolean, onBack: () => void) {
+  useEffect(() => {
+    if (!enabled) return;
+
+    let startX = 0;
+    let startY = 0;
+    let tracking = false;
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      if (touch.clientX <= 28) {
+        startX = touch.clientX;
+        startY = touch.clientY;
+        tracking = true;
+      }
+    };
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (!tracking || e.changedTouches.length !== 1) return;
+      tracking = false;
+      const touch = e.changedTouches[0];
+      const dx = touch.clientX - startX;
+      const dy = Math.abs(touch.clientY - startY);
+      if (dx > 75 && dy < 55) {
+        triggerHaptic(10);
+        onBack();
+      }
+    };
+
+    window.addEventListener("touchstart", handleTouchStart, { passive: true });
+    window.addEventListener("touchend", handleTouchEnd, { passive: true });
+    return () => {
+      window.removeEventListener("touchstart", handleTouchStart);
+      window.removeEventListener("touchend", handleTouchEnd);
+    };
+  }, [enabled, onBack]);
+}

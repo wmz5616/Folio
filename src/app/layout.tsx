@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { AppProvider } from "@/context/AppContext";
 import { DEFAULT_LOCALE, isValidLocale, type Locale } from "@/i18n";
 import { findOfficialLanguage } from "@/lib/settings-catalog";
@@ -33,14 +33,14 @@ export const viewport: Viewport = {
   ],
 };
 
-const PLATFORM_INIT_SCRIPT = `(function(){try{var p=new URLSearchParams(location.search);var o=p.get('platform')||(p.get('ios')==='1'?'ios':null);if(o==='auto'){localStorage.removeItem('ig-platform-override');sessionStorage.removeItem('ig-platform-override');document.cookie='ig_platform=; path=/; max-age=0; SameSite=Lax';o=null;}else if(o==='ios'||o==='web'){localStorage.setItem('ig-platform-override',o);document.cookie='ig_platform='+o+'; path=/; max-age=31536000; SameSite=Lax';}else{o=localStorage.getItem('ig-platform-override')||sessionStorage.getItem('ig-platform-override');}var isIOS=o==='ios'||(o!=='web'&&(/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)));document.documentElement.setAttribute('data-platform',isIOS?'ios':'web');var th=localStorage.getItem('ig-theme');if(th==='light'||th==='dark'){document.documentElement.setAttribute('data-theme',th);}var lc=localStorage.getItem('ig-language-code');if(lc){document.documentElement.lang=lc;}var rm=localStorage.getItem('ig-reduce-motion');if(rm==='1'){document.documentElement.setAttribute('data-reduce-motion','true');}}catch(e){}})();`;
+const PLATFORM_INIT_SCRIPT = `(function(){try{var p=new URLSearchParams(location.search);var o=p.get('platform')||(p.get('ios')==='1'?'ios':null);if(o==='auto'){localStorage.removeItem('ig-platform-override');sessionStorage.removeItem('ig-platform-override');document.cookie='ig_platform=; path=/; max-age=0; SameSite=Lax';o=null;}else if(o==='ios'||o==='web'){localStorage.setItem('ig-platform-override',o);document.cookie='ig_platform='+o+'; path=/; max-age=31536000; SameSite=Lax';}else{o=localStorage.getItem('ig-platform-override')||sessionStorage.getItem('ig-platform-override');}var isLiquid=o==='ios'||(o!=='web'&&(/iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)));document.documentElement.setAttribute('data-platform',isLiquid?'ios':'web');var th=localStorage.getItem('ig-theme');if(th==='light'||th==='dark'){document.documentElement.setAttribute('data-theme',th);}var lc=localStorage.getItem('ig-language-code');if(lc){document.documentElement.lang=lc;}var rm=localStorage.getItem('ig-reduce-motion');if(rm==='1'){document.documentElement.setAttribute('data-reduce-motion','true');}}catch(e){}})();`;
 
 export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const cookieStore = await cookies();
+  const [cookieStore, headerStore] = await Promise.all([cookies(), headers()]);
 
   const cookieTheme = cookieStore.get("ig_theme")?.value;
   const initialTheme: "light" | "dark" =
@@ -56,7 +56,14 @@ export default async function RootLayout({
   const initialLanguageCode = langItem.code;
 
   const cookiePlatform = cookieStore.get("ig_platform")?.value;
-  const initialPlatform: "ios" | "web" = cookiePlatform === "ios" ? "ios" : "web";
+  const ua = headerStore.get("user-agent") || "";
+  const isMobileUA = /iPhone|iPad|iPod|Android|Mobile/i.test(ua);
+  const initialPlatform: "ios" | "web" =
+    cookiePlatform === "web"
+      ? "web"
+      : cookiePlatform === "ios" || isMobileUA
+      ? "ios"
+      : "web";
 
   return (
     <html

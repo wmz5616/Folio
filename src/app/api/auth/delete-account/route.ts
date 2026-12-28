@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { clearSessionCookie, getCurrentUserId, verifyPassword } from "@/lib/auth";
+import {
+  clearSessionCookie,
+  getCurrentUserId,
+  removeSavedAccountId,
+  verifyPassword,
+} from "@/lib/auth";
+import { removeUploadedFile } from "@/lib/storage";
 import { readJsonBody, handlePrismaRouteError } from "@/lib/security";
 import { getAuthError, normalizeLocale } from "@/lib/auth-errors";
 
@@ -34,7 +40,17 @@ export async function POST(req: Request) {
 
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, passwordHash: true },
+      select: {
+        id: true,
+        passwordHash: true,
+        avatarUrl: true,
+        posts: {
+          select: {
+            media: { select: { mediaUrl: true, thumbnailUrl: true } },
+          },
+        },
+        stories: { select: { mediaUrl: true } },
+      },
     });
     if (!user) {
       return NextResponse.json(
@@ -51,8 +67,23 @@ export async function POST(req: Request) {
       );
     }
 
+    const mediaUrls: string[] = [];
+    if (user.avatarUrl) mediaUrls.push(user.avatarUrl);
+    for (const p of user.posts) {
+      for (const m of p.media) {
+        if (m.mediaUrl) mediaUrls.push(m.mediaUrl);
+        if (m.thumbnailUrl) mediaUrls.push(m.thumbnailUrl);
+      }
+    }
+    for (const s of user.stories) {
+      if (s.mediaUrl) mediaUrls.push(s.mediaUrl);
+    }
+
     await prisma.user.delete({ where: { id: user.id } });
-    await clearSessionCookie();
+    await Promise.all([clearSessionCookie(), removeSavedAccountId(user.id)]);
+    if (mediaUrls.length > 0) {
+      await Promise.allSettled(mediaUrls.map((u) => removeUploadedFile(u)));
+    }
 
     return NextResponse.json({ ok: true });
   } catch (err) {

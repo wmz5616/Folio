@@ -1,8 +1,9 @@
 "use client";
 
-import React from "react";
-import { usePathname } from "next/navigation";
+import React, { useEffect } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { useApp } from "@/context/AppContext";
+import { useEdgeSwipeBack } from "@/hooks/useMobileGestures";
 import { Sidebar } from "./Sidebar";
 import { NotificationsDrawer } from "./NotificationsDrawer";
 import { MobileNav } from "./MobileNav";
@@ -11,18 +12,29 @@ import { CreatePostModal } from "@/components/create/CreatePostModal";
 import { PostDetailModal } from "@/components/post/PostDetailModal";
 import { SharePostModal } from "@/components/post/SharePostModal";
 
+interface CapacitorAppPlugin {
+  addListener: (
+    eventName: "backButton",
+    listenerFunc: (data: { canGoBack: boolean }) => void
+  ) => Promise<{ remove: () => Promise<void> }>;
+  exitApp: () => Promise<void>;
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const {
     isIOS,
+    activeDrawer,
+    setActiveDrawer,
+    createModalOpen,
+    closeCreateModal,
     activePostModalId,
     closePostModal,
     sharePostTarget,
     closeShareModal,
   } = useApp();
 
-  // Official 2026: Direct Inbox and Settings Center dock flush against the 72px desktop rail;
-  // Home, Explore, Reels, and Profile center across the FULL desktop viewport!
   const isRailDocked =
     pathname.startsWith("/direct") ||
     pathname.startsWith("/accounts") ||
@@ -33,9 +45,60 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isDirect = pathname.startsWith("/direct");
   const isReels = pathname.startsWith("/reels");
 
-  // Official 2026 Mobile spacing:
-  // - iOS Liquid Glass: full-bleed Reels beneath floating glass pill; safe-area top & floating pill bottom clearance on scrollable feeds
-  // - Standard Web: 44px fixed top header on Home + 49px docked bottom nav
+  // Left-edge swipe-right to go back on secondary mobile routes
+  const isSecondaryRoute = !isHome && !isReels && pathname !== "/explore";
+  useEdgeSwipeBack(
+    isSecondaryRoute && !activePostModalId && !createModalOpen && !sharePostTarget && !activeDrawer,
+    () => router.back()
+  );
+
+  // Intercept Android hardware back button & system swipe-back inside Capacitor APK
+  useEffect(() => {
+    const capWindow = window as unknown as {
+      Capacitor?: { Plugins?: { App?: CapacitorAppPlugin } };
+    };
+    const appPlugin = capWindow.Capacitor?.Plugins?.App;
+    if (!appPlugin) return;
+
+    let handle: { remove: () => Promise<void> } | null = null;
+    appPlugin
+      .addListener("backButton", () => {
+        if (sharePostTarget) {
+          closeShareModal();
+        } else if (activePostModalId) {
+          closePostModal();
+        } else if (createModalOpen) {
+          closeCreateModal();
+        } else if (activeDrawer) {
+          setActiveDrawer(null);
+        } else if (pathname !== "/") {
+          router.back();
+        } else {
+          appPlugin.exitApp().catch(() => {});
+        }
+      })
+      .then((h) => {
+        handle = h;
+      })
+      .catch(() => {});
+
+    return () => {
+      handle?.remove().catch(() => {});
+    };
+  }, [
+    sharePostTarget,
+    closeShareModal,
+    activePostModalId,
+    closePostModal,
+    createModalOpen,
+    closeCreateModal,
+    activeDrawer,
+    setActiveDrawer,
+    pathname,
+    router,
+  ]);
+
+  // Unified Safe-Area Mobile spacing (works on both iOS & Android punch-hole/gesture bars)
   const mobilePaddingClass = isDirect || isReels
     ? "pt-0 pb-0"
     : isIOS
@@ -43,18 +106,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ? "pt-[calc(44px+env(safe-area-inset-top,0px))] pb-[calc(84px+env(safe-area-inset-bottom,0px))]"
       : "pt-0 pb-[calc(84px+env(safe-area-inset-bottom,0px))]"
     : isHome
-    ? "pt-[44px] pb-[49px]"
-    : "pt-0 pb-[49px]";
+    ? "pt-[calc(44px+env(safe-area-inset-top,0px))] pb-[calc(49px+env(safe-area-inset-bottom,0px))]"
+    : "pt-0 pb-[calc(49px+env(safe-area-inset-bottom,0px))]";
 
   return (
-    <div className="min-h-screen bg-[var(--ig-primary-bg)] text-[var(--ig-primary-text)]">
+    <div className="min-h-[100dvh] bg-[var(--ig-primary-bg)] text-[var(--ig-primary-text)]">
       <Sidebar />
       <NotificationsDrawer />
       <MobileNav />
 
       <main
-        className={`min-h-screen ${mobilePaddingClass} md:pt-0 md:pb-0 ${isRailDocked ? "md:ml-[72px]" : ""
-          }`}
+        className={`min-h-[100dvh] ${mobilePaddingClass} md:pt-0 md:pb-0 ${
+          isRailDocked ? "md:ml-[72px]" : ""
+        }`}
       >
         {children}
       </main>

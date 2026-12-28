@@ -3,6 +3,15 @@ import { getAuthError } from "@/lib/auth-errors";
 
 const RESEND_API_URL = "https://api.resend.com/emails";
 
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 interface EmailCopy {
   lang: string;
   subject: (code: string) => string;
@@ -74,6 +83,8 @@ const EMAIL_COPY: Record<Locale, EmailCopy> = {
 
 export function buildVerificationEmailHtml(code: string, email: string, locale: Locale = "zh-CN") {
   const copy = EMAIL_COPY[locale] || EMAIL_COPY["zh-CN"];
+  const safeEmail = escapeHtml(email);
+  const safeCode = escapeHtml(code);
   const year = new Date().getFullYear();
 
   return `<!DOCTYPE html>
@@ -112,7 +123,7 @@ export function buildVerificationEmailHtml(code: string, email: string, locale: 
                 ${copy.heading}
               </h1>
               <p style="margin:0 0 24px;font-size:14px;line-height:1.6;color:#737373;">
-                ${copy.intro(email)}
+                ${copy.intro(safeEmail)}
               </p>
             </td>
           </tr>
@@ -122,7 +133,7 @@ export function buildVerificationEmailHtml(code: string, email: string, locale: 
             <td align="center" style="padding:0 36px 24px;">
               <div style="background-color:#f5f5f5;border:1px solid #efefef;border-radius:12px;padding:20px 16px;">
                 <span style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:34px;font-weight:700;letter-spacing:10px;color:#111111;padding-left:10px;">
-                  ${code}
+                  ${safeCode}
                 </span>
               </div>
             </td>
@@ -270,12 +281,13 @@ export async function sendPasswordResetEmail(to: string, code: string, locale: L
   }
 
   const copy = RESET_EMAIL_COPY[locale] || RESET_EMAIL_COPY["zh-CN"];
+  const safeTo = escapeHtml(to);
   const year = new Date().getFullYear();
 
   const html = buildVerificationEmailHtml(code, to, locale)
     .replace(`<title>${(EMAIL_COPY[locale] || EMAIL_COPY["zh-CN"]).title}</title>`, `<title>${copy.title}</title>`)
     .replace((EMAIL_COPY[locale] || EMAIL_COPY["zh-CN"]).heading, copy.heading)
-    .replace((EMAIL_COPY[locale] || EMAIL_COPY["zh-CN"]).intro(to), copy.intro(to))
+    .replace((EMAIL_COPY[locale] || EMAIL_COPY["zh-CN"]).intro(safeTo), copy.intro(safeTo))
     .replace((EMAIL_COPY[locale] || EMAIL_COPY["zh-CN"]).expiry, copy.expiry)
     .replace((EMAIL_COPY[locale] || EMAIL_COPY["zh-CN"]).ignore, copy.ignore)
     .replace((EMAIL_COPY[locale] || EMAIL_COPY["zh-CN"]).footer(year), copy.footer(year));

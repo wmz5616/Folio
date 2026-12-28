@@ -301,6 +301,9 @@
 
 .ios-liquid-glass-surface {
   position: relative;
+  isolation: isolate;
+  transform: translateZ(0);
+  will-change: transform;
   background: var(--ios-glass-bg);
   -webkit-backdrop-filter: blur(26px) saturate(210%);
   backdrop-filter: blur(26px) saturate(210%);
@@ -360,6 +363,8 @@
 }
 
 .ios-liquid-glass-header {
+  isolation: isolate;
+  transform: translateZ(0);
   background: var(--ios-glass-header-bg);
   -webkit-backdrop-filter: blur(22px) saturate(180%);
   backdrop-filter: blur(22px) saturate(180%);
@@ -433,4 +438,19 @@
 
 .ig-sticker-pop {
   animation: ig-sticker-pop 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Mobile & Capacitor APK Global Polish */
+html,
+body {
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: contain;
+}
+
+.safe-pt {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-pb {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }

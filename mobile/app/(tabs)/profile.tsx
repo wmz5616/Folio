@@ -8,7 +8,10 @@ import {
   StyleSheet,
   Dimensions,
 } from "react-native";
+import { useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { useAuth } from "@/context/AuthContext";
+import { useTheme } from "@/context/ThemeContext";
 import { apiFetch, resolveMediaUrl } from "@/lib/api";
 
 interface ProfileData {
@@ -29,19 +32,29 @@ interface GridPost {
 const TILE_SIZE = Dimensions.get("window").width / 3;
 
 export default function ProfileScreen() {
-  const { user, logout } = useAuth();
+  const router = useRouter();
+  const { user } = useAuth();
+  const { theme, t } = useTheme();
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [posts, setPosts] = useState<GridPost[]>([]);
+  const [saved, setSaved] = useState<GridPost[]>([]);
+  const [activeTab, setActiveTab] = useState<"posts" | "saved">("posts");
+  const [refreshing, setRefreshing] = useState(false);
 
   const loadProfile = useCallback(async () => {
     if (!user?.username) return;
-    const { ok, data } = await apiFetch<{ profile?: ProfileData; posts?: GridPost[] }>(
-      `/api/users/${encodeURIComponent(user.username)}`
-    );
+    setRefreshing(true);
+    const { ok, data } = await apiFetch<{
+      profile?: ProfileData;
+      posts?: GridPost[];
+      saved?: GridPost[];
+    }>(`/api/users/${encodeURIComponent(user.username)}`);
     if (ok) {
       if (data.profile) setProfile(data.profile);
       if (Array.isArray(data.posts)) setPosts(data.posts);
+      if (Array.isArray(data.saved)) setSaved(data.saved);
     }
+    setRefreshing(false);
   }, [user?.username]);
 
   useEffect(() => {
@@ -49,51 +62,120 @@ export default function ProfileScreen() {
   }, [loadProfile]);
 
   const avatarUri = resolveMediaUrl(profile?.avatarUrl || user?.avatarUrl);
+  const activeList = activeTab === "posts" ? posts : saved;
 
   return (
     <FlatList
-      style={styles.container}
-      data={posts}
+      style={[styles.container, { backgroundColor: theme.bg }]}
+      contentContainerStyle={{ paddingBottom: 108 }}
+      data={activeList}
       numColumns={3}
+      refreshing={refreshing}
+      onRefresh={loadProfile}
       keyExtractor={(p) => p.id}
       ListHeaderComponent={
-        <View style={styles.header}>
-          <View style={styles.topRow}>
-            {avatarUri ? (
-              <Image source={{ uri: avatarUri }} style={styles.avatar} />
-            ) : (
-              <View style={[styles.avatar, styles.avatarPlaceholder]} />
-            )}
-            <View style={styles.stats}>
-              <View style={styles.statItem}>
-                <Text style={styles.statNum}>{profile?.postCount ?? 0}</Text>
-                <Text style={styles.statLabel}>帖子</Text>
+        <View>
+          <View style={styles.header}>
+            <View style={styles.topRow}>
+              {avatarUri ? (
+                <Image source={{ uri: avatarUri }} style={styles.avatar} />
+              ) : (
+                <View style={[styles.avatar, { backgroundColor: theme.secondaryBg }]} />
+              )}
+              <View style={styles.stats}>
+                <View style={styles.statItem}>
+                  <Text style={[styles.statNum, { color: theme.text }]}>
+                    {profile?.postCount ?? 0}
+                  </Text>
+                  <Text style={[styles.statLabel, { color: theme.secondaryText }]}>{t.posts}</Text>
+                </View>
+                <View style={styles.statItem}>
+                  <Text style={[styles.statNum, { color: theme.text }]}>
+                    {profile?.followerCount ?? 0}
+                  </Text>
+                  <Text style={[styles.statLabel, { color: theme.secondaryText }]}>
+                    {t.followers}
+                  </Text>
+                </View>
+                <View style={styles.statItem}>
+                  <Text style={[styles.statNum, { color: theme.text }]}>
+                    {profile?.followingCount ?? 0}
+                  </Text>
+                  <Text style={[styles.statLabel, { color: theme.secondaryText }]}>
+                    {t.followingCount}
+                  </Text>
+                </View>
               </View>
-              <View style={styles.statItem}>
-                <Text style={styles.statNum}>{profile?.followerCount ?? 0}</Text>
-                <Text style={styles.statLabel}>粉丝</Text>
-              </View>
-              <View style={styles.statItem}>
-                <Text style={styles.statNum}>{profile?.followingCount ?? 0}</Text>
-                <Text style={styles.statLabel}>关注</Text>
-              </View>
+            </View>
+
+            <Text style={[styles.fullName, { color: theme.text }]}>
+              {profile?.fullName || user?.fullName}
+            </Text>
+            {profile?.bio ? (
+              <Text style={[styles.bio, { color: theme.text }]}>{profile.bio}</Text>
+            ) : null}
+
+            <View style={styles.btnRow}>
+              <TouchableOpacity
+                style={[styles.actionBtn, { backgroundColor: theme.secondaryBg }]}
+                onPress={() => router.push("/settings")}
+              >
+                <Text style={[styles.actionBtnText, { color: theme.text }]}>{t.editProfile}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.actionBtn, { backgroundColor: theme.secondaryBg }]}
+                onPress={() => router.push("/settings")}
+              >
+                <Text style={[styles.actionBtnText, { color: theme.text }]}>{t.settings}</Text>
+              </TouchableOpacity>
             </View>
           </View>
 
-          <Text style={styles.fullName}>{profile?.fullName || user?.fullName}</Text>
-          {profile?.bio ? <Text style={styles.bio}>{profile.bio}</Text> : null}
-
-          <TouchableOpacity style={styles.logoutBtn} onPress={logout}>
-            <Text style={styles.logoutText}>退出登录</Text>
-          </TouchableOpacity>
+          <View style={[styles.tabRow, { borderColor: theme.border }]}>
+            <TouchableOpacity
+              style={[
+                styles.tabBtn,
+                activeTab === "posts" && { borderBottomWidth: 2, borderBottomColor: theme.text },
+              ]}
+              onPress={() => setActiveTab("posts")}
+            >
+              <Ionicons
+                name="grid-outline"
+                size={22}
+                color={activeTab === "posts" ? theme.text : theme.secondaryText}
+              />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[
+                styles.tabBtn,
+                activeTab === "saved" && { borderBottomWidth: 2, borderBottomColor: theme.text },
+              ]}
+              onPress={() => setActiveTab("saved")}
+            >
+              <Ionicons
+                name="bookmark-outline"
+                size={22}
+                color={activeTab === "saved" ? theme.text : theme.secondaryText}
+              />
+            </TouchableOpacity>
+          </View>
+        </View>
+      }
+      ListEmptyComponent={
+        <View style={styles.empty}>
+          <Text style={{ color: theme.secondaryText }}>{t.noPosts}</Text>
         </View>
       }
       renderItem={({ item }) => {
         const uri = resolveMediaUrl(item.media[0]?.mediaUrl);
-        return uri ? (
-          <Image source={{ uri }} style={styles.tile} />
-        ) : (
-          <View style={[styles.tile, { backgroundColor: "#161b22" }]} />
+        return (
+          <TouchableOpacity onPress={() => router.push(`/post/${item.id}`)}>
+            {uri ? (
+              <Image source={{ uri }} style={[styles.tile, { borderColor: theme.bg }]} />
+            ) : (
+              <View style={[styles.tile, { backgroundColor: theme.secondaryBg, borderColor: theme.bg }]} />
+            )}
+          </TouchableOpacity>
         );
       }}
     />
@@ -101,25 +183,21 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#0c1014" },
-  header: { padding: 16, borderBottomWidth: 0.5, borderBottomColor: "#262626" },
+  container: { flex: 1 },
+  header: { padding: 16 },
   topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   avatar: { width: 82, height: 82, borderRadius: 41 },
-  avatarPlaceholder: { backgroundColor: "#262626" },
   stats: { flexDirection: "row", gap: 24, marginRight: 10 },
   statItem: { alignItems: "center" },
-  statNum: { color: "#ffffff", fontSize: 17, fontWeight: "700" },
-  statLabel: { color: "#8e8e8e", fontSize: 13, marginTop: 2 },
-  fullName: { color: "#ffffff", fontSize: 15, fontWeight: "600", marginTop: 12 },
-  bio: { color: "#d4d4d4", fontSize: 14, marginTop: 4, lineHeight: 20 },
-  logoutBtn: {
-    marginTop: 16,
-    height: 36,
-    borderRadius: 8,
-    backgroundColor: "#262626",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  logoutText: { color: "#ffffff", fontSize: 14, fontWeight: "600" },
-  tile: { width: TILE_SIZE, height: TILE_SIZE, borderWidth: 0.5, borderColor: "#0c1014" },
+  statNum: { fontSize: 17, fontWeight: "700" },
+  statLabel: { fontSize: 13, marginTop: 2 },
+  fullName: { fontSize: 15, fontWeight: "600", marginTop: 12 },
+  bio: { fontSize: 14, marginTop: 4, lineHeight: 20 },
+  btnRow: { flexDirection: "row", gap: 8, marginTop: 14 },
+  actionBtn: { flex: 1, height: 34, borderRadius: 8, justifyContent: "center", alignItems: "center" },
+  actionBtnText: { fontSize: 13, fontWeight: "600" },
+  tabRow: { flexDirection: "row", borderTopWidth: 0.5, borderBottomWidth: 0.5 },
+  tabBtn: { flex: 1, height: 44, justifyContent: "center", alignItems: "center" },
+  tile: { width: TILE_SIZE, height: TILE_SIZE, borderWidth: 0.5 },
+  empty: { paddingTop: 60, alignItems: "center" },
 });

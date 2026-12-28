@@ -302,7 +302,7 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
         } bg-[var(--ig-primary-bg)] text-[var(--ig-primary-text)] flex flex-col ios-safe-pt`}
       >
         {/* Official 44px Mobile Top Bar: `< | 帖子` OR `< | 评论` (when comments view open) */}
-        <header className="h-[44px] px-4 border-b border-[var(--ig-separator)] flex items-center justify-between shrink-0 bg-[var(--ig-primary-bg)]">
+        <header className="min-h-[44px] px-4 border-b border-[var(--ig-separator)]/40 flex items-center justify-between shrink-0 ios-liquid-glass-header">
           <button
             type="button"
             onClick={() => {

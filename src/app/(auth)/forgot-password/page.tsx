@@ -98,7 +98,7 @@ export default function ForgotPasswordPage() {
   const footerLinks = t.settings.footerLinks;
 
   return (
-    <div className="min-h-screen bg-[var(--ig-primary-bg)] text-[var(--ig-primary-text)] flex flex-col">
+    <div className="min-h-[100dvh] safe-pt safe-pb bg-[var(--ig-primary-bg)] text-[var(--ig-primary-text)] flex flex-col">
       <div className="flex-1 flex flex-col items-center justify-center px-6 py-12">
         <div className="w-full max-w-[380px] flex flex-col items-center">
           <div className="mb-5">

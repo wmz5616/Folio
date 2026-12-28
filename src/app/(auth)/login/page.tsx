@@ -154,7 +154,7 @@ export default function LoginPage() {
   const footerLinks = t.settings.footerLinks;
 
   return (
-    <div className="min-h-screen bg-[var(--ig-primary-bg)] text-[var(--ig-primary-text)] flex flex-col">
+    <div className="min-h-[100dvh] safe-pt safe-pb bg-[var(--ig-primary-bg)] text-[var(--ig-primary-text)] flex flex-col">
       {/* Official 2026 Split-Screen Main Area */}
       <div className="flex-1 flex flex-col lg:flex-row">
         {/* Left Brand & Fanned Stories Showcase (Desktop lg+) */}

@@ -10,10 +10,12 @@ import {
 } from "react-native";
 import { Link } from "expo-router";
 import { useAuth } from "@/context/AuthContext";
+import { useTheme } from "@/context/ThemeContext";
 import { apiFetch } from "@/lib/api";
 
 export default function RegisterScreen() {
   const { register } = useAuth();
+  const { theme, t, locale } = useTheme();
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [fullName, setFullName] = useState("");
@@ -27,28 +29,25 @@ export default function RegisterScreen() {
 
   useEffect(() => {
     if (countdown <= 0) return;
-    const t = setTimeout(() => setCountdown((c) => c - 1), 1000);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setCountdown((c) => c - 1), 1000);
+    return () => clearTimeout(timer);
   }, [countdown]);
 
   const handleSendCode = async () => {
-    if (!email.trim()) {
-      setError("请先输入电子邮箱");
-      return;
-    }
+    if (!email.trim()) return;
     setError("");
     setNotice("");
     setSendingCode(true);
     const { ok, data } = await apiFetch<{ error?: string }>("/api/auth/send-code", {
       method: "POST",
-      body: JSON.stringify({ email: email.trim(), locale: "zh-CN" }),
+      body: JSON.stringify({ email: email.trim(), locale }),
     });
     setSendingCode(false);
     if (!ok) {
-      setError(data.error || "发送验证码失败");
+      setError(data.error || "Failed");
       return;
     }
-    setNotice("验证码已发送至邮箱，10 分钟内有效");
+    setNotice("✓");
     setCountdown(60);
   };
 
@@ -61,19 +60,28 @@ export default function RegisterScreen() {
       fullName: fullName.trim(),
       username: username.trim(),
       password,
+      locale,
     });
-    if (!res.ok) setError(res.error || "注册失败");
+    if (!res.ok) setError(res.error || "Failed");
     setSubmitting(false);
   };
 
+  const inputStyle = [
+    styles.input,
+    { borderColor: theme.border, backgroundColor: theme.elevated, color: theme.text },
+  ];
+
   return (
-    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      <Text style={styles.title}>创建新账户</Text>
+    <ScrollView
+      contentContainerStyle={[styles.container, { backgroundColor: theme.bg }]}
+      keyboardShouldPersistTaps="handled"
+    >
+      <Text style={[styles.title, { color: theme.text }]}>{t.createNewAccount}</Text>
 
       <TextInput
-        style={styles.input}
-        placeholder="电子邮箱"
-        placeholderTextColor="#8e8e8e"
+        style={inputStyle}
+        placeholder={t.email}
+        placeholderTextColor={theme.secondaryText}
         autoCapitalize="none"
         keyboardType="email-address"
         value={email}
@@ -82,68 +90,76 @@ export default function RegisterScreen() {
 
       <View style={styles.codeRow}>
         <TextInput
-          style={[styles.input, { flex: 1 }]}
-          placeholder="6 位邮箱验证码"
-          placeholderTextColor="#8e8e8e"
+          style={[...inputStyle, { flex: 1 }]}
+          placeholder={t.verificationCode}
+          placeholderTextColor={theme.secondaryText}
           keyboardType="number-pad"
           maxLength={6}
           value={code}
           onChangeText={(v) => setCode(v.replace(/\D/g, "").slice(0, 6))}
         />
         <TouchableOpacity
-          style={[styles.codeBtn, (sendingCode || countdown > 0) && styles.disabled]}
+          style={[
+            styles.codeBtn,
+            { backgroundColor: theme.secondaryBg },
+            (sendingCode || countdown > 0) && styles.disabled,
+          ]}
           disabled={sendingCode || countdown > 0}
           onPress={handleSendCode}
         >
-          <Text style={styles.codeBtnText}>
-            {sendingCode ? "发送中" : countdown > 0 ? `${countdown}s` : "获取验证码"}
+          <Text style={[styles.codeBtnText, { color: theme.text }]}>
+            {sendingCode ? "..." : countdown > 0 ? `${countdown}s` : t.sendCode}
           </Text>
         </TouchableOpacity>
       </View>
 
-      {notice ? <Text style={styles.notice}>{notice}</Text> : null}
+      {notice ? <Text style={[styles.notice, { color: theme.primary }]}>{notice}</Text> : null}
 
       <TextInput
-        style={styles.input}
-        placeholder="全名"
-        placeholderTextColor="#8e8e8e"
+        style={inputStyle}
+        placeholder={t.fullName}
+        placeholderTextColor={theme.secondaryText}
         value={fullName}
         onChangeText={setFullName}
       />
       <TextInput
-        style={styles.input}
-        placeholder="用户名"
-        placeholderTextColor="#8e8e8e"
+        style={inputStyle}
+        placeholder={t.username}
+        placeholderTextColor={theme.secondaryText}
         autoCapitalize="none"
         value={username}
         onChangeText={setUsername}
       />
       <TextInput
-        style={styles.input}
-        placeholder="密码（至少 6 位）"
-        placeholderTextColor="#8e8e8e"
+        style={inputStyle}
+        placeholder={t.newPassword}
+        placeholderTextColor={theme.secondaryText}
         secureTextEntry
         value={password}
         onChangeText={setPassword}
       />
 
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {error ? <Text style={[styles.error, { color: theme.danger }]}>{error}</Text> : null}
 
       <TouchableOpacity
-        style={[styles.primaryBtn, submitting && styles.disabled]}
+        style={[
+          styles.primaryBtn,
+          { backgroundColor: theme.primaryButton },
+          submitting && styles.disabled,
+        ]}
         disabled={submitting}
         onPress={handleSubmit}
       >
         {submitting ? (
           <ActivityIndicator color="#fff" />
         ) : (
-          <Text style={styles.primaryBtnText}>注册</Text>
+          <Text style={styles.primaryBtnText}>{t.register}</Text>
         )}
       </TouchableOpacity>
 
       <Link href="/(auth)/login" asChild>
         <TouchableOpacity style={styles.backBtn}>
-          <Text style={styles.backBtnText}>已有账户？返回登录</Text>
+          <Text style={[styles.backBtnText, { color: theme.primary }]}>{t.backToLogin}</Text>
         </TouchableOpacity>
       </Link>
     </ScrollView>
@@ -153,51 +169,21 @@ export default function RegisterScreen() {
 const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
-    backgroundColor: "#0c1014",
     justifyContent: "center",
     paddingHorizontal: 24,
     paddingVertical: 40,
     gap: 12,
   },
-  title: {
-    color: "#ffffff",
-    fontSize: 24,
-    fontWeight: "700",
-    textAlign: "center",
-    marginBottom: 16,
-  },
-  input: {
-    height: 50,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#363636",
-    backgroundColor: "#161b22",
-    color: "#ffffff",
-    paddingHorizontal: 14,
-    fontSize: 15,
-  },
+  title: { fontSize: 24, fontWeight: "700", textAlign: "center", marginBottom: 16 },
+  input: { height: 50, borderRadius: 12, borderWidth: 1, paddingHorizontal: 14, fontSize: 15 },
   codeRow: { flexDirection: "row", gap: 8 },
-  codeBtn: {
-    height: 50,
-    paddingHorizontal: 14,
-    borderRadius: 12,
-    backgroundColor: "#262626",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  codeBtnText: { color: "#ffffff", fontSize: 13, fontWeight: "600" },
-  notice: { color: "#0095F6", fontSize: 12 },
-  error: { color: "#ff4d4f", fontSize: 13, textAlign: "center" },
-  primaryBtn: {
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: "#0064E0",
-    justifyContent: "center",
-    alignItems: "center",
-    marginTop: 6,
-  },
+  codeBtn: { height: 50, paddingHorizontal: 14, borderRadius: 12, justifyContent: "center", alignItems: "center" },
+  codeBtnText: { fontSize: 13, fontWeight: "600" },
+  notice: { fontSize: 12 },
+  error: { fontSize: 13, textAlign: "center" },
+  primaryBtn: { height: 46, borderRadius: 23, justifyContent: "center", alignItems: "center", marginTop: 6 },
   primaryBtnText: { color: "#ffffff", fontSize: 15, fontWeight: "600" },
   disabled: { opacity: 0.5 },
   backBtn: { alignItems: "center", marginTop: 14 },
-  backBtnText: { color: "#0095F6", fontSize: 14, fontWeight: "600" },
+  backBtnText: { fontSize: 14, fontWeight: "600" },
 });
