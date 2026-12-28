@@ -1,7 +1,7 @@
 /* Minimal service worker: enables PWA installability.
    Network-first for everything; only hashed static assets are cached.
    API responses and pages are never cached (auth/session safety). */
-const CACHE = "ig-static-v1";
+const CACHE = "ig-static-v2";
 
 self.addEventListener("install", () => {
   self.skipWaiting();
