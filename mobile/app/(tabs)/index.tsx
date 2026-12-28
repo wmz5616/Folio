@@ -10,21 +10,32 @@ import {
   ScrollView,
   Animated,
   ActivityIndicator,
+  Modal,
+  Pressable,
+  Alert,
+  TextInput,
+  KeyboardAvoidingView,
+  Platform,
   useWindowDimensions,
+  type ViewToken,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import { Video, ResizeMode } from "expo-av";
 import * as Haptics from "expo-haptics";
 import { apiFetch, resolveMediaUrl } from "@/lib/api";
 import { getLocalCache, setLocalCache } from "@/lib/cache";
+import { formatRelativeTime } from "@/lib/i18n";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
+import { SharePostSheet } from "@/components/SharePostSheet";
 
 interface PostItem {
   id: string;
   caption: string | null;
   location: string | null;
+  createdAt?: string;
   likeCount: number;
   commentCount: number;
   isLiked: boolean;
@@ -33,6 +44,9 @@ interface PostItem {
     id: string;
     username: string;
     avatarUrl: string;
+    isVerified?: boolean;
+    isFollowing?: boolean;
+    isRequested?: boolean;
   };
   media: Array<{
     id: string;
@@ -163,21 +177,40 @@ function RichCaptionTokens({ text }: { text: string }) {
 
 function FeedPostRow({
   item,
+  isVisible,
+  currentUserId,
   onToggleLike,
   onToggleBookmark,
+  onToggleFollow,
+  onOpenShare,
+  onOpenOptions,
 }: {
   item: PostItem;
+  isVisible: boolean;
+  currentUserId?: string;
   onToggleLike: (id: string, forceLike?: boolean) => void;
   onToggleBookmark: (id: string) => void;
+  onToggleFollow: (username: string) => void;
+  onOpenShare: (post: PostItem) => void;
+  onOpenOptions: (post: PostItem) => void;
 }) {
   const router = useRouter();
-  const { theme, t } = useTheme();
+  const { theme, t, locale } = useTheme();
   const { width: screenW } = useWindowDimensions();
   const [slideIdx, setSlideIdx] = useState(0);
+  const [muted, setMuted] = useState(true);
+  const [paused, setPaused] = useState(false);
   const lastTapRef = useRef(0);
+  const tapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const heartScale = useRef(new Animated.Value(0)).current;
   const heartOpacity = useRef(new Animated.Value(0)).current;
   const mediaList = Array.isArray(item.media) ? item.media : [];
+
+  useEffect(() => {
+    return () => {
+      if (tapTimerRef.current) clearTimeout(tapTimerRef.current);
+    };
+  }, []);
 
   const triggerHeartBurst = () => {
     heartScale.setValue(0.3);
@@ -188,35 +221,107 @@ function FeedPostRow({
     ]).start();
   };
 
-  const handleMediaPress = () => {
+  const handleMediaPress = (isVideo: boolean) => {
     const now = Date.now();
-    if (now - lastTapRef.current < 280) {
+    if (now - lastTapRef.current < 260) {
+      if (tapTimerRef.current) {
+        clearTimeout(tapTimerRef.current);
+        tapTimerRef.current = null;
+      }
+      lastTapRef.current = 0;
       triggerHeartBurst();
       if (!item.isLiked) onToggleLike(item.id, true);
+      return;
     }
     lastTapRef.current = now;
+    if (isVideo) {
+      if (tapTimerRef.current) clearTimeout(tapTimerRef.current);
+      tapTimerRef.current = setTimeout(() => {
+        setPaused((prev) => !prev);
+        tapTimerRef.current = null;
+      }, 260);
+    }
   };
 
   const avatarUri = resolveMediaUrl(item.author.avatarUrl);
+  const relTime = formatRelativeTime(item.createdAt, locale);
+  const showFollowBtn = Boolean(
+    currentUserId && currentUserId !== item.author.id && !item.author.isFollowing
+  );
+  const activeMedia = mediaList[slideIdx];
+  const isCurrentSlideVideo = activeMedia?.mediaType === "VIDEO";
 
   return (
     <View style={[styles.card, { borderBottomColor: theme.border }]}>
-      <TouchableOpacity
-        style={styles.header}
-        onPress={() => router.push(`/user/${encodeURIComponent(item.author.username)}`)}
-      >
-        {avatarUri ? (
-          <Image source={{ uri: avatarUri }} style={styles.avatar} />
-        ) : (
-          <View style={[styles.avatar, { backgroundColor: theme.secondaryBg }]} />
-        )}
-        <View>
-          <Text style={[styles.username, { color: theme.text }]}>{item.author.username}</Text>
-          {item.location ? (
-            <Text style={[styles.location, { color: theme.secondaryText }]}>{item.location}</Text>
+      <View style={styles.header}>
+        <TouchableOpacity
+          style={styles.headerAuthor}
+          onPress={() => router.push(`/user/${encodeURIComponent(item.author.username)}`)}
+        >
+          {avatarUri ? (
+            <Image source={{ uri: avatarUri }} style={styles.avatar} />
+          ) : (
+            <View style={[styles.avatar, { backgroundColor: theme.secondaryBg }]} />
+          )}
+          <View style={styles.headerTextWrap}>
+            <View style={styles.usernameRow}>
+              <Text style={[styles.username, { color: theme.text }]} numberOfLines={1}>
+                {item.author.username}
+              </Text>
+              {item.author.isVerified ? (
+                <Ionicons name="checkmark-circle" size={14} color="#0095F6" />
+              ) : null}
+              {relTime ? (
+                <Text style={[styles.timeDot, { color: theme.secondaryText }]}>
+                  {" "}
+                  · {relTime}
+                </Text>
+              ) : null}
+            </View>
+            {item.location ? (
+              <Text style={[styles.location, { color: theme.secondaryText }]} numberOfLines={1}>
+                {item.location}
+              </Text>
+            ) : null}
+          </View>
+        </TouchableOpacity>
+
+        <View style={styles.headerRight}>
+          {showFollowBtn ? (
+            <TouchableOpacity
+              style={[
+                styles.followPill,
+                {
+                  backgroundColor: item.author.isRequested
+                    ? theme.secondaryBg
+                    : "transparent",
+                  borderColor: item.author.isRequested ? theme.border : theme.primary,
+                },
+              ]}
+              onPress={() => onToggleFollow(item.author.username)}
+            >
+              <Text
+                style={[
+                  styles.followPillText,
+                  {
+                    color: item.author.isRequested ? theme.secondaryText : theme.primary,
+                  },
+                ]}
+              >
+                {item.author.isRequested ? t.requested : t.follow}
+              </Text>
+            </TouchableOpacity>
           ) : null}
+          <TouchableOpacity
+            style={styles.moreBtn}
+            onPress={() => onOpenOptions(item)}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            accessibilityLabel={t.moreOptions}
+          >
+            <Ionicons name="ellipsis-horizontal" size={20} color={theme.text} />
+          </TouchableOpacity>
         </View>
-      </TouchableOpacity>
+      </View>
 
       <View style={styles.mediaWrap}>
         <ScrollView
@@ -229,21 +334,43 @@ function FeedPostRow({
             setSlideIdx(idx);
           }}
         >
-          {mediaList.map((m) => {
-            const mediaUri = resolveMediaUrl(m.thumbnailUrl || m.mediaUrl);
+          {mediaList.map((m, idx) => {
+            const isVideo = m.mediaType === "VIDEO";
+            const videoUri = resolveMediaUrl(m.mediaUrl);
+            const posterUri = resolveMediaUrl(m.thumbnailUrl || m.mediaUrl);
+            const shouldPlayVideo = isVideo && isVisible && idx === slideIdx && !paused;
+
             return (
-              <TouchableOpacity key={m.id} activeOpacity={1} onPress={handleMediaPress}>
+              <TouchableOpacity
+                key={m.id}
+                activeOpacity={1}
+                onPress={() => handleMediaPress(isVideo)}
+              >
                 <View style={{ width: screenW, height: screenW, backgroundColor: theme.secondaryBg }}>
-                  {mediaUri ? (
+                  {isVideo && videoUri ? (
+                    <Video
+                      source={{ uri: videoUri }}
+                      posterSource={posterUri && posterUri !== videoUri ? { uri: posterUri } : undefined}
+                      usePoster={Boolean(posterUri && posterUri !== videoUri)}
+                      style={{ width: screenW, height: screenW }}
+                      resizeMode={ResizeMode.COVER}
+                      isLooping
+                      isMuted={muted}
+                      shouldPlay={shouldPlayVideo}
+                    />
+                  ) : posterUri ? (
                     <Image
-                      source={{ uri: mediaUri }}
+                      source={{ uri: posterUri }}
                       style={{ width: screenW, height: screenW }}
                       resizeMode="cover"
                     />
                   ) : null}
-                  {m.mediaType === "VIDEO" ? (
-                    <View style={styles.videoBadge}>
-                      <Ionicons name="videocam" size={14} color="#ffffff" />
+
+                  {isVideo && paused && idx === slideIdx ? (
+                    <View pointerEvents="none" style={styles.pausedOverlay}>
+                      <View style={styles.pausedCircle}>
+                        <Ionicons name="play" size={32} color="#ffffff" style={{ marginLeft: 3 }} />
+                      </View>
                     </View>
                   ) : null}
                 </View>
@@ -251,6 +378,20 @@ function FeedPostRow({
             );
           })}
         </ScrollView>
+
+        {isCurrentSlideVideo ? (
+          <TouchableOpacity
+            style={styles.mutePill}
+            onPress={() => setMuted((prev) => !prev)}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Ionicons
+              name={muted ? "volume-mute" : "volume-high"}
+              size={15}
+              color="#ffffff"
+            />
+          </TouchableOpacity>
+        ) : null}
 
         <Animated.View
           pointerEvents="none"
@@ -289,7 +430,7 @@ function FeedPostRow({
           <TouchableOpacity onPress={() => router.push(`/post/${item.id}`)}>
             <Ionicons name="chatbubble-outline" size={24} color={theme.text} />
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => router.push("/messages")}>
+          <TouchableOpacity onPress={() => onOpenShare(item)}>
             <Ionicons name="paper-plane-outline" size={24} color={theme.text} />
           </TouchableOpacity>
         </View>
@@ -340,33 +481,63 @@ export default function HomeFeedScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const [visiblePostId, setVisiblePostId] = useState<string | null>(null);
+  const [createSheetOpen, setCreateSheetOpen] = useState(false);
+  const [sharePost, setSharePost] = useState<PostItem | null>(null);
+  const [optionsPost, setOptionsPost] = useState<PostItem | null>(null);
+  const [editingPost, setEditingPost] = useState<PostItem | null>(null);
+  const [editCaption, setEditCaption] = useState("");
+  const [savingCaption, setSavingCaption] = useState(false);
   const loadingMoreRef = useRef(false);
 
-  const loadAll = useCallback(async (isRefresh = false) => {
-    if (isRefresh) {
-      setRefreshing(true);
+  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 60 }).current;
+  const onViewableItemsChanged = useRef(
+    ({ viewableItems }: { viewableItems: Array<ViewToken> }) => {
+      const first = viewableItems.find((v) => v.isViewable && v.item);
+      setVisiblePostId(first?.item ? (first.item as PostItem).id : null);
     }
-    try {
-      const [postsRes, storiesRes] = await Promise.all([
-        apiFetch<{ posts?: PostItem[]; nextCursor?: string | null }>(
-          `/api/posts?mode=all&limit=${PAGE_SIZE}`
-        ),
-        apiFetch<{ groups?: StoryGroup[] }>("/api/stories"),
-      ]);
-      if (postsRes.ok && Array.isArray(postsRes.data.posts)) {
-        setPosts(postsRes.data.posts);
-        setNextCursor(postsRes.data.nextCursor ?? null);
-        void setLocalCache("home_posts", postsRes.data.posts);
-      }
-      if (storiesRes.ok && Array.isArray(storiesRes.data.groups)) {
-        setStories(storiesRes.data.groups);
-        void setLocalCache("home_stories", storiesRes.data.groups);
-      }
-    } finally {
-      setInitialLoading(false);
-      setRefreshing(false);
+  ).current;
+
+  const loadUnreadNotifications = useCallback(async () => {
+    const res = await apiFetch<{ unreadCount?: number }>("/api/notifications");
+    if (res.ok && typeof res.data.unreadCount === "number") {
+      setUnreadNotifCount(res.data.unreadCount);
     }
   }, []);
+
+  const loadAll = useCallback(
+    async (isRefresh = false) => {
+      if (isRefresh) {
+        setRefreshing(true);
+      }
+      try {
+        const [postsRes, storiesRes, notifRes] = await Promise.all([
+          apiFetch<{ posts?: PostItem[]; nextCursor?: string | null }>(
+            `/api/posts?mode=all&limit=${PAGE_SIZE}`
+          ),
+          apiFetch<{ groups?: StoryGroup[] }>("/api/stories"),
+          apiFetch<{ unreadCount?: number }>("/api/notifications"),
+        ]);
+        if (postsRes.ok && Array.isArray(postsRes.data.posts)) {
+          setPosts(postsRes.data.posts);
+          setNextCursor(postsRes.data.nextCursor ?? null);
+          void setLocalCache("home_posts", postsRes.data.posts);
+        }
+        if (storiesRes.ok && Array.isArray(storiesRes.data.groups)) {
+          setStories(storiesRes.data.groups);
+          void setLocalCache("home_stories", storiesRes.data.groups);
+        }
+        if (notifRes.ok && typeof notifRes.data.unreadCount === "number") {
+          setUnreadNotifCount(notifRes.data.unreadCount);
+        }
+      } finally {
+        setInitialLoading(false);
+        setRefreshing(false);
+      }
+    },
+    []
+  );
 
   const loadMore = useCallback(async () => {
     if (!nextCursor || loadingMoreRef.current || initialLoading || refreshing) {
@@ -413,6 +584,12 @@ export default function HomeFeedScreen() {
     };
   }, [loadAll]);
 
+  useFocusEffect(
+    useCallback(() => {
+      void loadUnreadNotifications();
+    }, [loadUnreadNotifications])
+  );
+
   const toggleLike = async (postId: string, forceLike = false) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     setPosts((prev) =>
@@ -437,7 +614,94 @@ export default function HomeFeedScreen() {
     await apiFetch(`/api/posts/${postId}/bookmark`, { method: "POST" });
   };
 
+  const toggleFollow = async (username: string) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    const res = await apiFetch<{ isFollowing?: boolean; isRequested?: boolean }>(
+      `/api/users/${encodeURIComponent(username)}/follow`,
+      { method: "POST" }
+    );
+    if (res.ok) {
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.author.username === username
+            ? {
+                ...p,
+                author: {
+                  ...p.author,
+                  isFollowing: Boolean(res.data.isFollowing),
+                  isRequested: Boolean(res.data.isRequested),
+                },
+              }
+            : p
+        )
+      );
+    }
+  };
+
+  const handleSelectCreateMode = (mode: "post" | "reels" | "story" | "live") => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setCreateSheetOpen(false);
+    router.push(`/(tabs)/create?mode=${mode}`);
+  };
+
+  const handleDeletePost = (post: PostItem) => {
+    setOptionsPost(null);
+    Alert.alert(t.deleteAction, t.deletePostConfirm, [
+      { text: t.cancel, style: "cancel" },
+      {
+        text: t.deleteAction,
+        style: "destructive",
+        onPress: async () => {
+          const res = await apiFetch<{ error?: string }>(`/api/posts/${post.id}`, {
+            method: "DELETE",
+          });
+          if (res.ok) {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+            setPosts((prev) => prev.filter((p) => p.id !== post.id));
+          } else {
+            Alert.alert(t.errorTitle, res.data.error || t.actionFailed);
+          }
+        },
+      },
+    ]);
+  };
+
+  const handleSaveEditedCaption = async () => {
+    if (!editingPost || savingCaption) return;
+    setSavingCaption(true);
+    try {
+      const res = await apiFetch<{ post?: PostItem; error?: string }>(
+        `/api/posts/${editingPost.id}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ caption: editCaption }),
+        }
+      );
+      if (res.ok && res.data.post) {
+        const updated = res.data.post;
+        setPosts((prev) => prev.map((p) => (p.id === updated.id ? { ...p, ...updated } : p)));
+        setEditingPost(null);
+      } else {
+        Alert.alert(t.errorTitle, res.data.error || t.actionFailed);
+      }
+    } finally {
+      setSavingCaption(false);
+    }
+  };
+
   const myAvatarUri = resolveMediaUrl(user?.avatarUrl);
+  const isOptionsAuthor = Boolean(optionsPost && user && optionsPost.author.id === user.id);
+
+  const createModes: Array<{
+    mode: "post" | "reels" | "story" | "live";
+    label: string;
+    icon: React.ComponentProps<typeof Ionicons>["name"];
+  }> = [
+    { mode: "post", label: t.postTab, icon: "grid-outline" },
+    { mode: "reels", label: t.reels, icon: "film-outline" },
+    { mode: "story", label: t.story, icon: "add-circle-outline" },
+    { mode: "live", label: t.live, icon: "radio-outline" },
+  ];
 
   return (
     <View style={[styles.screen, { backgroundColor: theme.bg }]}>
@@ -453,7 +717,10 @@ export default function HomeFeedScreen() {
       >
         <TouchableOpacity
           style={styles.topHeaderBtn}
-          onPress={() => router.push("/(tabs)/create")}
+          onPress={() => {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+            setCreateSheetOpen(true);
+          }}
           accessibilityLabel={t.create}
         >
           <Ionicons name="add" size={28} color={theme.text} />
@@ -465,118 +732,353 @@ export default function HomeFeedScreen() {
           accessibilityLabel={t.notifications}
         >
           <Ionicons name="heart-outline" size={25} color={theme.text} />
+          {unreadNotifCount > 0 ? (
+            <View style={[styles.unreadDot, { borderColor: theme.bg }]} />
+          ) : null}
         </TouchableOpacity>
       </View>
 
       <FlatList
         style={[styles.list, { backgroundColor: theme.bg }]}
         contentContainerStyle={{ paddingBottom: Math.max(108, insets.bottom + 92) }}
-      data={posts}
-      keyExtractor={(item) => item.id}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={() => loadAll(true)}
-          tintColor={theme.text}
-          colors={[theme.text]}
-          progressBackgroundColor={theme.elevated}
-        />
-      }
-      onEndReached={loadMore}
-      onEndReachedThreshold={0.4}
-      ListHeaderComponent={
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={[styles.storiesBar, { borderBottomColor: theme.border }]}
-        >
-          {/* "+ Your Story" avatar item */}
-          <TouchableOpacity
-            style={styles.storyItem}
-            onPress={() => router.push("/(tabs)/create")}
+        data={posts}
+        keyExtractor={(item) => item.id}
+        viewabilityConfig={viewabilityConfig}
+        onViewableItemsChanged={onViewableItemsChanged}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => loadAll(true)}
+            tintColor={theme.text}
+            colors={[theme.text]}
+            progressBackgroundColor={theme.elevated}
+          />
+        }
+        onEndReached={loadMore}
+        onEndReachedThreshold={0.4}
+        ListHeaderComponent={
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={[styles.storiesBar, { borderBottomColor: theme.border }]}
           >
-            <View style={styles.yourStoryWrap}>
-              <View style={[styles.storyRing, { borderColor: theme.border }]}>
-                {myAvatarUri ? (
-                  <Image source={{ uri: myAvatarUri }} style={styles.storyAvatar} />
-                ) : (
-                  <View
-                    style={[
-                      styles.storyAvatar,
-                      styles.avatarFallback,
-                      { backgroundColor: theme.secondaryBg },
-                    ]}
-                  >
-                    <Ionicons name="person" size={26} color={theme.secondaryText} />
-                  </View>
-                )}
-              </View>
-              <View
-                style={[
-                  styles.addStoryBadge,
-                  { backgroundColor: theme.primary, borderColor: theme.bg },
-                ]}
-              >
-                <Ionicons name="add" size={14} color="#ffffff" />
-              </View>
-            </View>
-            <Text style={[styles.storyName, { color: theme.text }]} numberOfLines={1}>
-              {t.yourStory}
-            </Text>
-          </TouchableOpacity>
-
-          {stories.map((g, idx) => {
-            const uri = resolveMediaUrl(g.user.avatarUrl);
-            return (
-              <TouchableOpacity
-                key={g.user.id}
-                style={styles.storyItem}
-                onPress={() => router.push(`/story?groupIndex=${idx}`)}
-              >
-                <View
-                  style={[
-                    styles.storyRing,
-                    { borderColor: g.hasUnread ? "#FF0169" : theme.border },
-                  ]}
-                >
-                  {uri ? (
-                    <Image source={{ uri }} style={styles.storyAvatar} />
+            {/* "+ Your Story" avatar item */}
+            <TouchableOpacity
+              style={styles.storyItem}
+              onPress={() => router.push("/(tabs)/create?mode=story")}
+            >
+              <View style={styles.yourStoryWrap}>
+                <View style={[styles.storyRing, { borderColor: theme.border }]}>
+                  {myAvatarUri ? (
+                    <Image source={{ uri: myAvatarUri }} style={styles.storyAvatar} />
                   ) : (
-                    <View style={[styles.storyAvatar, { backgroundColor: theme.secondaryBg }]} />
+                    <View
+                      style={[
+                        styles.storyAvatar,
+                        styles.avatarFallback,
+                        { backgroundColor: theme.secondaryBg },
+                      ]}
+                    >
+                      <Ionicons name="person" size={26} color={theme.secondaryText} />
+                    </View>
                   )}
                 </View>
-                <Text style={[styles.storyName, { color: theme.text }]} numberOfLines={1}>
-                  {g.user.username}
-                </Text>
+                <View
+                  style={[
+                    styles.addStoryBadge,
+                    { backgroundColor: theme.primary, borderColor: theme.bg },
+                  ]}
+                >
+                  <Ionicons name="add" size={14} color="#ffffff" />
+                </View>
+              </View>
+              <Text style={[styles.storyName, { color: theme.text }]} numberOfLines={1}>
+                {t.yourStory}
+              </Text>
+            </TouchableOpacity>
+
+            {stories.map((g, idx) => {
+              const uri = resolveMediaUrl(g.user.avatarUrl);
+              return (
+                <TouchableOpacity
+                  key={g.user.id}
+                  style={styles.storyItem}
+                  onPress={() => router.push(`/story?groupIndex=${idx}`)}
+                >
+                  <View
+                    style={[
+                      styles.storyRing,
+                      { borderColor: g.hasUnread ? "#FF0169" : theme.border },
+                    ]}
+                  >
+                    {uri ? (
+                      <Image source={{ uri }} style={styles.storyAvatar} />
+                    ) : (
+                      <View style={[styles.storyAvatar, { backgroundColor: theme.secondaryBg }]} />
+                    )}
+                  </View>
+                  <Text style={[styles.storyName, { color: theme.text }]} numberOfLines={1}>
+                    {g.user.username}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        }
+        ListEmptyComponent={
+          initialLoading ? (
+            <FeedSkeletonList />
+          ) : !refreshing ? (
+            <View style={styles.empty}>
+              <Text style={[styles.emptyTitle, { color: theme.text }]}>{t.noPosts}</Text>
+            </View>
+          ) : null
+        }
+        ListFooterComponent={
+          loadingMore ? (
+            <View style={styles.footerLoader}>
+              <ActivityIndicator size="small" color={theme.secondaryText} />
+            </View>
+          ) : !nextCursor && posts.length > 0 ? (
+            <View style={styles.caughtUpWrap}>
+              <View style={[styles.caughtUpRing, { borderColor: theme.primary }]}>
+                <Ionicons name="checkmark" size={28} color={theme.primary} />
+              </View>
+              <Text style={[styles.caughtUpTitle, { color: theme.text }]}>
+                {t.allCaughtUp}
+              </Text>
+              <Text style={[styles.caughtUpDesc, { color: theme.secondaryText }]}>
+                {t.allCaughtUpDesc}
+              </Text>
+            </View>
+          ) : null
+        }
+        renderItem={({ item }) => (
+          <FeedPostRow
+            item={item}
+            isVisible={visiblePostId === item.id}
+            currentUserId={user?.id}
+            onToggleLike={toggleLike}
+            onToggleBookmark={toggleBookmark}
+            onToggleFollow={toggleFollow}
+            onOpenShare={(post) => setSharePost(post)}
+            onOpenOptions={(post) => setOptionsPost(post)}
+          />
+        )}
+      />
+
+      {/* 4-Mode Create Action Sheet */}
+      <Modal
+        visible={createSheetOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setCreateSheetOpen(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <Pressable style={styles.modalBackdrop} onPress={() => setCreateSheetOpen(false)} />
+          <View
+            style={[
+              styles.bottomSheet,
+              {
+                backgroundColor: theme.elevated,
+                paddingBottom: Math.max(20, insets.bottom + 12),
+              },
+            ]}
+          >
+            <View style={styles.sheetHandleWrap}>
+              <View style={[styles.sheetHandle, { backgroundColor: theme.border }]} />
+            </View>
+            <Text style={[styles.sheetTitle, { color: theme.text, borderBottomColor: theme.border }]}>
+              {t.create}
+            </Text>
+            {createModes.map((item) => (
+              <TouchableOpacity
+                key={item.mode}
+                style={[styles.sheetOptionRow, { borderBottomColor: theme.border }]}
+                onPress={() => handleSelectCreateMode(item.mode)}
+              >
+                <View style={[styles.createIconCircle, { backgroundColor: theme.secondaryBg }]}>
+                  <Ionicons name={item.icon} size={20} color={theme.text} />
+                </View>
+                <Text style={[styles.sheetOptionText, { color: theme.text }]}>{item.label}</Text>
+                <Ionicons name="chevron-forward" size={18} color={theme.secondaryText} />
               </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-      }
-      ListEmptyComponent={
-        initialLoading ? (
-          <FeedSkeletonList />
-        ) : !refreshing ? (
-          <View style={styles.empty}>
-            <Text style={[styles.emptyTitle, { color: theme.text }]}>{t.noPosts}</Text>
+            ))}
+            <TouchableOpacity
+              style={[styles.sheetCancelBtn, { backgroundColor: theme.secondaryBg }]}
+              onPress={() => setCreateSheetOpen(false)}
+            >
+              <Text style={[styles.sheetCancelText, { color: theme.text }]}>{t.cancel}</Text>
+            </TouchableOpacity>
           </View>
-        ) : null
-      }
-      ListFooterComponent={
-        loadingMore ? (
-          <View style={styles.footerLoader}>
-            <ActivityIndicator size="small" color={theme.secondaryText} />
+        </View>
+      </Modal>
+
+      {/* Post Options Bottom Sheet */}
+      <Modal
+        visible={Boolean(optionsPost)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setOptionsPost(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <Pressable style={styles.modalBackdrop} onPress={() => setOptionsPost(null)} />
+          <View
+            style={[
+              styles.bottomSheet,
+              {
+                backgroundColor: theme.elevated,
+                paddingBottom: Math.max(20, insets.bottom + 12),
+              },
+            ]}
+          >
+            <View style={styles.sheetHandleWrap}>
+              <View style={[styles.sheetHandle, { backgroundColor: theme.border }]} />
+            </View>
+            {isOptionsAuthor && optionsPost ? (
+              <>
+                <TouchableOpacity
+                  style={[styles.sheetOptionRow, { borderBottomColor: theme.border }]}
+                  onPress={() => {
+                    const target = optionsPost;
+                    setOptionsPost(null);
+                    setEditCaption(target.caption || "");
+                    setEditingPost(target);
+                  }}
+                >
+                  <Ionicons name="create-outline" size={21} color={theme.text} />
+                  <Text style={[styles.sheetOptionText, { color: theme.text }]}>
+                    {t.editPost}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.sheetOptionRow, { borderBottomColor: theme.border }]}
+                  onPress={() => handleDeletePost(optionsPost)}
+                >
+                  <Ionicons name="trash-outline" size={21} color={theme.danger} />
+                  <Text style={[styles.sheetOptionText, { color: theme.danger }]}>
+                    {t.deleteAction}
+                  </Text>
+                </TouchableOpacity>
+              </>
+            ) : null}
+
+            {optionsPost ? (
+              <>
+                <TouchableOpacity
+                  style={[styles.sheetOptionRow, { borderBottomColor: theme.border }]}
+                  onPress={() => {
+                    const target = optionsPost;
+                    setOptionsPost(null);
+                    setSharePost(target);
+                  }}
+                >
+                  <Ionicons name="paper-plane-outline" size={21} color={theme.text} />
+                  <Text style={[styles.sheetOptionText, { color: theme.text }]}>
+                    {t.sharePost}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.sheetOptionRow, { borderBottomColor: theme.border }]}
+                  onPress={() => {
+                    const username = optionsPost.author.username;
+                    setOptionsPost(null);
+                    router.push(`/user/${encodeURIComponent(username)}`);
+                  }}
+                >
+                  <Ionicons name="person-circle-outline" size={21} color={theme.text} />
+                  <Text style={[styles.sheetOptionText, { color: theme.text }]}>
+                    {t.viewProfile}
+                  </Text>
+                </TouchableOpacity>
+              </>
+            ) : null}
+
+            <TouchableOpacity
+              style={[styles.sheetCancelBtn, { backgroundColor: theme.secondaryBg }]}
+              onPress={() => setOptionsPost(null)}
+            >
+              <Text style={[styles.sheetCancelText, { color: theme.text }]}>{t.cancel}</Text>
+            </TouchableOpacity>
           </View>
-        ) : null
-      }
-      renderItem={({ item }) => (
-        <FeedPostRow
-          item={item}
-          onToggleLike={toggleLike}
-          onToggleBookmark={toggleBookmark}
-        />
-      )}
-    />
+        </View>
+      </Modal>
+
+      {/* Edit Caption Modal */}
+      <Modal
+        visible={Boolean(editingPost)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEditingPost(null)}
+      >
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
+          <Pressable style={styles.modalBackdrop} onPress={() => setEditingPost(null)} />
+          <View
+            style={[
+              styles.bottomSheet,
+              {
+                backgroundColor: theme.elevated,
+                paddingBottom: Math.max(20, insets.bottom + 12),
+              },
+            ]}
+          >
+            <View style={styles.sheetHandleWrap}>
+              <View style={[styles.sheetHandle, { backgroundColor: theme.border }]} />
+            </View>
+            <Text style={[styles.sheetTitle, { color: theme.text, borderBottomColor: theme.border }]}>
+              {t.editPost}
+            </Text>
+            <View style={styles.editModalBody}>
+              <TextInput
+                style={[
+                  styles.editCaptionInput,
+                  {
+                    color: theme.text,
+                    backgroundColor: theme.bg,
+                    borderColor: theme.border,
+                  },
+                ]}
+                multiline
+                placeholder={t.captionPlaceholder}
+                placeholderTextColor={theme.secondaryText}
+                value={editCaption}
+                onChangeText={setEditCaption}
+                autoFocus
+              />
+              <View style={styles.editActionsRow}>
+                <TouchableOpacity
+                  style={[styles.editActionBtn, { backgroundColor: theme.secondaryBg }]}
+                  onPress={() => setEditingPost(null)}
+                >
+                  <Text style={{ color: theme.text, fontWeight: "600" }}>{t.cancel}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.editActionBtn, { backgroundColor: theme.primaryButton }]}
+                  disabled={savingCaption}
+                  onPress={handleSaveEditedCaption}
+                >
+                  {savingCaption ? (
+                    <ActivityIndicator size="small" color="#ffffff" />
+                  ) : (
+                    <Text style={{ color: "#ffffff", fontWeight: "600" }}>{t.saveChanges}</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Share Post Bottom Sheet */}
+      <SharePostSheet
+        visible={Boolean(sharePost)}
+        postId={sharePost?.id ?? null}
+        postAuthorUsername={sharePost?.author.username}
+        onClose={() => setSharePost(null)}
+      />
     </View>
   );
 }
@@ -596,6 +1098,17 @@ const styles = StyleSheet.create({
     height: 36,
     justifyContent: "center",
     alignItems: "center",
+    position: "relative",
+  },
+  unreadDot: {
+    position: "absolute",
+    top: 5,
+    right: 5,
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+    backgroundColor: "#ed4956",
+    borderWidth: 1.5,
   },
   brandWordmark: {
     fontSize: 22,
@@ -632,19 +1145,58 @@ const styles = StyleSheet.create({
   empty: { paddingTop: 120, alignItems: "center" },
   emptyTitle: { fontSize: 16, fontWeight: "600" },
   card: { marginBottom: 14, borderBottomWidth: 0.5, paddingBottom: 14 },
-  header: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 10 },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  headerAuthor: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    flex: 1,
+  },
+  headerTextWrap: { flex: 1 },
+  usernameRow: { flexDirection: "row", alignItems: "center", gap: 4 },
+  headerRight: { flexDirection: "row", alignItems: "center", gap: 8 },
+  followPill: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  followPillText: { fontSize: 12, fontWeight: "600" },
+  moreBtn: { padding: 4 },
   avatar: { width: 34, height: 34, borderRadius: 17 },
   username: { fontWeight: "600", fontSize: 14 },
+  timeDot: { fontSize: 12 },
   location: { fontSize: 12 },
   mediaWrap: { position: "relative" },
-  videoBadge: {
-    position: "absolute",
-    top: 10,
-    right: 10,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+  pausedOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: "rgba(0,0,0,0.18)",
+  },
+  pausedCircle: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
     backgroundColor: "rgba(0,0,0,0.55)",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  mutePill: {
+    position: "absolute",
+    right: 12,
+    bottom: 12,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: "rgba(0,0,0,0.62)",
     justifyContent: "center",
     alignItems: "center",
   },
@@ -660,4 +1212,101 @@ const styles = StyleSheet.create({
   skeletonLine: { borderRadius: 6 },
   skeletonIcon: { width: 24, height: 24, borderRadius: 12 },
   footerLoader: { paddingVertical: 20, alignItems: "center", justifyContent: "center" },
+  caughtUpWrap: {
+    paddingVertical: 28,
+    paddingHorizontal: 24,
+    alignItems: "center",
+    gap: 6,
+  },
+  caughtUpRing: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    borderWidth: 2,
+    justifyContent: "center",
+    alignItems: "center",
+    marginBottom: 4,
+  },
+  caughtUpTitle: { fontSize: 16, fontWeight: "700" },
+  caughtUpDesc: { fontSize: 13 },
+  modalOverlay: { flex: 1, justifyContent: "flex-end" },
+  modalBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(0,0,0,0.5)",
+  },
+  bottomSheet: {
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingHorizontal: 16,
+  },
+  sheetHandleWrap: {
+    alignItems: "center",
+    paddingTop: 10,
+    paddingBottom: 6,
+  },
+  sheetHandle: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+  },
+  sheetTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+    textAlign: "center",
+    paddingBottom: 12,
+    borderBottomWidth: 0.5,
+  },
+  sheetOptionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 14,
+    borderBottomWidth: 0.5,
+  },
+  createIconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  sheetOptionText: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: "500",
+  },
+  sheetCancelBtn: {
+    marginTop: 12,
+    height: 44,
+    borderRadius: 12,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  sheetCancelText: {
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  editModalBody: {
+    paddingTop: 12,
+    gap: 12,
+  },
+  editCaptionInput: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    minHeight: 96,
+    textAlignVertical: "top",
+    fontSize: 14,
+  },
+  editActionsRow: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  editActionBtn: {
+    flex: 1,
+    height: 42,
+    borderRadius: 10,
+    justifyContent: "center",
+    alignItems: "center",
+  },
 });

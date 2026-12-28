@@ -4,12 +4,14 @@ import {
   Text,
   TextInput,
   FlatList,
+  ScrollView,
   Image,
   TouchableOpacity,
   StyleSheet,
   Animated,
   ActivityIndicator,
   RefreshControl,
+  Keyboard,
   useWindowDimensions,
 } from "react-native";
 import { useRouter } from "expo-router";
@@ -18,10 +20,21 @@ import { Ionicons } from "@expo/vector-icons";
 import { apiFetch, resolveMediaUrl } from "@/lib/api";
 import { getLocalCache, setLocalCache } from "@/lib/cache";
 import { useTheme } from "@/context/ThemeContext";
+import type { MobileLocale } from "@/lib/i18n";
 
 interface ExplorePost {
   id: string;
-  media?: Array<{ mediaUrl: string; thumbnailUrl?: string | null }>;
+  type?: "POST" | "CAROUSEL" | "REEL";
+  media?: Array<{
+    mediaUrl: string;
+    thumbnailUrl?: string | null;
+    mediaType?: "IMAGE" | "VIDEO";
+  }>;
+}
+
+interface TrendingTag {
+  name: string;
+  postCount: number;
 }
 
 interface SearchUser {
@@ -36,6 +49,49 @@ interface SearchTag {
   name: string;
   postCount: number;
 }
+
+interface SearchHistoryItem {
+  id: string;
+  query: string;
+  type: "user" | "hashtag" | "text" | string;
+  user?: SearchUser | null;
+  createdAt: string;
+}
+
+const LOCAL_STRINGS: Record<
+  MobileLocale,
+  {
+    recent: string;
+    clearAll: string;
+    noRecentSearches: string;
+  }
+> = {
+  "zh-CN": {
+    recent: "最近搜索",
+    clearAll: "全部清除",
+    noRecentSearches: "暂无最近搜索",
+  },
+  "zh-TW": {
+    recent: "最近搜尋",
+    clearAll: "全部清除",
+    noRecentSearches: "尚無最近搜尋",
+  },
+  en: {
+    recent: "Recent",
+    clearAll: "Clear all",
+    noRecentSearches: "No recent searches",
+  },
+  ja: {
+    recent: "最近の検索",
+    clearAll: "すべてクリア",
+    noRecentSearches: "最近の検索はありません",
+  },
+  ko: {
+    recent: "최근 검색 항목",
+    clearAll: "모두 지우기",
+    noRecentSearches: "최근 검색 기록이 없습니다",
+  },
+};
 
 const SKELETON_ROWS = [0, 1, 2, 3, 4];
 
@@ -75,13 +131,17 @@ function ExploreGridSkeleton() {
 
 export default function ExploreScreen() {
   const router = useRouter();
-  const { theme, t } = useTheme();
+  const { theme, t, locale } = useTheme();
+  const l = LOCAL_STRINGS[locale] || LOCAL_STRINGS.en;
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const tileSize = width / 3;
 
   const [query, setQuery] = useState("");
+  const [searchFocused, setSearchFocused] = useState(false);
   const [posts, setPosts] = useState<ExplorePost[]>([]);
+  const [trendingTags, setTrendingTags] = useState<TrendingTag[]>([]);
+  const [recentHistory, setRecentHistory] = useState<SearchHistoryItem[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [users, setUsers] = useState<SearchUser[]>([]);
@@ -105,6 +165,7 @@ export default function ExploreScreen() {
       const { ok, data } = await apiFetch<{
         posts?: ExplorePost[];
         nextCursor?: string | null;
+        trendingTags?: TrendingTag[];
       }>(`/api/explore?${qs.toString()}`);
       if (ok && Array.isArray(data.posts)) {
         if (cursor) {
@@ -115,6 +176,9 @@ export default function ExploreScreen() {
         } else {
           setPosts(data.posts);
           void setLocalCache("explore_posts", data.posts);
+          if (Array.isArray(data.trendingTags)) {
+            setTrendingTags(data.trendingTags);
+          }
         }
         setNextCursor(data.nextCursor ?? null);
       }
@@ -123,6 +187,15 @@ export default function ExploreScreen() {
       setRefreshing(false);
       setLoadingMore(false);
       loadingMoreRef.current = false;
+    }
+  }, []);
+
+  const loadHistory = useCallback(async () => {
+    const { ok, data } = await apiFetch<{ history?: SearchHistoryItem[] }>(
+      "/api/search/history"
+    );
+    if (ok && Array.isArray(data.history)) {
+      setRecentHistory(data.history);
     }
   }, []);
 
@@ -139,6 +212,12 @@ export default function ExploreScreen() {
       mounted = false;
     };
   }, [loadExplore]);
+
+  useEffect(() => {
+    if (searchFocused && query.trim().length === 0) {
+      void loadHistory();
+    }
+  }, [searchFocused, query, loadHistory]);
 
   useEffect(() => {
     let active = true;
@@ -167,23 +246,63 @@ export default function ExploreScreen() {
     };
   }, [query]);
 
+  const recordHistory = (payload: {
+    query: string;
+    targetId?: string;
+    type: "user" | "hashtag" | "text";
+  }) => {
+    apiFetch("/api/search/history", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }).catch(() => {});
+  };
+
+  const removeHistoryItem = async (id: string) => {
+    setRecentHistory((prev) => prev.filter((item) => item.id !== id));
+    await apiFetch(`/api/search/history?id=${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  };
+
+  const clearAllHistory = async () => {
+    setRecentHistory([]);
+    await apiFetch("/api/search/history", { method: "DELETE" });
+  };
+
+  const handleCancelSearch = () => {
+    setQuery("");
+    setSearchFocused(false);
+    Keyboard.dismiss();
+  };
+
   const bottomPad = Math.max(108, insets.bottom + 96);
+  const showRecent = searchFocused && query.trim().length === 0;
 
   return (
     <View style={[styles.container, { backgroundColor: theme.bg, paddingTop: insets.top }]}>
-      <View style={[styles.searchBar, { backgroundColor: theme.secondaryBg }]}>
-        <Ionicons name="search" size={18} color={theme.secondaryText} />
-        <TextInput
-          style={[styles.input, { color: theme.text }]}
-          placeholder={t.searchPlaceholder}
-          placeholderTextColor={theme.secondaryText}
-          value={query}
-          onChangeText={setQuery}
-          autoCapitalize="none"
-        />
-        {query.length > 0 && (
-          <TouchableOpacity onPress={() => setQuery("")}>
-            <Ionicons name="close-circle" size={18} color={theme.secondaryText} />
+      <View style={styles.searchHeaderRow}>
+        <View style={[styles.searchBar, { backgroundColor: theme.secondaryBg, flex: 1 }]}>
+          <Ionicons name="search" size={18} color={theme.secondaryText} />
+          <TextInput
+            style={[styles.input, { color: theme.text }]}
+            placeholder={t.searchPlaceholder}
+            placeholderTextColor={theme.secondaryText}
+            value={query}
+            onChangeText={setQuery}
+            onFocus={() => setSearchFocused(true)}
+            autoCapitalize="none"
+          />
+          {query.length > 0 && (
+            <TouchableOpacity onPress={() => setQuery("")}>
+              <Ionicons name="close-circle" size={18} color={theme.secondaryText} />
+            </TouchableOpacity>
+          )}
+        </View>
+        {searchFocused && (
+          <TouchableOpacity onPress={handleCancelSearch} style={styles.cancelBtn}>
+            <Text style={{ color: theme.text, fontSize: 14, fontWeight: "500" }}>
+              {t.cancel}
+            </Text>
           </TouchableOpacity>
         )}
       </View>
@@ -208,7 +327,10 @@ export default function ExploreScreen() {
                   <TouchableOpacity
                     key={tg.id}
                     style={styles.userRow}
-                    onPress={() => router.push(`/tag/${encodeURIComponent(tg.name)}`)}
+                    onPress={() => {
+                      recordHistory({ query: tg.name, type: "hashtag" });
+                      router.push(`/tag/${encodeURIComponent(tg.name)}`);
+                    }}
                   >
                     <View
                       style={[
@@ -238,7 +360,14 @@ export default function ExploreScreen() {
             return (
               <TouchableOpacity
                 style={styles.userRow}
-                onPress={() => router.push(`/user/${encodeURIComponent(item.username)}`)}
+                onPress={() => {
+                  recordHistory({
+                    query: item.username,
+                    targetId: item.id,
+                    type: "user",
+                  });
+                  router.push(`/user/${encodeURIComponent(item.username)}`);
+                }}
               >
                 {uri ? (
                   <Image source={{ uri }} style={styles.avatar} />
@@ -249,6 +378,90 @@ export default function ExploreScreen() {
                   <Text style={[styles.username, { color: theme.text }]}>{item.username}</Text>
                   <Text style={{ color: theme.secondaryText, fontSize: 13 }}>{item.fullName}</Text>
                 </View>
+              </TouchableOpacity>
+            );
+          }}
+        />
+      ) : showRecent ? (
+        <FlatList
+          data={recentHistory}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingBottom: bottomPad }}
+          keyExtractor={(item) => item.id}
+          ListHeaderComponent={
+            <View style={styles.recentHeader}>
+              <Text style={[styles.recentTitle, { color: theme.text }]}>{l.recent}</Text>
+              {recentHistory.length > 0 && (
+                <TouchableOpacity onPress={clearAllHistory}>
+                  <Text style={{ color: theme.primary, fontSize: 13, fontWeight: "600" }}>
+                    {l.clearAll}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          }
+          ListEmptyComponent={
+            <View style={styles.empty}>
+              <Text style={{ color: theme.secondaryText }}>{l.noRecentSearches}</Text>
+            </View>
+          }
+          renderItem={({ item }) => {
+            const userAvatar = resolveMediaUrl(item.user?.avatarUrl);
+            const isTag = item.type === "hashtag";
+            return (
+              <TouchableOpacity
+                style={styles.userRow}
+                onPress={() => {
+                  if (item.type === "user" && item.user?.username) {
+                    router.push(`/user/${encodeURIComponent(item.user.username)}`);
+                  } else if (isTag) {
+                    router.push(`/tag/${encodeURIComponent(item.query.replace(/^#/, ""))}`);
+                  } else {
+                    setQuery(item.query);
+                  }
+                }}
+              >
+                {item.type === "user" && userAvatar ? (
+                  <Image source={{ uri: userAvatar }} style={styles.avatar} />
+                ) : (
+                  <View
+                    style={[
+                      styles.avatar,
+                      {
+                        backgroundColor: theme.secondaryBg,
+                        justifyContent: "center",
+                        alignItems: "center",
+                      },
+                    ]}
+                  >
+                    {isTag ? (
+                      <Text style={{ color: theme.text, fontSize: 18, fontWeight: "700" }}>#</Text>
+                    ) : (
+                      <Ionicons name="search" size={18} color={theme.secondaryText} />
+                    )}
+                  </View>
+                )}
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.username, { color: theme.text }]} numberOfLines={1}>
+                    {isTag
+                      ? `#${item.query.replace(/^#/, "")}`
+                      : item.user?.username || item.query}
+                  </Text>
+                  {item.user?.fullName ? (
+                    <Text
+                      style={{ color: theme.secondaryText, fontSize: 13 }}
+                      numberOfLines={1}
+                    >
+                      {item.user.fullName}
+                    </Text>
+                  ) : null}
+                </View>
+                <TouchableOpacity
+                  onPress={() => removeHistoryItem(item.id)}
+                  style={{ padding: 6 }}
+                >
+                  <Ionicons name="close" size={18} color={theme.secondaryText} />
+                </TouchableOpacity>
               </TouchableOpacity>
             );
           }}
@@ -274,6 +487,33 @@ export default function ExploreScreen() {
               void loadExplore(false, nextCursor);
             }
           }}
+          ListHeaderComponent={
+            trendingTags.length > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.tagStrip}
+              >
+                {trendingTags.map((tg) => (
+                  <TouchableOpacity
+                    key={tg.name}
+                    onPress={() => router.push(`/tag/${encodeURIComponent(tg.name)}`)}
+                    style={[
+                      styles.tagPill,
+                      {
+                        backgroundColor: theme.secondaryBg,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.tagPillText, { color: theme.text }]}>
+                      #{tg.name}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            ) : null
+          }
           ListFooterComponent={
             loadingMore ? (
               <View style={{ paddingVertical: 18, alignItems: "center" }}>
@@ -293,12 +533,24 @@ export default function ExploreScreen() {
           renderItem={({ item }) => {
             const firstMedia = item.media?.[0];
             const uri = resolveMediaUrl(firstMedia?.thumbnailUrl || firstMedia?.mediaUrl);
+            const isReel = item.type === "REEL" || firstMedia?.mediaType === "VIDEO";
+            const isCarousel =
+              !isReel && (item.type === "CAROUSEL" || (item.media?.length ?? 0) > 1);
+
             return (
-              <TouchableOpacity onPress={() => router.push(`/post/${item.id}`)}>
+              <TouchableOpacity
+                style={{ position: "relative" }}
+                onPress={() => router.push(`/post/${item.id}`)}
+              >
                 {uri ? (
                   <Image
                     source={{ uri }}
-                    style={{ width: tileSize, height: tileSize, borderWidth: 0.5, borderColor: theme.bg }}
+                    style={{
+                      width: tileSize,
+                      height: tileSize,
+                      borderWidth: 0.5,
+                      borderColor: theme.bg,
+                    }}
                   />
                 ) : (
                   <View
@@ -311,6 +563,16 @@ export default function ExploreScreen() {
                     }}
                   />
                 )}
+                {(isReel || isCarousel) && (
+                  <View pointerEvents="none" style={styles.tileBadge}>
+                    <Ionicons
+                      name={isReel ? "film" : "copy"}
+                      size={16}
+                      color="#ffffff"
+                      style={styles.tileBadgeIcon}
+                    />
+                  </View>
+                )}
               </TouchableOpacity>
             );
           }}
@@ -322,20 +584,71 @@ export default function ExploreScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  searchHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    gap: 10,
+  },
   searchBar: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    marginHorizontal: 14,
-    marginVertical: 10,
     paddingHorizontal: 12,
     height: 38,
     borderRadius: 10,
   },
+  cancelBtn: {
+    paddingVertical: 6,
+    paddingHorizontal: 2,
+  },
   input: { flex: 1, fontSize: 15 },
-  userRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10 },
+  tagStrip: {
+    paddingHorizontal: 14,
+    paddingBottom: 10,
+    gap: 8,
+  },
+  tagPill: {
+    paddingHorizontal: 13,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 0.5,
+  },
+  tagPillText: {
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  recentHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  recentTitle: {
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  userRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
   avatar: { width: 44, height: 44, borderRadius: 22 },
   username: { fontSize: 14, fontWeight: "600" },
+  tileBadge: {
+    position: "absolute",
+    top: 6,
+    right: 6,
+  },
+  tileBadgeIcon: {
+    textShadowColor: "rgba(0,0,0,0.65)",
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
+  },
   skeletonRow: { flexDirection: "row" },
   skeletonTile: { flex: 1, aspectRatio: 1, borderWidth: 0.5 },
   empty: { paddingTop: 100, alignItems: "center" },

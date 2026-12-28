@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import {
   View,
   Text,
@@ -14,14 +14,16 @@ import {
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { CameraView, useCameraPermissions } from "expo-camera";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { apiFetch } from "@/lib/api";
 import { uploadMediaNative } from "@/lib/upload";
 import { useTheme } from "@/context/ThemeContext";
+import type { MobileLocale } from "@/lib/i18n";
 
-type CreateMode = "post" | "story" | "reels";
+type CreateMode = "post" | "story" | "reels" | "live";
+type LiveAudience = "public" | "practice" | "close_friends";
 
 interface PickedAsset {
   uri: string;
@@ -29,18 +31,234 @@ interface PickedAsset {
   isVideo: boolean;
 }
 
+interface FilterPreset {
+  id: string;
+  label: string;
+  filterCss: string;
+  tintOverlay?: string;
+}
+
+interface StoryGradientPreset {
+  id: string;
+  label: string;
+  css: string;
+  swatchTop: string;
+  swatchBottom: string;
+}
+
 const STUDIO_BG = "#000000";
 const STUDIO_SURFACE = "#141414";
 const STUDIO_BORDER = "rgba(255,255,255,0.12)";
 const IG_BLUE = "#0095F6";
 
+const FILTER_PRESETS: FilterPreset[] = [
+  { id: "normal", label: "Normal", filterCss: "none" },
+  {
+    id: "clarendon",
+    label: "Clarendon",
+    filterCss: "contrast(1.2) saturate(1.35)",
+    tintOverlay: "rgba(127, 187, 227, 0.14)",
+  },
+  {
+    id: "gingham",
+    label: "Gingham",
+    filterCss: "brightness(1.05) hue-rotate(350deg)",
+    tintOverlay: "rgba(230, 230, 250, 0.16)",
+  },
+  {
+    id: "moon",
+    label: "Moon",
+    filterCss: "grayscale(1) contrast(1.1) brightness(1.1)",
+    tintOverlay: "rgba(160, 160, 160, 0.28)",
+  },
+  {
+    id: "lark",
+    label: "Lark",
+    filterCss: "contrast(0.9) brightness(1.15) saturate(1.1)",
+    tintOverlay: "rgba(242, 242, 242, 0.12)",
+  },
+  {
+    id: "reyes",
+    label: "Reyes",
+    filterCss: "sepia(0.22) brightness(1.1) contrast(0.85) saturate(0.75)",
+    tintOverlay: "rgba(239, 205, 173, 0.2)",
+  },
+  {
+    id: "juno",
+    label: "Juno",
+    filterCss: "sepia(0.15) contrast(1.15) brightness(1.1) saturate(1.4)",
+    tintOverlay: "rgba(255, 220, 160, 0.14)",
+  },
+  {
+    id: "aden",
+    label: "Aden",
+    filterCss: "hue-rotate(340deg) contrast(0.9) saturate(0.85) brightness(1.2)",
+    tintOverlay: "rgba(190, 120, 180, 0.16)",
+  },
+];
+
+const STORY_GRADIENTS: StoryGradientPreset[] = [
+  {
+    id: "none",
+    label: "None",
+    css: "",
+    swatchTop: "#1f1f1f",
+    swatchBottom: "#141414",
+  },
+  {
+    id: "sunset",
+    label: "Sunset",
+    css: "linear-gradient(135deg, #f9ce34, #ee2a7b, #6228d7)",
+    swatchTop: "#f9ce34",
+    swatchBottom: "#ee2a7b",
+  },
+  {
+    id: "ocean",
+    label: "Ocean",
+    css: "linear-gradient(135deg, #2193b0, #6dd5ed)",
+    swatchTop: "#2193b0",
+    swatchBottom: "#6dd5ed",
+  },
+  {
+    id: "forest",
+    label: "Forest",
+    css: "linear-gradient(135deg, #11998e, #38ef7d)",
+    swatchTop: "#11998e",
+    swatchBottom: "#38ef7d",
+  },
+  {
+    id: "midnight",
+    label: "Midnight",
+    css: "linear-gradient(135deg, #232526, #414345)",
+    swatchTop: "#232526",
+    swatchBottom: "#414345",
+  },
+  {
+    id: "berry",
+    label: "Berry",
+    css: "linear-gradient(135deg, #8e2de2, #4a00e0)",
+    swatchTop: "#8e2de2",
+    swatchBottom: "#4a00e0",
+  },
+];
+
+const LOCAL_STRINGS: Record<
+  MobileLocale,
+  {
+    liveTab: string;
+    liveTitle: string;
+    livePreviewNotice: string;
+    cameraOn: string;
+    cameraOff: string;
+    toggleCamera: string;
+    audiencePublic: string;
+    audiencePractice: string;
+    audienceCloseFriends: string;
+    startLivePreview: string;
+    livePreviewStarted: string;
+    filtersLabel: string;
+    audioPlaceholder: string;
+    storyBgLabel: string;
+  }
+> = {
+  "zh-CN": {
+    liveTab: "直播",
+    liveTitle: "直播预览",
+    livePreviewNotice: "当前为直播预览模式：可测试镜头与受众设置，不会对外推流。",
+    cameraOn: "预览镜头已开启",
+    cameraOff: "点击下方按钮开启预览镜头",
+    toggleCamera: "切换镜头预览",
+    audiencePublic: "公开",
+    audiencePractice: "练习模式",
+    audienceCloseFriends: "挚友",
+    startLivePreview: "开始直播预览",
+    livePreviewStarted: "直播预览已就绪（仅本地预览，未推流）。",
+    filtersLabel: "滤镜",
+    audioPlaceholder: "添加音频名称（例如：原声）...",
+    storyBgLabel: "快拍背景渐变",
+  },
+  "zh-TW": {
+    liveTab: "直播",
+    liveTitle: "直播預覽",
+    livePreviewNotice: "目前為直播預覽模式：可測試鏡頭與觀眾設定，不會對外串流。",
+    cameraOn: "預覽鏡頭已開啟",
+    cameraOff: "點擊下方按鈕開啟預覽鏡頭",
+    toggleCamera: "切換鏡頭預覽",
+    audiencePublic: "公開",
+    audiencePractice: "練習模式",
+    audienceCloseFriends: "摯友",
+    startLivePreview: "開始直播預覽",
+    livePreviewStarted: "直播預覽已就緒（僅本機預覽，未串流）。",
+    filtersLabel: "濾鏡",
+    audioPlaceholder: "新增音訊名稱（例如：原聲）...",
+    storyBgLabel: "限時動態背景漸層",
+  },
+  en: {
+    liveTab: "LIVE",
+    liveTitle: "Live Preview",
+    livePreviewNotice: "Live preview mode: test camera & audience settings locally without broadcasting.",
+    cameraOn: "Camera preview active",
+    cameraOff: "Tap below to enable live camera preview",
+    toggleCamera: "Toggle Camera",
+    audiencePublic: "Public",
+    audiencePractice: "Practice",
+    audienceCloseFriends: "Close Friends",
+    startLivePreview: "Start Live Preview",
+    livePreviewStarted: "Live preview is active (local preview only, no broadcast).",
+    filtersLabel: "Filters",
+    audioPlaceholder: "Add audio name (e.g. Original audio)...",
+    storyBgLabel: "Story Background Gradient",
+  },
+  ja: {
+    liveTab: "ライブ",
+    liveTitle: "ライブプレビュー",
+    livePreviewNotice: "ライブプレビューモード：配信せずにカメラと公開範囲をテストできます。",
+    cameraOn: "カメラプレビュー中",
+    cameraOff: "下のボタンでカメラプレビューを開始",
+    toggleCamera: "カメラ切替",
+    audiencePublic: "公開",
+    audiencePractice: "練習",
+    audienceCloseFriends: "親しい友達",
+    startLivePreview: "ライブプレビュー開始",
+    livePreviewStarted: "ライブプレビューを開始しました（ローカルのみ）。",
+    filtersLabel: "フィルター",
+    audioPlaceholder: "音源名を追加（例：オリジナル音源）...",
+    storyBgLabel: "ストーリーズ背景グラデーション",
+  },
+  ko: {
+    liveTab: "라이브",
+    liveTitle: "라이브 미리보기",
+    livePreviewNotice: "라이브 미리보기 모드: 실제 송출 없이 카메라와 공개 대상을 테스트할 수 있습니다.",
+    cameraOn: "카메라 미리보기 켜짐",
+    cameraOff: "아래 버튼을 눌러 카메라 미리보기를 켜세요",
+    toggleCamera: "카메라 전환",
+    audiencePublic: "전체 공개",
+    audiencePractice: "연습 모드",
+    audienceCloseFriends: "친한 친구",
+    startLivePreview: "라이브 미리보기 시작",
+    livePreviewStarted: "라이브 미리보기가 준비되었습니다 (로컬 전용).",
+    filtersLabel: "필터",
+    audioPlaceholder: "오디오 이름 추가 (예: 원본 오디오)...",
+    storyBgLabel: "스토리 배경 그라데이션",
+  },
+};
+
+function parseCreateMode(raw: string | undefined): CreateMode {
+  if (raw === "story" || raw === "reels" || raw === "live" || raw === "post") {
+    return raw;
+  }
+  return "post";
+}
+
 export default function CreatePostScreen() {
   const router = useRouter();
-  const { t } = useTheme();
+  const { mode: initialModeParam } = useLocalSearchParams<{ mode?: string }>();
+  const { t, locale } = useTheme();
+  const l = LOCAL_STRINGS[locale] || LOCAL_STRINGS.en;
   const insets = useSafeAreaInsets();
   const { width: screenW } = useWindowDimensions();
 
-  const [mode, setMode] = useState<CreateMode>("post");
+  const [mode, setMode] = useState<CreateMode>(() => parseCreateMode(initialModeParam));
   const [step, setStep] = useState<"select" | "details">("select");
   const [assets, setAssets] = useState<PickedAsset[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -48,7 +266,12 @@ export default function CreatePostScreen() {
   const [aspectRatio, setAspectRatio] = useState<"1:1" | "4:5" | "16:9">("1:1");
   const [caption, setCaption] = useState("");
   const [location, setLocation] = useState("");
+  const [audioName, setAudioName] = useState("");
+  const [selectedFilterId, setSelectedFilterId] = useState("normal");
+  const [selectedGradientId, setSelectedGradientId] = useState("none");
   const [submitting, setSubmitting] = useState(false);
+
+  // Native camera modal state
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraFacing, setCameraFacing] = useState<"back" | "front">("back");
   const [cameraFlash, setCameraFlash] = useState<"off" | "on">("off");
@@ -56,7 +279,24 @@ export default function CreatePostScreen() {
   const [camPerm, requestCamPerm] = useCameraPermissions();
   const cameraRef = useRef<CameraView>(null);
 
+  // Live preview state
+  const [liveCameraEnabled, setLiveCameraEnabled] = useState(false);
+  const [liveFacing, setLiveFacing] = useState<"front" | "back">("front");
+  const [liveAudience, setLiveAudience] = useState<LiveAudience>("public");
+
+  useEffect(() => {
+    if (initialModeParam) {
+      const parsed = parseCreateMode(initialModeParam);
+      setMode(parsed);
+      setStep("select");
+    }
+  }, [initialModeParam]);
+
   const activeAsset = assets[activeIndex] ?? assets[0] ?? null;
+  const activeFilter =
+    FILTER_PRESETS.find((f) => f.id === selectedFilterId) ?? FILTER_PRESETS[0];
+  const activeGradient =
+    STORY_GRADIENTS.find((g) => g.id === selectedGradientId) ?? STORY_GRADIENTS[0];
   const tileSize = screenW / 4;
 
   const pickMedia = async (forceMulti = false) => {
@@ -132,6 +372,38 @@ export default function CreatePostScreen() {
     setCameraOpen(true);
   };
 
+  const toggleLiveCamera = async () => {
+    if (liveCameraEnabled) {
+      setLiveCameraEnabled(false);
+      return;
+    }
+    if (!camPerm?.granted) {
+      const res = await requestCamPerm();
+      if (!res.granted) {
+        Alert.alert(t.permissionTitle, t.cameraPermissionRequired);
+        return;
+      }
+    }
+    setLiveCameraEnabled(true);
+  };
+
+  const cycleLiveAudience = () => {
+    setLiveAudience((prev) =>
+      prev === "public"
+        ? "practice"
+        : prev === "practice"
+        ? "close_friends"
+        : "public"
+    );
+  };
+
+  const liveAudienceLabel =
+    liveAudience === "public"
+      ? l.audiencePublic
+      : liveAudience === "practice"
+      ? l.audiencePractice
+      : l.audienceCloseFriends;
+
   const handleCaptureNative = async () => {
     if (!cameraRef.current || capturing) return;
     setCapturing(true);
@@ -169,11 +441,15 @@ export default function CreatePostScreen() {
       setStep("select");
       return;
     }
+    setLiveCameraEnabled(false);
     router.replace("/(tabs)");
   };
 
   const handleModeSwitch = (nextMode: CreateMode) => {
     setMode(nextMode);
+    if (nextMode !== "live") {
+      setLiveCameraEnabled(false);
+    }
     if (nextMode !== "post") {
       setMultiSelect(false);
       setAssets((prev) => prev.slice(0, 1));
@@ -197,6 +473,7 @@ export default function CreatePostScreen() {
             mediaUrl: first.url,
             mediaType: first.mediaType,
             caption: caption.trim() || undefined,
+            bgGradient: activeGradient.css || undefined,
           }),
         });
         if (!ok) throw new Error(data.error || t.storyPublishFailed);
@@ -207,16 +484,22 @@ export default function CreatePostScreen() {
             : uploadedList.length > 1
               ? "CAROUSEL"
               : "POST";
+        const filterCssValue =
+          activeFilter.filterCss && activeFilter.filterCss !== "none"
+            ? activeFilter.filterCss
+            : undefined;
         const { ok, data } = await apiFetch<{ error?: string }>("/api/posts", {
           method: "POST",
           body: JSON.stringify({
             type: postType,
             caption: caption.trim(),
             location: location.trim() || undefined,
+            audioName: mode === "reels" && audioName.trim() ? audioName.trim() : undefined,
             aspectRatio: mode === "reels" ? "9:16" : aspectRatio,
             media: uploadedList.map((u) => ({
               mediaUrl: u.url,
               mediaType: u.mediaType,
+              filterCss: filterCssValue,
             })),
           }),
         });
@@ -227,6 +510,9 @@ export default function CreatePostScreen() {
       setActiveIndex(0);
       setCaption("");
       setLocation("");
+      setAudioName("");
+      setSelectedFilterId("normal");
+      setSelectedGradientId("none");
       setStep("select");
       router.replace("/(tabs)");
     } catch (err) {
@@ -240,7 +526,136 @@ export default function CreatePostScreen() {
   };
 
   const headerTitle =
-    mode === "story" ? t.story : mode === "reels" ? t.reels : t.newPost;
+    mode === "story"
+      ? t.story
+      : mode === "reels"
+      ? t.reels
+      : mode === "live"
+      ? l.liveTitle
+      : t.newPost;
+
+  const renderBottomModePill = () => (
+    <View
+      pointerEvents="box-none"
+      style={[
+        styles.modeSwitcherWrap,
+        { bottom: Math.max(16, insets.bottom + 12) },
+      ]}
+    >
+      <View style={styles.modePill}>
+        {(
+          [
+            { key: "post", label: t.postTab },
+            { key: "story", label: t.story },
+            { key: "reels", label: "REELS" },
+            { key: "live", label: l.liveTab },
+          ] as const
+        ).map((item) => {
+          const active = mode === item.key;
+          return (
+            <TouchableOpacity
+              key={item.key}
+              activeOpacity={0.8}
+              onPress={() => handleModeSwitch(item.key)}
+              style={[styles.modePillBtn, active && styles.modePillBtnActive]}
+            >
+              <Text
+                style={[
+                  styles.modePillText,
+                  active && styles.modePillTextActive,
+                ]}
+              >
+                {item.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    </View>
+  );
+
+  // Dark Live Preview Screen
+  if (mode === "live") {
+    return (
+      <View style={styles.screen}>
+        <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
+          <TouchableOpacity style={styles.iconBtn} onPress={handleClose}>
+            <Ionicons name="close" size={28} color="#ffffff" />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={cycleLiveAudience}
+            style={styles.audiencePillBtn}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="people-outline" size={15} color="#ffffff" />
+            <Text style={styles.audiencePillText}>{liveAudienceLabel}</Text>
+            <Ionicons name="chevron-down" size={14} color="rgba(255,255,255,0.75)" />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.iconBtn}
+            onPress={() => setLiveFacing((f) => (f === "front" ? "back" : "front"))}
+          >
+            <Ionicons name="camera-reverse-outline" size={24} color="#ffffff" />
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.livePreviewCanvas}>
+          {liveCameraEnabled && camPerm?.granted ? (
+            <CameraView style={StyleSheet.absoluteFillObject} facing={liveFacing} />
+          ) : (
+            <View style={styles.livePlaceholder}>
+              <View style={styles.liveIconCircle}>
+                <Ionicons name="radio-outline" size={38} color="#ffffff" />
+              </View>
+              <Text style={styles.livePlaceholderTitle}>{l.liveTitle}</Text>
+              <Text style={styles.livePlaceholderSub}>
+                {liveCameraEnabled ? l.cameraOn : l.cameraOff}
+              </Text>
+            </View>
+          )}
+
+          {/* Top Live Notice Banner */}
+          <View style={styles.liveNoticeBanner}>
+            <Ionicons name="information-circle-outline" size={16} color="#ffd60a" />
+            <Text style={styles.liveNoticeText}>{l.livePreviewNotice}</Text>
+          </View>
+
+          {/* Bottom Controls above Mode Pill */}
+          <View
+            style={[
+              styles.liveControlsWrap,
+              { bottom: Math.max(82, insets.bottom + 78) },
+            ]}
+          >
+            <TouchableOpacity
+              style={styles.liveToggleBtn}
+              onPress={toggleLiveCamera}
+              activeOpacity={0.8}
+            >
+              <Ionicons
+                name={liveCameraEnabled ? "videocam" : "videocam-off-outline"}
+                size={20}
+                color="#ffffff"
+              />
+              <Text style={styles.liveToggleText}>{l.toggleCamera}</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.liveGoBtn}
+              activeOpacity={0.85}
+              onPress={() => Alert.alert(l.liveTitle, l.livePreviewStarted)}
+            >
+              <View style={styles.liveGoInner}>
+                <Ionicons name="radio" size={26} color="#ffffff" />
+              </View>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {renderBottomModePill()}
+      </View>
+    );
+  }
 
   if (step === "details") {
     return (
@@ -273,10 +688,28 @@ export default function CreatePostScreen() {
         >
           <View style={styles.detailsPreviewRow}>
             {activeAsset ? (
-              <Image
-                source={{ uri: activeAsset.uri }}
-                style={styles.detailsThumb}
-              />
+              <View
+                style={[
+                  styles.detailsThumbWrap,
+                  mode === "story" && activeGradient.css
+                    ? { backgroundColor: activeGradient.swatchTop, padding: 3 }
+                    : null,
+                ]}
+              >
+                <Image
+                  source={{ uri: activeAsset.uri }}
+                  style={styles.detailsThumb}
+                />
+                {mode !== "story" && activeFilter.tintOverlay ? (
+                  <View
+                    pointerEvents="none"
+                    style={[
+                      StyleSheet.absoluteFillObject,
+                      { backgroundColor: activeFilter.tintOverlay, borderRadius: 8 },
+                    ]}
+                  />
+                ) : null}
+              </View>
             ) : null}
             <TextInput
               style={styles.captionInput}
@@ -287,6 +720,142 @@ export default function CreatePostScreen() {
               onChangeText={setCaption}
             />
           </View>
+
+          {/* Filter Preset Selector Strip (Post & Reels) */}
+          {mode !== "story" && (
+            <View style={styles.sectionBlock}>
+              <Text style={styles.sectionLabel}>{l.filtersLabel}</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.filterStrip}
+              >
+                {FILTER_PRESETS.map((preset) => {
+                  const active = selectedFilterId === preset.id;
+                  return (
+                    <TouchableOpacity
+                      key={preset.id}
+                      onPress={() => setSelectedFilterId(preset.id)}
+                      style={styles.filterItem}
+                      activeOpacity={0.8}
+                    >
+                      <View
+                        style={[
+                          styles.filterThumbBox,
+                          active && styles.filterThumbBoxActive,
+                        ]}
+                      >
+                        {activeAsset ? (
+                          <Image
+                            source={{ uri: activeAsset.uri }}
+                            style={styles.filterThumbImg}
+                          />
+                        ) : (
+                          <View
+                            style={[
+                              styles.filterThumbImg,
+                              { backgroundColor: STUDIO_SURFACE },
+                            ]}
+                          />
+                        )}
+                        {preset.tintOverlay ? (
+                          <View
+                            pointerEvents="none"
+                            style={[
+                              StyleSheet.absoluteFillObject,
+                              { backgroundColor: preset.tintOverlay },
+                            ]}
+                          />
+                        ) : null}
+                      </View>
+                      <Text
+                        style={[
+                          styles.filterLabel,
+                          active && styles.filterLabelActive,
+                        ]}
+                      >
+                        {preset.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          )}
+
+          {/* Audio Name Input for Reels */}
+          {mode === "reels" && (
+            <View style={styles.iconInputWrap}>
+              <Ionicons
+                name="musical-notes-outline"
+                size={18}
+                color="rgba(255,255,255,0.7)"
+              />
+              <TextInput
+                style={styles.iconInput}
+                placeholder={l.audioPlaceholder}
+                placeholderTextColor="rgba(255,255,255,0.45)"
+                value={audioName}
+                onChangeText={setAudioName}
+                maxLength={120}
+              />
+            </View>
+          )}
+
+          {/* Story Background Gradient Selector */}
+          {mode === "story" && (
+            <View style={styles.sectionBlock}>
+              <Text style={styles.sectionLabel}>{l.storyBgLabel}</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.gradientStrip}
+              >
+                {STORY_GRADIENTS.map((grad) => {
+                  const active = selectedGradientId === grad.id;
+                  return (
+                    <TouchableOpacity
+                      key={grad.id}
+                      onPress={() => setSelectedGradientId(grad.id)}
+                      style={styles.gradientItem}
+                      activeOpacity={0.8}
+                    >
+                      <View
+                        style={[
+                          styles.gradientSwatch,
+                          { backgroundColor: grad.swatchTop },
+                          active && styles.gradientSwatchActive,
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.gradientSwatchHalf,
+                            { backgroundColor: grad.swatchBottom },
+                          ]}
+                        />
+                        {grad.id === "none" && (
+                          <Ionicons
+                            name="ban-outline"
+                            size={18}
+                            color="rgba(255,255,255,0.6)"
+                            style={{ position: "absolute" }}
+                          />
+                        )}
+                      </View>
+                      <Text
+                        style={[
+                          styles.filterLabel,
+                          active && styles.filterLabelActive,
+                        ]}
+                      >
+                        {grad.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          )}
 
           {mode !== "story" && (
             <TextInput
@@ -632,43 +1201,8 @@ export default function CreatePostScreen() {
         </View>
       </ScrollView>
 
-      {/* Floating Bottom Dark Pill Switcher: 帖子 / 快拍 / REELS */}
-      <View
-        pointerEvents="box-none"
-        style={[
-          styles.modeSwitcherWrap,
-          { bottom: Math.max(16, insets.bottom + 12) },
-        ]}
-      >
-        <View style={styles.modePill}>
-          {(
-            [
-              { key: "post", label: t.postTab },
-              { key: "story", label: t.story },
-              { key: "reels", label: "REELS" },
-            ] as const
-          ).map((item) => {
-            const active = mode === item.key;
-            return (
-              <TouchableOpacity
-                key={item.key}
-                activeOpacity={0.8}
-                onPress={() => handleModeSwitch(item.key)}
-                style={[styles.modePillBtn, active && styles.modePillBtnActive]}
-              >
-                <Text
-                  style={[
-                    styles.modePillText,
-                    active && styles.modePillTextActive,
-                  ]}
-                >
-                  {item.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-      </View>
+      {/* Floating Bottom Dark Pill Switcher: 帖子 | 快拍 | REELS | 直播 */}
+      {renderBottomModePill()}
     </View>
   );
 }
@@ -903,7 +1437,7 @@ const styles = StyleSheet.create({
     borderColor: "rgba(255,255,255,0.14)",
   },
   modePillBtn: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 13,
     paddingVertical: 8,
     borderRadius: 20,
   },
@@ -912,13 +1446,126 @@ const styles = StyleSheet.create({
   },
   modePillText: {
     color: "rgba(255,255,255,0.55)",
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: "700",
     letterSpacing: 0.4,
   },
   modePillTextActive: {
     color: "#ffffff",
   },
+  // Live Preview styles
+  audiencePillBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "rgba(255,255,255,0.14)",
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 18,
+  },
+  audiencePillText: {
+    color: "#ffffff",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  livePreviewCanvas: {
+    flex: 1,
+    backgroundColor: "#0c0c0e",
+    position: "relative",
+    overflow: "hidden",
+    borderRadius: 16,
+    marginHorizontal: 6,
+    marginBottom: 8,
+  },
+  livePlaceholder: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: 32,
+    gap: 10,
+  },
+  liveIconCircle: {
+    width: 78,
+    height: 78,
+    borderRadius: 39,
+    backgroundColor: "rgba(255,255,255,0.1)",
+    justifyContent: "center",
+    alignItems: "center",
+    marginBottom: 4,
+  },
+  livePlaceholderTitle: {
+    color: "#ffffff",
+    fontSize: 18,
+    fontWeight: "700",
+  },
+  livePlaceholderSub: {
+    color: "rgba(255,255,255,0.65)",
+    fontSize: 14,
+    textAlign: "center",
+  },
+  liveNoticeBanner: {
+    position: "absolute",
+    top: 14,
+    left: 14,
+    right: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "rgba(0,0,0,0.62)",
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 12,
+    borderWidth: 0.5,
+    borderColor: "rgba(255,255,255,0.16)",
+  },
+  liveNoticeText: {
+    flex: 1,
+    color: "rgba(255,255,255,0.88)",
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  liveControlsWrap: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    alignItems: "center",
+    gap: 16,
+  },
+  liveToggleBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    backgroundColor: "rgba(28,28,30,0.85)",
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 20,
+    borderWidth: 0.5,
+    borderColor: "rgba(255,255,255,0.2)",
+  },
+  liveToggleText: {
+    color: "#ffffff",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  liveGoBtn: {
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    borderWidth: 4,
+    borderColor: "#ffffff",
+    padding: 5,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  liveGoInner: {
+    width: "100%",
+    height: "100%",
+    borderRadius: 34,
+    backgroundColor: "#ed4956",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  // Details styles
   detailsBody: {
     padding: 16,
     gap: 14,
@@ -931,10 +1578,17 @@ const styles = StyleSheet.create({
     borderBottomColor: STUDIO_BORDER,
     paddingBottom: 14,
   },
-  detailsThumb: {
+  detailsThumbWrap: {
     width: 72,
     height: 72,
     borderRadius: 8,
+    overflow: "hidden",
+    backgroundColor: STUDIO_SURFACE,
+  },
+  detailsThumb: {
+    width: "100%",
+    height: "100%",
+    borderRadius: 6,
     backgroundColor: STUDIO_SURFACE,
   },
   captionInput: {
@@ -943,6 +1597,91 @@ const styles = StyleSheet.create({
     color: "#ffffff",
     fontSize: 15,
     textAlignVertical: "top",
+  },
+  sectionBlock: {
+    gap: 8,
+  },
+  sectionLabel: {
+    color: "rgba(255,255,255,0.75)",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  filterStrip: {
+    gap: 10,
+    paddingVertical: 2,
+  },
+  filterItem: {
+    alignItems: "center",
+    gap: 5,
+  },
+  filterThumbBox: {
+    width: 64,
+    height: 64,
+    borderRadius: 10,
+    overflow: "hidden",
+    borderWidth: 2,
+    borderColor: "transparent",
+  },
+  filterThumbBoxActive: {
+    borderColor: IG_BLUE,
+  },
+  filterThumbImg: {
+    width: "100%",
+    height: "100%",
+  },
+  filterLabel: {
+    color: "rgba(255,255,255,0.65)",
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  filterLabelActive: {
+    color: "#ffffff",
+  },
+  gradientStrip: {
+    gap: 12,
+    paddingVertical: 2,
+  },
+  gradientItem: {
+    alignItems: "center",
+    gap: 5,
+  },
+  gradientSwatch: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    overflow: "hidden",
+    borderWidth: 2,
+    borderColor: "rgba(255,255,255,0.2)",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  gradientSwatchActive: {
+    borderColor: IG_BLUE,
+    borderWidth: 2.5,
+  },
+  gradientSwatchHalf: {
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: "50%",
+    opacity: 0.85,
+  },
+  iconInputWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    height: 46,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: STUDIO_BORDER,
+    backgroundColor: STUDIO_SURFACE,
+    paddingHorizontal: 14,
+  },
+  iconInput: {
+    flex: 1,
+    color: "#ffffff",
+    fontSize: 15,
   },
   locationInput: {
     height: 46,

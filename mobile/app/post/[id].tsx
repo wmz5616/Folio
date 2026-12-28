@@ -12,24 +12,31 @@ import {
   Alert,
   ScrollView,
   RefreshControl,
+  Animated,
+  Modal,
+  Pressable,
   useWindowDimensions,
 } from "react-native";
 import { useLocalSearchParams, useRouter, Stack } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import { Video, ResizeMode } from "expo-av";
 import * as Haptics from "expo-haptics";
 import { apiFetch, resolveMediaUrl } from "@/lib/api";
+import { formatRelativeTime } from "@/lib/i18n";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
+import { SharePostSheet } from "@/components/SharePostSheet";
 
 interface CommentRow {
   id: string;
   parentId?: string | null;
   content: string;
+  createdAt?: string;
   likeCount: number;
   isLiked: boolean;
   replyCount?: number;
-  author: { id: string; username: string; avatarUrl: string };
+  author: { id: string; username: string; avatarUrl: string; isVerified?: boolean };
   replies?: CommentRow[];
 }
 
@@ -37,11 +44,17 @@ interface PostDetail {
   id: string;
   caption: string | null;
   location: string | null;
+  createdAt?: string;
   likeCount: number;
   isLiked: boolean;
   isBookmarked: boolean;
-  author: { id: string; username: string; avatarUrl: string };
-  media: Array<{ id: string; mediaUrl: string; thumbnailUrl?: string | null }>;
+  author: { id: string; username: string; avatarUrl: string; isVerified?: boolean };
+  media: Array<{
+    id: string;
+    mediaUrl: string;
+    thumbnailUrl?: string | null;
+    mediaType?: "IMAGE" | "VIDEO";
+  }>;
 }
 
 const TOKEN_REGEX = /(#[a-zA-Z0-9_\u4e00-\u9fa5]+|@[a-zA-Z0-9._]+)/g;
@@ -88,7 +101,7 @@ export default function PostDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { user } = useAuth();
-  const { theme, t } = useTheme();
+  const { theme, t, locale } = useTheme();
   const insets = useSafeAreaInsets();
   const { width: W } = useWindowDimensions();
   const [post, setPost] = useState<PostDetail | null>(null);
@@ -98,35 +111,96 @@ export default function PostDetailScreen() {
   const [replyTarget, setReplyTarget] = useState<{ parentId: string; username: string } | null>(null);
   const [editing, setEditing] = useState(false);
   const [editCaption, setEditCaption] = useState("");
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [slideIdx, setSlideIdx] = useState(0);
+  const [muted, setMuted] = useState(false);
+  const [paused, setPaused] = useState(false);
+
   const inputRef = useRef<TextInput>(null);
   const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastTapRef = useRef(0);
+  const tapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const heartScale = useRef(new Animated.Value(0)).current;
+  const heartOpacity = useRef(new Animated.Value(0)).current;
 
-  const load = useCallback(async (isRefresh = false) => {
-    if (!id) return;
-    if (isRefresh) setRefreshing(true);
-    try {
-      const [pRes, cRes] = await Promise.all([
-        apiFetch<{ post?: PostDetail }>(`/api/posts/${id}`),
-        apiFetch<{ comments?: CommentRow[] }>(`/api/posts/${id}/comments`),
-      ]);
-      if (pRes.ok && pRes.data.post) {
-        setPost(pRes.data.post);
-        setEditCaption(pRes.data.post.caption || "");
+  const load = useCallback(
+    async (isRefresh = false) => {
+      if (!id) return;
+      if (isRefresh) setRefreshing(true);
+      try {
+        const [pRes, cRes] = await Promise.all([
+          apiFetch<{ post?: PostDetail }>(`/api/posts/${id}`),
+          apiFetch<{ comments?: CommentRow[] }>(`/api/posts/${id}/comments`),
+        ]);
+        if (pRes.ok && pRes.data.post) {
+          setPost(pRes.data.post);
+          setEditCaption(pRes.data.post.caption || "");
+        }
+        if (cRes.ok && Array.isArray(cRes.data.comments)) {
+          setComments(cRes.data.comments);
+        }
+      } finally {
+        setRefreshing(false);
       }
-      if (cRes.ok && Array.isArray(cRes.data.comments)) {
-        setComments(cRes.data.comments);
-      }
-    } finally {
-      setRefreshing(false);
-    }
-  }, [id]);
+    },
+    [id]
+  );
 
   useEffect(() => {
     load(false);
     return () => {
       if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
+      if (tapTimerRef.current) clearTimeout(tapTimerRef.current);
     };
   }, [load]);
+
+  const triggerHeartBurst = () => {
+    heartScale.setValue(0.3);
+    heartOpacity.setValue(1);
+    Animated.sequence([
+      Animated.spring(heartScale, { toValue: 1.15, useNativeDriver: true, friction: 4 }),
+      Animated.timing(heartOpacity, { toValue: 0, duration: 320, delay: 220, useNativeDriver: true }),
+    ]).start();
+  };
+
+  const toggleLike = async (forceLike = false) => {
+    if (!post) return;
+    if (forceLike && post.isLiked) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setPost((p) =>
+      p
+        ? {
+            ...p,
+            isLiked: !p.isLiked,
+            likeCount: Math.max(0, p.likeCount + (p.isLiked ? -1 : 1)),
+          }
+        : null
+    );
+    await apiFetch(`/api/posts/${post.id}/like`, { method: "POST" });
+  };
+
+  const handleMediaPress = (isVideo: boolean) => {
+    const now = Date.now();
+    if (now - lastTapRef.current < 260) {
+      if (tapTimerRef.current) {
+        clearTimeout(tapTimerRef.current);
+        tapTimerRef.current = null;
+      }
+      lastTapRef.current = 0;
+      triggerHeartBurst();
+      void toggleLike(true);
+      return;
+    }
+    lastTapRef.current = now;
+    if (isVideo) {
+      if (tapTimerRef.current) clearTimeout(tapTimerRef.current);
+      tapTimerRef.current = setTimeout(() => {
+        setPaused((prev) => !prev);
+        tapTimerRef.current = null;
+      }, 260);
+    }
+  };
 
   const startReply = (parentId: string, username: string) => {
     setReplyTarget({ parentId, username });
@@ -213,27 +287,37 @@ export default function PostDetailScreen() {
     }
   };
 
-  const deleteComment = async (commentId: string) => {
-    const { ok, data } = await apiFetch<{ error?: string }>(`/api/comments/${commentId}`, {
-      method: "DELETE",
-    });
-    if (ok) {
-      setComments((prev) =>
-        prev
-          .filter((c) => c.id !== commentId)
-          .map((c) =>
-            c.replies && c.replies.some((r) => r.id === commentId)
-              ? {
-                  ...c,
-                  replyCount: Math.max(0, (c.replyCount ?? c.replies.length) - 1),
-                  replies: c.replies.filter((r) => r.id !== commentId),
-                }
-              : c
-          )
-      );
-    } else {
-      Alert.alert(t.errorTitle, data.error || t.actionFailed);
-    }
+  const confirmDeleteComment = (commentId: string) => {
+    Alert.alert(t.deleteAction, t.deleteCommentConfirm, [
+      { text: t.cancel, style: "cancel" },
+      {
+        text: t.deleteAction,
+        style: "destructive",
+        onPress: async () => {
+          const { ok, data } = await apiFetch<{ error?: string }>(`/api/comments/${commentId}`, {
+            method: "DELETE",
+          });
+          if (ok) {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+            setComments((prev) =>
+              prev
+                .filter((c) => c.id !== commentId)
+                .map((c) =>
+                  c.replies && c.replies.some((r) => r.id === commentId)
+                    ? {
+                        ...c,
+                        replyCount: Math.max(0, (c.replyCount ?? c.replies.length) - 1),
+                        replies: c.replies.filter((r) => r.id !== commentId),
+                      }
+                    : c
+                )
+            );
+          } else {
+            Alert.alert(t.errorTitle, data.error || t.actionFailed);
+          }
+        },
+      },
+    ]);
   };
 
   const saveEdit = async () => {
@@ -253,21 +337,6 @@ export default function PostDetailScreen() {
     }
   };
 
-  const toggleLike = async () => {
-    if (!post) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    setPost((p) =>
-      p
-        ? {
-            ...p,
-            isLiked: !p.isLiked,
-            likeCount: Math.max(0, p.likeCount + (p.isLiked ? -1 : 1)),
-          }
-        : null
-    );
-    await apiFetch(`/api/posts/${post.id}/like`, { method: "POST" });
-  };
-
   const toggleBookmark = async () => {
     if (!post) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -277,6 +346,7 @@ export default function PostDetailScreen() {
 
   const deletePost = () => {
     if (!post) return;
+    setOptionsOpen(false);
     Alert.alert(t.deleteAction, t.deletePostConfirm, [
       { text: t.cancel, style: "cancel" },
       {
@@ -287,6 +357,7 @@ export default function PostDetailScreen() {
             method: "DELETE",
           });
           if (ok) {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
             router.back();
           } else {
             Alert.alert(t.errorTitle, data.error || t.actionFailed);
@@ -297,6 +368,10 @@ export default function PostDetailScreen() {
   };
 
   const isAuthor = Boolean(user && post && user.id === post.author.id);
+  const mediaList = Array.isArray(post?.media) ? post.media : [];
+  const activeMedia = mediaList[slideIdx];
+  const isCurrentSlideVideo = activeMedia?.mediaType === "VIDEO";
+  const relTime = formatRelativeTime(post?.createdAt, locale);
 
   const renderCommentItem = (comment: CommentRow, topLevelParentId: string, isReply = false) => {
     const canDel = Boolean(user && (user.id === comment.author.id || isAuthor));
@@ -308,9 +383,7 @@ export default function PostDetailScreen() {
         key={comment.id}
         style={[
           isReply ? styles.replyRow : styles.commentRow,
-          isReply
-            ? { borderLeftColor: theme.border }
-            : { borderBottomColor: theme.border },
+          isReply ? { borderLeftColor: theme.border } : { borderBottomColor: theme.border },
         ]}
       >
         <TouchableOpacity
@@ -343,6 +416,11 @@ export default function PostDetailScreen() {
           </Text>
 
           <View style={styles.commentMetaRow}>
+            {comment.createdAt ? (
+              <Text style={[styles.metaActionText, { color: theme.secondaryText, fontWeight: "400" }]}>
+                {formatRelativeTime(comment.createdAt, locale)}
+              </Text>
+            ) : null}
             {likeCount > 0 ? (
               <Text style={[styles.metaActionText, { color: theme.secondaryText }]}>
                 {likeCount} {t.likes}
@@ -358,7 +436,7 @@ export default function PostDetailScreen() {
             </TouchableOpacity>
             {canDel && (
               <TouchableOpacity
-                onPress={() => deleteComment(comment.id)}
+                onPress={() => confirmDeleteComment(comment.id)}
                 hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
               >
                 <Text style={[styles.metaActionText, { color: theme.danger }]}>
@@ -398,16 +476,15 @@ export default function PostDetailScreen() {
       <Stack.Screen
         options={{
           title: post?.author.username || t.posts,
-          headerRight: isAuthor
+          headerRight: post
             ? () => (
-                <View style={{ flexDirection: "row", gap: 14 }}>
-                  <TouchableOpacity onPress={() => setEditing((v) => !v)}>
-                    <Text style={{ color: theme.primary, fontWeight: "600" }}>{t.editPost}</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity onPress={deletePost}>
-                    <Text style={{ color: theme.danger, fontWeight: "600" }}>{t.deleteAction}</Text>
-                  </TouchableOpacity>
-                </View>
+                <TouchableOpacity
+                  onPress={() => setOptionsOpen(true)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityLabel={t.moreOptions}
+                >
+                  <Ionicons name="ellipsis-horizontal" size={22} color={theme.text} />
+                </TouchableOpacity>
               )
             : undefined,
         }}
@@ -428,29 +505,171 @@ export default function PostDetailScreen() {
         ListHeaderComponent={
           post ? (
             <View>
-              {Array.isArray(post.media) && post.media.length > 0 ? (
-                <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false}>
-                  {post.media.map((m) => (
+              {/* Author strip */}
+              <View style={[styles.authorHeader, { borderBottomColor: theme.border }]}>
+                <TouchableOpacity
+                  style={styles.authorLeft}
+                  onPress={() =>
+                    router.push(`/user/${encodeURIComponent(post.author.username)}`)
+                  }
+                >
+                  {resolveMediaUrl(post.author.avatarUrl) ? (
                     <Image
-                      key={m.id}
-                      source={{ uri: resolveMediaUrl(m.thumbnailUrl || m.mediaUrl) }}
-                      style={{ width: W, height: W, backgroundColor: theme.secondaryBg }}
+                      source={{ uri: resolveMediaUrl(post.author.avatarUrl) }}
+                      style={styles.authorAvatar}
                     />
-                  ))}
-                </ScrollView>
+                  ) : (
+                    <View
+                      style={[styles.authorAvatar, { backgroundColor: theme.secondaryBg }]}
+                    />
+                  )}
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.authorNameRow}>
+                      <Text style={[styles.authorName, { color: theme.text }]}>
+                        {post.author.username}
+                      </Text>
+                      {post.author.isVerified ? (
+                        <Ionicons name="checkmark-circle" size={14} color="#0095F6" />
+                      ) : null}
+                      {relTime ? (
+                        <Text style={{ color: theme.secondaryText, fontSize: 12 }}>
+                          {" "}
+                          · {relTime}
+                        </Text>
+                      ) : null}
+                    </View>
+                    {post.location ? (
+                      <Text style={{ color: theme.secondaryText, fontSize: 12 }}>
+                        {post.location}
+                      </Text>
+                    ) : null}
+                  </View>
+                </TouchableOpacity>
+              </View>
+
+              {/* Media carousel with native Video + double-tap heart burst */}
+              {mediaList.length > 0 ? (
+                <View style={styles.mediaWrap}>
+                  <ScrollView
+                    horizontal
+                    pagingEnabled
+                    showsHorizontalScrollIndicator={false}
+                    onMomentumScrollEnd={(e) => {
+                      if (W <= 0) return;
+                      const idx = Math.round(e.nativeEvent.contentOffset.x / W);
+                      setSlideIdx(idx);
+                    }}
+                  >
+                    {mediaList.map((m, idx) => {
+                      const isVideo = m.mediaType === "VIDEO";
+                      const videoUri = resolveMediaUrl(m.mediaUrl);
+                      const posterUri = resolveMediaUrl(m.thumbnailUrl || m.mediaUrl);
+                      return (
+                        <TouchableOpacity
+                          key={m.id}
+                          activeOpacity={1}
+                          onPress={() => handleMediaPress(isVideo)}
+                        >
+                          <View style={{ width: W, height: W, backgroundColor: theme.secondaryBg }}>
+                            {isVideo && videoUri ? (
+                              <Video
+                                source={{ uri: videoUri }}
+                                posterSource={
+                                  posterUri && posterUri !== videoUri
+                                    ? { uri: posterUri }
+                                    : undefined
+                                }
+                                usePoster={Boolean(posterUri && posterUri !== videoUri)}
+                                style={{ width: W, height: W }}
+                                resizeMode={ResizeMode.COVER}
+                                isLooping
+                                isMuted={muted}
+                                shouldPlay={idx === slideIdx && !paused}
+                              />
+                            ) : posterUri ? (
+                              <Image
+                                source={{ uri: posterUri }}
+                                style={{ width: W, height: W }}
+                                resizeMode="cover"
+                              />
+                            ) : null}
+
+                            {isVideo && paused && idx === slideIdx ? (
+                              <View pointerEvents="none" style={styles.pausedOverlay}>
+                                <View style={styles.pausedCircle}>
+                                  <Ionicons
+                                    name="play"
+                                    size={32}
+                                    color="#ffffff"
+                                    style={{ marginLeft: 3 }}
+                                  />
+                                </View>
+                              </View>
+                            ) : null}
+                          </View>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+
+                  {isCurrentSlideVideo ? (
+                    <TouchableOpacity
+                      style={styles.mutePill}
+                      onPress={() => setMuted((prev) => !prev)}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Ionicons
+                        name={muted ? "volume-mute" : "volume-high"}
+                        size={15}
+                        color="#ffffff"
+                      />
+                    </TouchableOpacity>
+                  ) : null}
+
+                  <Animated.View
+                    pointerEvents="none"
+                    style={[
+                      styles.heartOverlay,
+                      { opacity: heartOpacity, transform: [{ scale: heartScale }] },
+                    ]}
+                  >
+                    <Ionicons name="heart" size={92} color="#ffffff" />
+                  </Animated.View>
+
+                  {mediaList.length > 1 ? (
+                    <View style={styles.dots}>
+                      {mediaList.map((m, i) => (
+                        <View
+                          key={m.id}
+                          style={[
+                            styles.dot,
+                            {
+                              backgroundColor:
+                                i === slideIdx ? theme.primary : "rgba(255,255,255,0.45)",
+                            },
+                          ]}
+                        />
+                      ))}
+                    </View>
+                  ) : null}
+                </View>
               ) : null}
+
               <View style={styles.postActionsRow}>
                 <View style={styles.postActionsLeft}>
-                  <TouchableOpacity onPress={toggleLike}>
+                  <TouchableOpacity onPress={() => toggleLike(false)}>
                     <Ionicons
                       name={post.isLiked ? "heart" : "heart-outline"}
                       size={26}
                       color={post.isLiked ? theme.danger : theme.text}
                     />
                   </TouchableOpacity>
-                  <Text style={{ color: theme.text, fontWeight: "600", fontSize: 14 }}>
-                    {post.likeCount} {t.likes}
-                  </Text>
+                  <TouchableOpacity onPress={() => inputRef.current?.focus()}>
+                    <Ionicons name="chatbubble-outline" size={24} color={theme.text} />
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => setShareOpen(true)}>
+                    <Ionicons name="paper-plane-outline" size={24} color={theme.text} />
+                  </TouchableOpacity>
                 </View>
                 <TouchableOpacity onPress={toggleBookmark}>
                   <Ionicons
@@ -460,9 +679,13 @@ export default function PostDetailScreen() {
                   />
                 </TouchableOpacity>
               </View>
+
               <View style={[styles.captionBox, { borderBottomColor: theme.border }]}>
+                <Text style={[styles.likesText, { color: theme.text }]}>
+                  {post.likeCount} {t.likes}
+                </Text>
                 {editing ? (
-                  <View style={{ gap: 8 }}>
+                  <View style={{ gap: 8, marginTop: 8 }}>
                     <TextInput
                       style={[
                         styles.editInput,
@@ -478,15 +701,25 @@ export default function PostDetailScreen() {
                       value={editCaption}
                       onChangeText={setEditCaption}
                     />
-                    <TouchableOpacity
-                      style={[styles.saveBtn, { backgroundColor: theme.primaryButton }]}
-                      onPress={saveEdit}
-                    >
-                      <Text style={{ color: "#ffffff", fontWeight: "600" }}>{t.saveChanges}</Text>
-                    </TouchableOpacity>
+                    <View style={{ flexDirection: "row", gap: 8 }}>
+                      <TouchableOpacity
+                        style={[styles.saveBtn, { flex: 1, backgroundColor: theme.secondaryBg }]}
+                        onPress={() => setEditing(false)}
+                      >
+                        <Text style={{ color: theme.text, fontWeight: "600" }}>{t.cancel}</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[styles.saveBtn, { flex: 1, backgroundColor: theme.primaryButton }]}
+                        onPress={saveEdit}
+                      >
+                        <Text style={{ color: "#ffffff", fontWeight: "600" }}>
+                          {t.saveChanges}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
                   </View>
                 ) : post.caption ? (
-                  <Text style={{ color: theme.text, fontSize: 14, lineHeight: 20 }}>
+                  <Text style={{ color: theme.text, fontSize: 14, lineHeight: 20, marginTop: 4 }}>
                     <Text
                       style={{ fontWeight: "700" }}
                       onPress={() =>
@@ -560,17 +793,158 @@ export default function PostDetailScreen() {
           onSubmitEditing={sendComment}
         />
         <TouchableOpacity onPress={sendComment} disabled={!draft.trim()}>
-          <Text style={[styles.sendText, { color: theme.primary, opacity: draft.trim() ? 1 : 0.4 }]}>
+          <Text
+            style={[styles.sendText, { color: theme.primary, opacity: draft.trim() ? 1 : 0.4 }]}
+          >
             {t.postAction}
           </Text>
         </TouchableOpacity>
       </View>
+
+      {/* Post Options Bottom Sheet */}
+      <Modal
+        visible={optionsOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setOptionsOpen(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <Pressable style={styles.modalBackdrop} onPress={() => setOptionsOpen(false)} />
+          <View
+            style={[
+              styles.bottomSheet,
+              {
+                backgroundColor: theme.elevated,
+                paddingBottom: Math.max(20, insets.bottom + 12),
+              },
+            ]}
+          >
+            <View style={styles.sheetHandleWrap}>
+              <View style={[styles.sheetHandle, { backgroundColor: theme.border }]} />
+            </View>
+            {isAuthor ? (
+              <>
+                <TouchableOpacity
+                  style={[styles.sheetOptionRow, { borderBottomColor: theme.border }]}
+                  onPress={() => {
+                    setOptionsOpen(false);
+                    setEditCaption(post?.caption || "");
+                    setEditing(true);
+                  }}
+                >
+                  <Ionicons name="create-outline" size={21} color={theme.text} />
+                  <Text style={[styles.sheetOptionText, { color: theme.text }]}>
+                    {t.editPost}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.sheetOptionRow, { borderBottomColor: theme.border }]}
+                  onPress={deletePost}
+                >
+                  <Ionicons name="trash-outline" size={21} color={theme.danger} />
+                  <Text style={[styles.sheetOptionText, { color: theme.danger }]}>
+                    {t.deleteAction}
+                  </Text>
+                </TouchableOpacity>
+              </>
+            ) : null}
+
+            <TouchableOpacity
+              style={[styles.sheetOptionRow, { borderBottomColor: theme.border }]}
+              onPress={() => {
+                setOptionsOpen(false);
+                setShareOpen(true);
+              }}
+            >
+              <Ionicons name="paper-plane-outline" size={21} color={theme.text} />
+              <Text style={[styles.sheetOptionText, { color: theme.text }]}>{t.sharePost}</Text>
+            </TouchableOpacity>
+
+            {post ? (
+              <TouchableOpacity
+                style={[styles.sheetOptionRow, { borderBottomColor: theme.border }]}
+                onPress={() => {
+                  setOptionsOpen(false);
+                  router.push(`/user/${encodeURIComponent(post.author.username)}`);
+                }}
+              >
+                <Ionicons name="person-circle-outline" size={21} color={theme.text} />
+                <Text style={[styles.sheetOptionText, { color: theme.text }]}>
+                  {t.viewProfile}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+
+            <TouchableOpacity
+              style={[styles.sheetCancelBtn, { backgroundColor: theme.secondaryBg }]}
+              onPress={() => setOptionsOpen(false)}
+            >
+              <Text style={[styles.sheetCancelText, { color: theme.text }]}>{t.cancel}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      <SharePostSheet
+        visible={shareOpen}
+        postId={post?.id ?? null}
+        postAuthorUsername={post?.author.username}
+        onClose={() => setShareOpen(false)}
+      />
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  authorHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderBottomWidth: 0.5,
+  },
+  authorLeft: { flexDirection: "row", alignItems: "center", gap: 10, flex: 1 },
+  authorAvatar: { width: 34, height: 34, borderRadius: 17 },
+  authorNameRow: { flexDirection: "row", alignItems: "center", gap: 4 },
+  authorName: { fontWeight: "700", fontSize: 14 },
+  mediaWrap: { position: "relative" },
+  pausedOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: "rgba(0,0,0,0.18)",
+  },
+  pausedCircle: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  mutePill: {
+    position: "absolute",
+    right: 12,
+    bottom: 12,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: "rgba(0,0,0,0.62)",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  heartOverlay: { position: "absolute", inset: 0, justifyContent: "center", alignItems: "center" },
+  dots: {
+    position: "absolute",
+    bottom: 10,
+    left: 0,
+    right: 0,
+    flexDirection: "row",
+    justifyContent: "center",
+    gap: 5,
+  },
+  dot: { width: 6, height: 6, borderRadius: 3 },
   postActionsRow: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -578,8 +952,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingTop: 12,
   },
-  postActionsLeft: { flexDirection: "row", alignItems: "center", gap: 14 },
-  captionBox: { padding: 14, borderBottomWidth: 0.5 },
+  postActionsLeft: { flexDirection: "row", alignItems: "center", gap: 16 },
+  captionBox: { paddingHorizontal: 14, paddingTop: 8, paddingBottom: 14, borderBottomWidth: 0.5 },
+  likesText: { fontWeight: "700", fontSize: 14 },
   editInput: { borderWidth: 1, borderRadius: 10, padding: 10, minHeight: 72, textAlignVertical: "top" },
   saveBtn: { height: 38, borderRadius: 10, justifyContent: "center", alignItems: "center" },
   commentRow: {
@@ -622,4 +997,47 @@ const styles = StyleSheet.create({
   composer: { flexDirection: "row", alignItems: "center", gap: 10, padding: 10, borderTopWidth: 0.5 },
   input: { flex: 1, height: 40, borderWidth: 1, borderRadius: 20, paddingHorizontal: 14, fontSize: 14 },
   sendText: { fontSize: 14, fontWeight: "700", paddingHorizontal: 6 },
+  modalOverlay: { flex: 1, justifyContent: "flex-end" },
+  modalBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(0,0,0,0.5)",
+  },
+  bottomSheet: {
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingHorizontal: 16,
+  },
+  sheetHandleWrap: {
+    alignItems: "center",
+    paddingTop: 10,
+    paddingBottom: 6,
+  },
+  sheetHandle: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+  },
+  sheetOptionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 14,
+    borderBottomWidth: 0.5,
+  },
+  sheetOptionText: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: "500",
+  },
+  sheetCancelBtn: {
+    marginTop: 12,
+    height: 44,
+    borderRadius: 12,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  sheetCancelText: {
+    fontSize: 15,
+    fontWeight: "600",
+  },
 });

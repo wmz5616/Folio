@@ -115,6 +115,19 @@ export interface MobileMessages {
   recents: string;
   select: string;
   tapToAddMedia: string;
+  live: string;
+  shareTo: string;
+  searchUsersPlaceholder: string;
+  addNotePlaceholder: string;
+  sent: string;
+  copyLink: string;
+  recentChats: string;
+  viewProfile: string;
+  sharePost: string;
+  moreOptions: string;
+  allCaughtUp: string;
+  allCaughtUpDesc: string;
+  deleteCommentConfirm: string;
 }
 
 export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
@@ -233,6 +246,19 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     recents: "最近",
     select: "选择",
     tapToAddMedia: "点击相册或相机添加照片或视频",
+    live: "直播",
+    shareTo: "分享给",
+    searchUsersPlaceholder: "搜索用户...",
+    addNotePlaceholder: "写一段附言（可选）...",
+    sent: "已发送",
+    copyLink: "复制链接",
+    recentChats: "最近聊天",
+    viewProfile: "查看主页",
+    sharePost: "分享帖子",
+    moreOptions: "更多选项",
+    allCaughtUp: "你已看完所有新动态",
+    allCaughtUpDesc: "你已浏览完所有帖子",
+    deleteCommentConfirm: "确定要删除这条评论吗？",
   },
   "zh-TW": {
     home: "首頁",
@@ -349,6 +375,19 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     recents: "最近",
     select: "選擇",
     tapToAddMedia: "點擊相簿或相機新增照片或影片",
+    live: "直播",
+    shareTo: "分享給",
+    searchUsersPlaceholder: "搜尋用戶...",
+    addNotePlaceholder: "撰寫附言（選填）...",
+    sent: "已傳送",
+    copyLink: "複製連結",
+    recentChats: "最近聊天",
+    viewProfile: "查看個人檔案",
+    sharePost: "分享貼文",
+    moreOptions: "更多選項",
+    allCaughtUp: "你已看完所有新動態",
+    allCaughtUpDesc: "你已瀏覽完所有貼文",
+    deleteCommentConfirm: "確定要刪除這則留言嗎？",
   },
   en: {
     home: "Home",
@@ -465,6 +504,19 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     recents: "Recents",
     select: "Select",
     tapToAddMedia: "Tap Recents or Camera to add photos or videos",
+    live: "Live",
+    shareTo: "Share to",
+    searchUsersPlaceholder: "Search users...",
+    addNotePlaceholder: "Write a message...",
+    sent: "Sent",
+    copyLink: "Copy link",
+    recentChats: "Recent",
+    viewProfile: "View profile",
+    sharePost: "Share post",
+    moreOptions: "More options",
+    allCaughtUp: "You're all caught up",
+    allCaughtUpDesc: "You've seen all new posts",
+    deleteCommentConfirm: "Delete this comment?",
   },
   ja: {
     home: "ホーム",
@@ -581,6 +633,19 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     recents: "最近",
     select: "選択",
     tapToAddMedia: "ライブラリまたはカメラから写真・動画を追加",
+    live: "ライブ",
+    shareTo: "シェア先",
+    searchUsersPlaceholder: "ユーザーを検索...",
+    addNotePlaceholder: "メッセージを追加...",
+    sent: "送信済み",
+    copyLink: "リンクをコピー",
+    recentChats: "最近",
+    viewProfile: "プロフィールを表示",
+    sharePost: "投稿をシェア",
+    moreOptions: "その他のオプション",
+    allCaughtUp: "すべてチェックしました",
+    allCaughtUpDesc: "最新の投稿をすべて確認しました",
+    deleteCommentConfirm: "このコメントを削除しますか？",
   },
   ko: {
     home: "홈",
@@ -697,6 +762,19 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     recents: "최근 항목",
     select: "선택",
     tapToAddMedia: "최근 항목 또는 카메라를 눌러 미디어 추가",
+    live: "라이브",
+    shareTo: "공유 대상",
+    searchUsersPlaceholder: "사용자 검색...",
+    addNotePlaceholder: "메시지 작성...",
+    sent: "전송됨",
+    copyLink: "링크 복사",
+    recentChats: "최근",
+    viewProfile: "프로필 보기",
+    sharePost: "게시물 공유",
+    moreOptions: "옵션 더보기",
+    allCaughtUp: "모두 확인했습니다",
+    allCaughtUpDesc: "새로운 게시물을 모두 확인했습니다",
+    deleteCommentConfirm: "이 댓글을 삭제하시겠습니까?",
   },
 };
 
@@ -707,3 +785,87 @@ export const MOBILE_LOCALE_LIST: Array<{ code: MobileLocale; label: string }> = 
   { code: "ja", label: "日本語" },
   { code: "ko", label: "한국어" },
 ];
+
+export function formatRelativeTime(isoDate: string | null | undefined, locale: MobileLocale): string {
+  if (!isoDate) return "";
+  const ts = Date.parse(isoDate);
+  if (Number.isNaN(ts)) return "";
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+
+  if (diffSec < 60) {
+    switch (locale) {
+      case "zh-CN":
+        return "刚刚";
+      case "zh-TW":
+        return "剛剛";
+      case "ja":
+        return "たった今";
+      case "ko":
+        return "방금";
+      default:
+        return "now";
+    }
+  }
+
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) {
+    switch (locale) {
+      case "zh-CN":
+        return `${diffMin}分钟前`;
+      case "zh-TW":
+        return `${diffMin}分鐘前`;
+      case "ja":
+        return `${diffMin}分前`;
+      case "ko":
+        return `${diffMin}분 전`;
+      default:
+        return `${diffMin}m`;
+    }
+  }
+
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) {
+    switch (locale) {
+      case "zh-CN":
+        return `${diffHr}小时前`;
+      case "zh-TW":
+        return `${diffHr}小時前`;
+      case "ja":
+        return `${diffHr}時間前`;
+      case "ko":
+        return `${diffHr}시간 전`;
+      default:
+        return `${diffHr}h`;
+    }
+  }
+
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 7) {
+    switch (locale) {
+      case "zh-CN":
+        return `${diffDay}天前`;
+      case "zh-TW":
+        return `${diffDay}天前`;
+      case "ja":
+        return `${diffDay}日前`;
+      case "ko":
+        return `${diffDay}일 전`;
+      default:
+        return `${diffDay}d`;
+    }
+  }
+
+  const diffWeek = Math.floor(diffDay / 7);
+  switch (locale) {
+    case "zh-CN":
+      return `${diffWeek}周前`;
+    case "zh-TW":
+      return `${diffWeek}週前`;
+    case "ja":
+      return `${diffWeek}週間前`;
+    case "ko":
+      return `${diffWeek}주 전`;
+    default:
+      return `${diffWeek}w`;
+  }
+}
