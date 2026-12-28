@@ -6,19 +6,25 @@ import { usePullToRefresh } from "@/hooks/useMobileGestures";
 import { StoriesBar } from "@/components/stories/StoriesBar";
 import { FeedPostCard } from "@/components/feed/FeedPostCard";
 import { RightSidebar } from "@/components/feed/RightSidebar";
+import { getCached, setCached } from "@/lib/client-cache";
 import type { PostDTO } from "@/types/instagram";
 
 export default function HomePage() {
   const { user, feedVersion, bumpStoryVersion, t } = useApp();
-  const [posts, setPosts] = useState<PostDTO[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const cacheKey = `feed:${user?.id || "anon"}`;
+  const cachedInit = getCached<{ posts: PostDTO[]; nextCursor: string | null }>(cacheKey);
+  const [posts, setPosts] = useState<PostDTO[]>(() => cachedInit?.posts ?? []);
+  const [nextCursor, setNextCursor] = useState<string | null>(() => cachedInit?.nextCursor ?? null);
+  const [loading, setLoading] = useState(() => !cachedInit);
   const [loadingMore, setLoadingMore] = useState(false);
 
-  const loadFeed = useCallback(async (cursor?: string | null) => {
+  const loadFeed = useCallback(async (cursor?: string | null, silent = false) => {
     const isInitial = !cursor;
-    if (isInitial) setLoading(true);
-    else setLoadingMore(true);
+    if (isInitial) {
+      if (!silent) setLoading(true);
+    } else {
+      setLoadingMore(true);
+    }
 
     try {
       const params = new URLSearchParams({ mode: "all", limit: "10" });
@@ -28,30 +34,41 @@ export default function HomePage() {
       });
       if (res.ok) {
         const data = await res.json();
+        const nextPosts: PostDTO[] = data.posts || [];
+        const cursorVal: string | null = data.nextCursor ?? null;
         if (isInitial) {
-          setPosts(data.posts || []);
+          setPosts(nextPosts);
+          setCached(cacheKey, { posts: nextPosts, nextCursor: cursorVal });
         } else {
           setPosts((prev) => {
             const seen = new Set(prev.map((p) => p.id));
-            const fresh = (data.posts || []).filter((p: PostDTO) => !seen.has(p.id));
+            const fresh = nextPosts.filter((p: PostDTO) => !seen.has(p.id));
             return [...prev, ...fresh];
           });
         }
-        setNextCursor(data.nextCursor ?? null);
+        setNextCursor(cursorVal);
       }
     } finally {
       setLoading(false);
       setLoadingMore(false);
     }
-  }, []);
+  }, [cacheKey]);
 
   useEffect(() => {
-    loadFeed(null);
-  }, [loadFeed, user?.id, feedVersion]);
+    const hit = getCached<{ posts: PostDTO[]; nextCursor: string | null }>(cacheKey);
+    if (hit && feedVersion === 0) {
+      setPosts(hit.posts);
+      setNextCursor(hit.nextCursor);
+      setLoading(false);
+      void loadFeed(null, true);
+    } else {
+      void loadFeed(null, false);
+    }
+  }, [loadFeed, cacheKey, feedVersion]);
 
   const { pullDistance, refreshing, pullHandlers } = usePullToRefresh(async () => {
     bumpStoryVersion();
-    await loadFeed(null);
+    await loadFeed(null, true);
   });
 
   return (

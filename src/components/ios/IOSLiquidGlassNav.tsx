@@ -41,10 +41,12 @@ export function IOSLiquidGlassNav() {
   const [minimized, setMinimized] = useState(false);
   const [pressingPill, setPressingPill] = useState(false);
   const [scrubIndex, setScrubIndex] = useState<number | null>(null);
+  const [pendingTabIndex, setPendingTabIndex] = useState<number | null>(null);
 
   const pillRef = useRef<HTMLElement>(null);
   const createRef = useRef<HTMLDivElement>(null);
   const lastScrollYRef = useRef(0);
+  const scrollRafRef = useRef<number | null>(null);
   const scrubStartXRef = useRef<number | null>(null);
   const didScrubRef = useRef(false);
 
@@ -67,9 +69,10 @@ export function IOSLiquidGlassNav() {
     ? 4
     : -1;
 
-  // Close Create Liquid Glass popover on outside tap / Escape / route change
+  // Close Create Liquid Glass popover & clear optimistic tab state on route change
   useEffect(() => {
     setCreateMenuOpen(false);
+    setPendingTabIndex(null);
   }, [pathname]);
 
   useEffect(() => {
@@ -98,23 +101,38 @@ export function IOSLiquidGlassNav() {
     }
     lastScrollYRef.current = window.scrollY;
     const onScroll = () => {
-      const y = window.scrollY;
-      const delta = y - lastScrollYRef.current;
-      if (y < 60) {
-        setMinimized(false);
-      } else if (delta > 14 && !createMenuOpen) {
-        setMinimized(true);
-      } else if (delta < -8) {
-        setMinimized(false);
-      }
-      lastScrollYRef.current = y;
+      if (scrollRafRef.current !== null) return;
+      scrollRafRef.current = window.requestAnimationFrame(() => {
+        scrollRafRef.current = null;
+        const y = window.scrollY;
+        const delta = y - lastScrollYRef.current;
+        if (y < 60) {
+          setMinimized((prev) => (prev ? false : prev));
+        } else if (delta > 14 && !createMenuOpen) {
+          setMinimized((prev) => (prev ? prev : true));
+        } else if (delta < -8) {
+          setMinimized((prev) => (prev ? false : prev));
+        }
+        lastScrollYRef.current = y;
+      });
     };
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    };
   }, [isReels, createMenuOpen]);
 
   const tabHrefs = ["/", "/explore", "/reels", "/direct/inbox", profileHref];
-  const displayLensIndex = scrubIndex !== null ? scrubIndex : activeTabIndex;
+  const displayLensIndex =
+    scrubIndex !== null
+      ? scrubIndex
+      : pendingTabIndex !== null
+      ? pendingTabIndex
+      : activeTabIndex;
 
   const computeSlotFromClientX = (clientX: number): number | null => {
     const el = pillRef.current;
@@ -166,7 +184,7 @@ export function IOSLiquidGlassNav() {
     openCreateModal(mode);
   };
 
-  const iconToneClass = isReels ? "text-white" : "text-[var(--ig-primary-text)]";
+  const iconToneClass = "text-[var(--ig-primary-text)]";
 
   const condensedClass = minimized
     ? "translate-y-[4px] scale-[0.95]"
@@ -175,17 +193,14 @@ export function IOSLiquidGlassNav() {
   return (
     <>
       {/* Apple HIG Materials: Soft bottom scroll-edge fade beneath floating Liquid Glass */}
-      {!isReels && (
-        <div
-          aria-hidden="true"
-          className="md:hidden pointer-events-none fixed inset-x-0 bottom-0 z-[39] ios-scroll-edge-bottom"
-          style={{ height: "calc(84px + env(safe-area-inset-bottom, 0px))" }}
-        />
-      )}
+      <div
+        aria-hidden="true"
+        className="md:hidden pointer-events-none fixed inset-x-0 bottom-0 z-[39] ios-scroll-edge-bottom"
+        style={{ height: "calc(84px + env(safe-area-inset-bottom, 0px))" }}
+      />
 
       <div
         data-ios-liquid-glass="true"
-        data-glass-tone={isReels ? "media" : undefined}
         className="md:hidden fixed inset-x-0 z-40 pointer-events-none flex justify-center px-3.5"
         style={{
           bottom: "calc(10px + env(safe-area-inset-bottom, 0px))",
@@ -251,39 +266,59 @@ export function IOSLiquidGlassNav() {
 
           <Link
             href="/"
+            prefetch={true}
             aria-label={t.nav.home}
-            onClick={() => setActiveDrawer(null)}
+            onClick={() => {
+              setPendingTabIndex(0);
+              triggerHaptic(6);
+              setActiveDrawer(null);
+            }}
             className={`relative z-10 h-full flex items-center justify-center ${iconToneClass} active:scale-90 transition-transform duration-150`}
           >
-            <HomeIcon size={24} active={isHome} />
+            <HomeIcon size={24} active={displayLensIndex === 0} />
           </Link>
 
           <Link
             href="/explore"
+            prefetch={true}
             aria-label={t.nav.search}
-            onClick={() => setActiveDrawer(null)}
+            onClick={() => {
+              setPendingTabIndex(1);
+              triggerHaptic(6);
+              setActiveDrawer(null);
+            }}
             className={`relative z-10 h-full flex items-center justify-center ${iconToneClass} active:scale-90 transition-transform duration-150`}
           >
-            <SearchIcon size={24} active={isExplore} />
+            <SearchIcon size={24} active={displayLensIndex === 1} />
           </Link>
 
           <Link
             href="/reels"
+            prefetch={true}
             aria-label={t.nav.reels}
-            onClick={() => setActiveDrawer(null)}
+            onClick={() => {
+              setPendingTabIndex(2);
+              triggerHaptic(6);
+              setActiveDrawer(null);
+            }}
             className={`relative z-10 h-full flex items-center justify-center ${iconToneClass} active:scale-90 transition-transform duration-150`}
           >
-            <ReelsIcon size={24} active={isReels} />
+            <ReelsIcon size={24} active={displayLensIndex === 2} />
           </Link>
 
           <Link
             href="/direct/inbox"
+            prefetch={true}
             aria-label={t.nav.messages}
-            onClick={() => setActiveDrawer(null)}
+            onClick={() => {
+              setPendingTabIndex(3);
+              triggerHaptic(6);
+              setActiveDrawer(null);
+            }}
             className={`relative z-10 h-full flex items-center justify-center ${iconToneClass} active:scale-90 transition-transform duration-150`}
           >
             <span className="relative flex items-center justify-center">
-              <MessengerIcon size={24} active={isDirect} />
+              <MessengerIcon size={24} active={displayLensIndex === 3} />
               {unreadMessages > 0 && (
                 <span className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full bg-[var(--ig-badge-red)] text-white text-[10px] font-bold flex items-center justify-center leading-none shadow-sm">
                   {unreadMessages > 9 ? "9+" : unreadMessages}
@@ -294,22 +329,20 @@ export function IOSLiquidGlassNav() {
 
           <Link
             href={profileHref}
+            prefetch={true}
             aria-label={t.nav.profile}
             onClick={(e) => {
-              if (profileHref === "#") e.preventDefault();
+              if (profileHref === "#") {
+                e.preventDefault();
+                return;
+              }
+              setPendingTabIndex(4);
+              triggerHaptic(6);
               setActiveDrawer(null);
             }}
             className="relative z-10 h-full flex items-center justify-center active:scale-90 transition-transform duration-150"
           >
-            <span
-              className={`rounded-full flex items-center justify-center ${
-                isProfile
-                  ? isReels
-                    ? "ring-2 ring-white ring-offset-1 ring-offset-black/40"
-                    : "ring-2 ring-[var(--ig-primary-text)] ring-offset-1 ring-offset-transparent"
-                  : ""
-              }`}
-            >
+            <span className="rounded-full flex items-center justify-center">
               <UserAvatar
                 src={user?.avatarUrl || ""}
                 alt={user?.username || t.nav.profile}
@@ -324,19 +357,13 @@ export function IOSLiquidGlassNav() {
           {createMenuOpen && (
             <div
               role="menu"
-              className={`ios-liquid-glass-popover absolute right-0 bottom-[calc(100%+12px)] min-w-[144px] rounded-[20px] overflow-hidden divide-y ${
-                isReels ? "divide-white/15 text-white" : "divide-[var(--ig-separator)]/60 text-[var(--ig-primary-text)]"
-              }`}
+              className="ios-liquid-glass-popover absolute right-0 bottom-[calc(100%+12px)] min-w-[144px] rounded-[20px] overflow-hidden divide-y divide-[var(--ig-separator)]/60 text-[var(--ig-primary-text)]"
             >
               <button
                 type="button"
                 role="menuitem"
                 onClick={() => handleSelectCreate("post")}
-                className={`relative z-10 flex items-center justify-between gap-3 w-full h-[46px] px-4 text-[16px] leading-[20px] font-medium whitespace-nowrap transition-colors ${
-                  isReels
-                    ? "hover:bg-white/10 active:bg-white/15"
-                    : "hover:bg-[var(--ig-hover-bg)] active:bg-[var(--ig-highlight-hover)]"
-                }`}
+                className="relative z-10 flex items-center justify-between gap-3 w-full h-[46px] px-4 text-[16px] leading-[20px] font-medium whitespace-nowrap transition-colors hover:bg-[var(--ig-hover-bg)] active:bg-[var(--ig-highlight-hover)]"
               >
                 <span>{t.createModal.postShort}</span>
                 <CreatePostGridIcon size={21} className="shrink-0" />
@@ -345,11 +372,7 @@ export function IOSLiquidGlassNav() {
                 type="button"
                 role="menuitem"
                 onClick={() => handleSelectCreate("story")}
-                className={`relative z-10 flex items-center justify-between gap-3 w-full h-[46px] px-4 text-[16px] leading-[20px] font-medium whitespace-nowrap transition-colors ${
-                  isReels
-                    ? "hover:bg-white/10 active:bg-white/15"
-                    : "hover:bg-[var(--ig-hover-bg)] active:bg-[var(--ig-highlight-hover)]"
-                }`}
+                className="relative z-10 flex items-center justify-between gap-3 w-full h-[46px] px-4 text-[16px] leading-[20px] font-medium whitespace-nowrap transition-colors hover:bg-[var(--ig-hover-bg)] active:bg-[var(--ig-highlight-hover)]"
               >
                 <span>{t.createModal.storyShort}</span>
                 <CreateStoryDashedIcon size={21} className="shrink-0" />

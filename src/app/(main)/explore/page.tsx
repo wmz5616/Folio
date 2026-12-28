@@ -18,6 +18,7 @@ import {
   VerifiedBadgeIcon,
 } from "@/components/icons/InstagramIcons";
 import { formatCount } from "@/lib/format";
+import { getCached, setCached } from "@/lib/client-cache";
 import type { PostDTO } from "@/types/instagram";
 
 interface SearchUser {
@@ -48,8 +49,10 @@ function ExploreContent() {
   const { openPostModal, feedVersion, user, isIOS, t, locale } = useApp();
 
   const activeTag = searchParams.get("tag");
-  const [posts, setPosts] = useState<PostDTO[]>([]);
-  const [loading, setLoading] = useState(true);
+  const exploreCacheKey = `explore:${activeTag || "all"}`;
+  const cachedExplore = getCached<PostDTO[]>(exploreCacheKey);
+  const [posts, setPosts] = useState<PostDTO[]>(() => cachedExplore ?? []);
+  const [loading, setLoading] = useState(() => !cachedExplore);
 
   const [searchFocused, setSearchFocused] = useState(false);
   const [query, setQuery] = useState("");
@@ -59,17 +62,25 @@ function ExploreContent() {
   const [history, setHistory] = useState<HistoryEntry[]>([]);
 
   useEffect(() => {
-    setLoading(true);
+    const hit = getCached<PostDTO[]>(exploreCacheKey);
+    if (hit && feedVersion === 0) {
+      setPosts(hit);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     const url = activeTag
       ? `/api/explore?tag=${encodeURIComponent(activeTag)}`
       : "/api/explore";
     fetch(url, { cache: "no-store" })
       .then((r) => r.json())
       .then((data) => {
-        setPosts(data.posts || []);
+        const list: PostDTO[] = data.posts || [];
+        setPosts(list);
+        setCached(exploreCacheKey, list);
       })
       .finally(() => setLoading(false));
-  }, [activeTag, feedVersion]);
+  }, [activeTag, exploreCacheKey, feedVersion]);
 
   useEffect(() => {
     if (!searchFocused || !user) return;
