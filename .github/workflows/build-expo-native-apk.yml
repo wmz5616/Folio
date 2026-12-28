@@ -31,7 +31,9 @@ jobs:
 
       - name: Prebuild native Android project
         working-directory: mobile
-        run: npx expo prebuild --platform android --non-interactive --clean
+        env:
+          CI: "1"
+        run: npx expo prebuild --platform android --clean
 
       - name: Build Native Release APK
         working-directory: mobile/android
