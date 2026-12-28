@@ -420,9 +420,37 @@ export default function HomeFeedScreen() {
   const myAvatarUri = resolveMediaUrl(user?.avatarUrl);
 
   return (
-    <FlatList
-      style={[styles.list, { backgroundColor: theme.bg }]}
-      contentContainerStyle={{ paddingBottom: Math.max(108, insets.bottom + 92) }}
+    <View style={[styles.screen, { backgroundColor: theme.bg }]}>
+      <View
+        style={[
+          styles.topHeader,
+          {
+            paddingTop: insets.top + 6,
+            backgroundColor: theme.bg,
+            borderBottomColor: theme.border,
+          },
+        ]}
+      >
+        <TouchableOpacity
+          style={styles.topHeaderBtn}
+          onPress={() => router.push("/(tabs)/create")}
+          accessibilityLabel={t.create}
+        >
+          <Ionicons name="add" size={28} color={theme.text} />
+        </TouchableOpacity>
+        <Text style={[styles.brandWordmark, { color: theme.text }]}>Instagram</Text>
+        <TouchableOpacity
+          style={styles.topHeaderBtn}
+          onPress={() => router.push("/notifications")}
+          accessibilityLabel={t.notifications}
+        >
+          <Ionicons name="heart-outline" size={25} color={theme.text} />
+        </TouchableOpacity>
+      </View>
+
+      <FlatList
+        style={[styles.list, { backgroundColor: theme.bg }]}
+        contentContainerStyle={{ paddingBottom: Math.max(108, insets.bottom + 92) }}
       data={posts}
       keyExtractor={(item) => item.id}
       refreshControl={
@@ -529,10 +557,31 @@ export default function HomeFeedScreen() {
         />
       )}
     />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  topHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    paddingBottom: 10,
+    borderBottomWidth: 0.5,
+  },
+  topHeaderBtn: {
+    width: 36,
+    height: 36,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  brandWordmark: {
+    fontSize: 22,
+    fontWeight: "700",
+    letterSpacing: -0.4,
+  },
   list: { flex: 1 },
   storiesBar: { paddingHorizontal: 12, paddingVertical: 10, gap: 14, borderBottomWidth: 0.5 },
   storyItem: { alignItems: "center", width: 72 },

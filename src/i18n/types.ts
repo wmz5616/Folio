@@ -167,6 +167,17 @@ export interface Messages {
     reset: string;
     storyBackground: string;
     advancedSettings: string;
+    newPostTitle: string;
+    newReelTitle: string;
+    reelShort: string;
+    continueBtn: string;
+    recents: string;
+    selectMultiple: string;
+    createTextStory: string;
+    boomerang: string;
+    layout: string;
+    tapToEnableCamera: string;
+    cameraUnavailable: string;
   };
   explore: {
     searchPlaceholder: string;

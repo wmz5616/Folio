@@ -110,6 +110,11 @@ export interface MobileMessages {
   notifStoryLike: string;
   notifMention: string;
   notifDefault: string;
+  newPost: string;
+  next: string;
+  recents: string;
+  select: string;
+  tapToAddMedia: string;
 }
 
 export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
@@ -223,6 +228,11 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     notifStoryLike: "赞了你的快拍",
     notifMention: "在帖子中提到了你",
     notifDefault: "与你互动了",
+    newPost: "新帖子",
+    next: "继续",
+    recents: "最近",
+    select: "选择",
+    tapToAddMedia: "点击相册或相机添加照片或视频",
   },
   "zh-TW": {
     home: "首頁",
@@ -334,6 +344,11 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     notifStoryLike: "讚了你的限時動態",
     notifMention: "在貼文中提及了你",
     notifDefault: "與你互動了",
+    newPost: "新貼文",
+    next: "繼續",
+    recents: "最近",
+    select: "選擇",
+    tapToAddMedia: "點擊相簿或相機新增照片或影片",
   },
   en: {
     home: "Home",
@@ -445,6 +460,11 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     notifStoryLike: "liked your story",
     notifMention: "mentioned you in a post",
     notifDefault: "interacted with you",
+    newPost: "New post",
+    next: "Next",
+    recents: "Recents",
+    select: "Select",
+    tapToAddMedia: "Tap Recents or Camera to add photos or videos",
   },
   ja: {
     home: "ホーム",
@@ -556,6 +576,11 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     notifStoryLike: "があなたのストーリーズに「いいね！」しました",
     notifMention: "が投稿であなたをメンションしました",
     notifDefault: "がアクションしました",
+    newPost: "新規投稿",
+    next: "次へ",
+    recents: "最近",
+    select: "選択",
+    tapToAddMedia: "ライブラリまたはカメラから写真・動画を追加",
   },
   ko: {
     home: "홈",
@@ -667,6 +692,11 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     notifStoryLike: "님이 회원님의 스토리를 좋아합니다",
     notifMention: "님이 게시물에서 회원님을 언급했습니다",
     notifDefault: "님이 회원님과 소통했습니다",
+    newPost: "새 게시물",
+    next: "다음",
+    recents: "최근 항목",
+    select: "선택",
+    tapToAddMedia: "최근 항목 또는 카메라를 눌러 미디어 추가",
   },
 };
 

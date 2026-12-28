@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   View,
+  Image,
   TouchableOpacity,
   StyleSheet,
   Animated,
@@ -9,63 +10,65 @@ import {
   useWindowDimensions,
 } from "react-native";
 import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
+import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BlurView } from "expo-blur";
 import * as Haptics from "expo-haptics";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/context/ThemeContext";
+import { useAuth } from "@/context/AuthContext";
+import { resolveMediaUrl } from "@/lib/api";
 
-const PILL_ROUTES = ["index", "explore", "reels", "profile"] as const;
+const PILL_ROUTES = ["index", "reels", "messages", "explore", "profile"] as const;
+type PillRoute = (typeof PILL_ROUTES)[number];
 const PILL_PADDING_H = 6;
-const ORB_SIZE = 58;
-const ROW_GAP = 10;
 
 function getTabIcon(
-  name: string,
+  name: PillRoute,
   focused: boolean
 ): keyof typeof Ionicons.glyphMap {
   switch (name) {
     case "index":
       return focused ? "home" : "home-outline";
-    case "explore":
-      return focused ? "search" : "search-outline";
     case "reels":
       return focused ? "film" : "film-outline";
+    case "messages":
+      return focused ? "paper-plane" : "paper-plane-outline";
+    case "explore":
+      return focused ? "search" : "search-outline";
     case "profile":
       return focused ? "person-circle" : "person-circle-outline";
-    default:
-      return "ellipse-outline";
   }
 }
 
 /**
- * Apple iOS 26 Liquid Glass Floating Tab Bar + Detached (+) Action Orb
- * Works on BOTH Android (dimezisBlurView native blur) and iOS (UIVisualEffectView).
+ * Centered 5-tab Floating Liquid Glass Capsule Tab Bar
+ * Matches Android Instagram order: Home, Reels, Direct/Messages, Search/Explore, Profile.
  */
 export function LiquidGlassTabBar({ state, navigation }: BottomTabBarProps) {
   const { theme } = useTheme();
+  const { user } = useAuth();
+  const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
-  const maxPillW = Math.max(200, Math.min(windowWidth - 94, 336));
+
+  const maxPillW = Math.max(250, Math.min(windowWidth - 32, 344));
   const slotW = (maxPillW - PILL_PADDING_H * 2) / PILL_ROUTES.length;
   const maxLensX = (PILL_ROUTES.length - 1) * slotW;
 
   const currentRouteName = state.routes[state.index]?.name;
-  const activePillIdx = PILL_ROUTES.indexOf(
-    currentRouteName as (typeof PILL_ROUTES)[number]
-  );
-  const isReels = currentRouteName === "reels";
+  const activePillIdx = PILL_ROUTES.indexOf(currentRouteName as PillRoute);
   const isCreate = currentRouteName === "create";
 
   const [scrubSlotIdx, setScrubSlotIdx] = useState<number | null>(null);
 
-  const lensX = useRef(new Animated.Value(Math.max(0, activePillIdx) * slotW)).current;
+  const lensX = useRef(
+    new Animated.Value(Math.max(0, activePillIdx) * slotW)
+  ).current;
   const lensScale = useRef(new Animated.Value(1)).current;
 
   const pillRef = useRef<View>(null);
-  const pillOriginXRef = useRef(
-    (windowWidth - (maxPillW + ROW_GAP + ORB_SIZE)) / 2
-  );
+  const pillOriginXRef = useRef((windowWidth - maxPillW) / 2);
   const slotWRef = useRef(slotW);
   const maxLensXRef = useRef(maxLensX);
   const isScrubbingRef = useRef(false);
@@ -73,12 +76,14 @@ export function LiquidGlassTabBar({ state, navigation }: BottomTabBarProps) {
   const activePillIdxRef = useRef(activePillIdx);
   const currentRouteRef = useRef(currentRouteName);
   const navigationRef = useRef(navigation);
+  const routerRef = useRef(router);
 
   slotWRef.current = slotW;
   maxLensXRef.current = maxLensX;
   activePillIdxRef.current = activePillIdx;
   currentRouteRef.current = currentRouteName;
   navigationRef.current = navigation;
+  routerRef.current = router;
 
   useEffect(() => {
     if (activePillIdx < 0 || isScrubbingRef.current) return;
@@ -124,7 +129,10 @@ export function LiquidGlassTabBar({ state, navigation }: BottomTabBarProps) {
             ? gestureState.moveX
             : gestureState.x0 + gestureState.dx;
         const relX = pointerX - pillOriginXRef.current - PILL_PADDING_H;
-        const clampedX = Math.max(0, Math.min(maxLensXRef.current, relX - slotWRef.current / 2));
+        const clampedX = Math.max(
+          0,
+          Math.min(maxLensXRef.current, relX - slotWRef.current / 2)
+        );
         lensX.setValue(clampedX);
 
         const initialSlot = Math.max(
@@ -143,7 +151,10 @@ export function LiquidGlassTabBar({ state, navigation }: BottomTabBarProps) {
             ? gestureState.moveX
             : gestureState.x0 + gestureState.dx;
         const relX = pointerX - pillOriginXRef.current - PILL_PADDING_H;
-        const clampedX = Math.max(0, Math.min(maxLensXRef.current, relX - slotWRef.current / 2));
+        const clampedX = Math.max(
+          0,
+          Math.min(maxLensXRef.current, relX - slotWRef.current / 2)
+        );
         lensX.setValue(clampedX);
 
         const nextSlot = Math.max(
@@ -170,15 +181,27 @@ export function LiquidGlassTabBar({ state, navigation }: BottomTabBarProps) {
         }).start();
 
         if (targetIdx !== null) {
-          Animated.spring(lensX, {
-            toValue: targetIdx * slotWRef.current,
-            useNativeDriver: true,
-            tension: 120,
-            friction: 14,
-          }).start();
           const targetRoute = PILL_ROUTES[targetIdx];
-          if (targetRoute && targetRoute !== currentRouteRef.current) {
-            navigationRef.current.navigate(targetRoute);
+          if (targetRoute === "messages") {
+            if (activePillIdxRef.current >= 0) {
+              Animated.spring(lensX, {
+                toValue: activePillIdxRef.current * slotWRef.current,
+                useNativeDriver: true,
+                tension: 120,
+                friction: 14,
+              }).start();
+            }
+            routerRef.current.push("/messages");
+          } else {
+            Animated.spring(lensX, {
+              toValue: targetIdx * slotWRef.current,
+              useNativeDriver: true,
+              tension: 120,
+              friction: 14,
+            }).start();
+            if (targetRoute && targetRoute !== currentRouteRef.current) {
+              navigationRef.current.navigate(targetRoute);
+            }
           }
         } else if (activePillIdxRef.current >= 0) {
           Animated.spring(lensX, {
@@ -213,7 +236,12 @@ export function LiquidGlassTabBar({ state, navigation }: BottomTabBarProps) {
     })
   ).current;
 
-  const isDarkSurface = isReels || theme.mode === "dark";
+  if (isCreate) {
+    return null;
+  }
+
+  // Unified Light/Dark theme glass colors across all tabs
+  const isDarkSurface = theme.mode === "dark";
   const blurTint = isDarkSurface ? "dark" : "light";
   const iconColor = isDarkSurface ? "#ffffff" : "#0c1014";
   const surfaceBg = isDarkSurface
@@ -227,110 +255,87 @@ export function LiquidGlassTabBar({ state, navigation }: BottomTabBarProps) {
     : "rgba(0, 0, 0, 0.08)";
 
   const showLens = activePillIdx >= 0 || scrubSlotIdx !== null;
+  const avatarUri = resolveMediaUrl(user?.avatarUrl);
 
-  const navigateTo = (routeName: string) => {
+  const handleSlotPress = (routeName: PillRoute) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    if (routeName === "messages") {
+      router.push("/messages");
+      return;
+    }
     navigation.navigate(routeName);
   };
 
   return (
     <View
       pointerEvents="box-none"
-      style={[
-        styles.wrapper,
-        { bottom: Math.max(12, insets.bottom + 8) },
-      ]}
+      style={[styles.wrapper, { bottom: Math.max(12, insets.bottom + 8) }]}
     >
-      <View style={styles.row}>
-        {/* Floating Liquid Glass Capsule Pill */}
-        <View
-          ref={pillRef}
-          onLayout={measurePillOrigin}
-          {...panResponder.panHandlers}
-          style={[
-            styles.pillOuter,
-            {
-              width: maxPillW,
-              borderColor,
-              shadowColor: "#000",
-            },
-          ]}
+      <View
+        ref={pillRef}
+        onLayout={measurePillOrigin}
+        {...panResponder.panHandlers}
+        style={[
+          styles.pillOuter,
+          {
+            width: maxPillW,
+            borderColor,
+            shadowColor: "#000",
+          },
+        ]}
+      >
+        <BlurView
+          intensity={Platform.OS === "android" ? 55 : 75}
+          tint={blurTint}
+          experimentalBlurMethod="dimezisBlurView"
+          style={[styles.pillBlur, { backgroundColor: surfaceBg }]}
         >
-          <BlurView
-            intensity={Platform.OS === "android" ? 55 : 75}
-            tint={blurTint}
-            experimentalBlurMethod="dimezisBlurView"
-            style={[styles.pillBlur, { backgroundColor: surfaceBg }]}
-          >
-            {/* Gliding Liquid Lens */}
-            {showLens && (
-              <Animated.View
-                pointerEvents="none"
-                style={[
-                  styles.lens,
-                  {
-                    width: slotW,
-                    backgroundColor: lensBg,
-                    borderColor: isDarkSurface
-                      ? "rgba(255,255,255,0.2)"
-                      : "rgba(255,255,255,0.9)",
-                    transform: [{ translateX: lensX }, { scale: lensScale }],
-                  },
-                ]}
-              />
-            )}
+          {/* Gliding Liquid Lens */}
+          {showLens && (
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.lens,
+                {
+                  width: slotW,
+                  backgroundColor: lensBg,
+                  borderColor: isDarkSurface
+                    ? "rgba(255,255,255,0.2)"
+                    : "rgba(255,255,255,0.9)",
+                  transform: [{ translateX: lensX }, { scale: lensScale }],
+                },
+              ]}
+            />
+          )}
 
-            {PILL_ROUTES.map((routeName, idx) => {
-              const focused =
-                scrubSlotIdx !== null
-                  ? scrubSlotIdx === idx
-                  : currentRouteName === routeName;
-              return (
-                <TouchableOpacity
-                  key={routeName}
-                  activeOpacity={0.7}
-                  onPress={() => navigateTo(routeName)}
-                  style={[styles.slot, { width: slotW }]}
-                >
+          {PILL_ROUTES.map((routeName, idx) => {
+            const focused =
+              scrubSlotIdx !== null
+                ? scrubSlotIdx === idx
+                : currentRouteName === routeName;
+            return (
+              <TouchableOpacity
+                key={routeName}
+                activeOpacity={0.7}
+                onPress={() => handleSlotPress(routeName)}
+                style={[styles.slot, { width: slotW }]}
+              >
+                {routeName === "profile" && avatarUri ? (
+                  <Image
+                    source={{ uri: avatarUri }}
+                    style={styles.profileAvatar}
+                  />
+                ) : (
                   <Ionicons
                     name={getTabIcon(routeName, focused)}
                     size={routeName === "profile" ? 26 : 24}
                     color={iconColor}
                   />
-                </TouchableOpacity>
-              );
-            })}
-          </BlurView>
-        </View>
-
-        {/* Detached Circular Liquid Glass Create (+) Orb */}
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() => navigateTo("create")}
-          style={[
-            styles.orbOuter,
-            {
-              borderColor,
-              shadowColor: "#000",
-            },
-          ]}
-        >
-          <BlurView
-            intensity={Platform.OS === "android" ? 55 : 75}
-            tint={blurTint}
-            experimentalBlurMethod="dimezisBlurView"
-            style={[
-              styles.orbBlur,
-              { backgroundColor: isCreate ? theme.primaryButton : surfaceBg },
-            ]}
-          >
-            <Ionicons
-              name="add"
-              size={28}
-              color={isCreate ? "#ffffff" : iconColor}
-            />
-          </BlurView>
-        </TouchableOpacity>
+                )}
+              </TouchableOpacity>
+            );
+          })}
+        </BlurView>
       </View>
     </View>
   );
@@ -343,11 +348,6 @@ const styles = StyleSheet.create({
     right: 0,
     alignItems: "center",
     zIndex: 50,
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: ROW_GAP,
   },
   pillOuter: {
     height: 58,
@@ -379,20 +379,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     zIndex: 2,
   },
-  orbOuter: {
-    width: ORB_SIZE,
-    height: ORB_SIZE,
-    borderRadius: ORB_SIZE / 2,
-    borderWidth: 0.75,
-    overflow: "hidden",
-    shadowOpacity: 0.18,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 10,
-  },
-  orbBlur: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
+  profileAvatar: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
   },
 });

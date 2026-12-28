@@ -65,11 +65,18 @@ export function CreatePostModal() {
     t,
   } = useApp();
 
-  const [mode, setMode] = useState<"post" | "story">(createModalMode);
+  const [mode, setMode] = useState<"post" | "story" | "reel">(createModalMode);
   /** Step 1 = Select media, Step 2 = Crop/Zoom/Multi-photo, Step 3 = Edit (Filters & Adjustments), Step 4 = Caption & Share */
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [items, setItems] = useState<SelectedMedia[]>([]);
   const [previewIdx, setPreviewIdx] = useState(0);
+  const [multiSelect, setMultiSelect] = useState(false);
+  const [previewContain, setPreviewContain] = useState(false);
+  const [cameraFacing, setCameraFacing] = useState<"environment" | "user">("environment");
+  const [cameraFlash, setCameraFlash] = useState(false);
+  const [cameraActive, setCameraActive] = useState(false);
+  const [cameraError, setCameraError] = useState("");
+  const [cameraToolLabel, setCameraToolLabel] = useState<string | null>(null);
   const [aspectRatio, setAspectRatio] = useState<"1:1" | "4:5" | "16:9">("1:1");
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -100,11 +107,60 @@ export function CreatePostModal() {
   const [videoMuted, setVideoMuted] = useState(true);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const mobileFileInputRef = useRef<HTMLInputElement>(null);
   const cameraPhotoInputRef = useRef<HTMLInputElement>(null);
   const cameraVideoInputRef = useRef<HTMLInputElement>(null);
   const addMoreInputRef = useRef<HTMLInputElement>(null);
   const previewVideoRef = useRef<HTMLVideoElement>(null);
+  const liveVideoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const { requestAccess, permissionModal } = useMediaPermission();
+
+  const stopLiveCamera = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    if (liveVideoRef.current) {
+      liveVideoRef.current.srcObject = null;
+    }
+    setCameraActive(false);
+  };
+
+  const startLiveCamera = async (facing: "environment" | "user" = cameraFacing) => {
+    setCameraError("");
+    stopLiveCamera();
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      setCameraError(t.createModal.cameraUnavailable);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: facing },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setCameraActive(true);
+      requestAnimationFrame(() => {
+        if (liveVideoRef.current) {
+          liveVideoRef.current.srcObject = stream;
+          liveVideoRef.current.play().catch(() => {});
+        }
+      });
+    } catch {
+      setCameraError(t.createModal.cameraUnavailable);
+    }
+  };
+
+  useEffect(() => {
+    if (!createModalOpen || step !== 1 || mode !== "story") {
+      stopLiveCamera();
+    }
+    return () => {
+      stopLiveCamera();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [createModalOpen, step, mode]);
 
   useEffect(() => {
     if (createModalOpen) {
@@ -129,6 +185,10 @@ export function CreatePostModal() {
       setError("");
       setVideoPaused(false);
       setVideoMuted(true);
+      setMultiSelect(false);
+      setPreviewContain(false);
+      setCameraError("");
+      setCameraToolLabel(null);
     }
   }, [createModalOpen, createModalMode]);
 
@@ -148,7 +208,7 @@ export function CreatePostModal() {
 
   const combinedFilterCss = computeCombinedFilter();
 
-  const handleFiles = (fileList: FileList | null, append = false) => {
+  const handleFiles = (fileList: FileList | null, append = false, stayInStudio = false) => {
     if (!fileList || fileList.length === 0) return;
     setError("");
     const chosen: SelectedMedia[] = [];
@@ -171,13 +231,95 @@ export function CreatePostModal() {
 
     if (chosen.length > 0) {
       if (append) {
-        setItems((prev) => [...prev, ...chosen]);
+        setItems((prev) => {
+          const next = [...prev, ...chosen];
+          setPreviewIdx(next.length - 1);
+          return next;
+        });
       } else {
         setItems(chosen);
         setPreviewIdx(0);
-        setStep(mode === "story" ? 4 : 2);
+        if (!stayInStudio || mode === "story") {
+          setStep(mode === "story" ? 4 : 2);
+        }
       }
     }
+  };
+
+  const handleCaptureShutter = () => {
+    const video = liveVideoRef.current;
+    if (cameraActive && video && video.videoWidth > 0 && video.videoHeight > 0) {
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        if (cameraFacing === "user") {
+          ctx.translate(canvas.width, 0);
+          ctx.scale(-1, 1);
+        }
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) return;
+            const file = new File([blob], `story-${Date.now()}.jpg`, {
+              type: "image/jpeg",
+            });
+            stopLiveCamera();
+            setItems([
+              {
+                id: `${Date.now()}-capture`,
+                file,
+                previewUrl: URL.createObjectURL(file),
+                mediaType: "IMAGE",
+              },
+            ]);
+            setPreviewIdx(0);
+            setStep(4);
+          },
+          "image/jpeg",
+          0.92
+        );
+        return;
+      }
+    }
+    requestAccess("camera", () => cameraPhotoInputRef.current?.click());
+  };
+
+  const handleCreateTextStory = () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1080;
+    canvas.height = 1920;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const grad = ctx.createLinearGradient(0, 0, 1080, 1920);
+    grad.addColorStop(0, "#4a5df9");
+    grad.addColorStop(0.5, "#7638fa");
+    grad.addColorStop(1, "#d300c5");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 1080, 1920);
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) return;
+        const file = new File([blob], `text-story-${Date.now()}.jpg`, {
+          type: "image/jpeg",
+        });
+        stopLiveCamera();
+        setStoryBgIdx(2);
+        setItems([
+          {
+            id: `${Date.now()}-text-story`,
+            file,
+            previewUrl: URL.createObjectURL(file),
+            mediaType: "IMAGE",
+          },
+        ]);
+        setPreviewIdx(0);
+        setStep(4);
+      },
+      "image/jpeg",
+      0.92
+    );
   };
 
   const removeMediaAt = (idx: number) => {
@@ -277,14 +419,15 @@ export function CreatePostModal() {
         bumpStoryVersion();
       } else {
         const isVideoSingle = files.length === 1 && files[0].mediaType === "VIDEO";
+        const isReel = mode === "reel" || isVideoSingle;
         const postRes = await fetch("/api/posts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            type: files.length > 1 ? "CAROUSEL" : isVideoSingle ? "REEL" : "POST",
+            type: files.length > 1 ? "CAROUSEL" : isReel ? "REEL" : "POST",
             caption,
             location,
-            aspectRatio: isVideoSingle ? "9:16" : aspectRatio,
+            aspectRatio: isReel ? "9:16" : aspectRatio,
             hideLikeCount,
             disableComments,
             media: files.map((f: { url: string; mediaType: "IMAGE" | "VIDEO" }) => ({
@@ -362,7 +505,11 @@ export function CreatePostModal() {
         style={{ boxShadow: "var(--ig-shadow)" }}
         onClick={(e) => e.stopPropagation()}
       >
-        <header className="safe-pt border-b border-[var(--ig-elevated-separator)] shrink-0 bg-[var(--ig-primary-bg)]">
+        <header
+          className={`safe-pt border-b border-[var(--ig-elevated-separator)] shrink-0 bg-[var(--ig-primary-bg)] ${
+            step === 1 ? "hidden md:block" : ""
+          }`}
+        >
           <div className="h-[43px] px-4 flex items-center justify-between gap-2">
             <div className="w-16 flex items-center shrink-0">
               {step > 1 ? (
@@ -436,8 +583,26 @@ export function CreatePostModal() {
               ref={fileInputRef}
               type="file"
               accept="image/*,video/*"
-              multiple={mode === "post"}
-              onChange={(e) => handleFiles(e.target.files)}
+              multiple={mode !== "story"}
+              onChange={(e) => {
+                handleFiles(e.target.files, false, false);
+                e.target.value = "";
+              }}
+              className="hidden"
+            />
+            <input
+              ref={mobileFileInputRef}
+              type="file"
+              accept={mode === "reel" ? "video/*,image/*" : "image/*,video/*"}
+              multiple={mode !== "story" && (multiSelect || items.length > 0)}
+              onChange={(e) => {
+                handleFiles(
+                  e.target.files,
+                  mode !== "story" && items.length > 0 && multiSelect,
+                  mode !== "story"
+                );
+                e.target.value = "";
+              }}
               className="hidden"
             />
             <input
@@ -445,7 +610,10 @@ export function CreatePostModal() {
               type="file"
               accept="image/*"
               capture="environment"
-              onChange={(e) => handleFiles(e.target.files)}
+              onChange={(e) => {
+                handleFiles(e.target.files, false, false);
+                e.target.value = "";
+              }}
               className="hidden"
             />
             <input
@@ -453,7 +621,10 @@ export function CreatePostModal() {
               type="file"
               accept="video/*"
               capture="environment"
-              onChange={(e) => handleFiles(e.target.files)}
+              onChange={(e) => {
+                handleFiles(e.target.files, false, false);
+                e.target.value = "";
+              }}
               className="hidden"
             />
 
@@ -475,95 +646,505 @@ export function CreatePostModal() {
               )}
             </div>
 
-            {/* Mobile Instagram-style Gallery & Camera Studio */}
-            <div className="flex md:hidden flex-1 flex-col justify-between px-5 pt-6 pb-5 bg-[var(--ig-primary-bg)]">
-              <div className="flex-1 flex flex-col items-center justify-center">
-                {/* Tap-to-open Gallery Preview Card */}
-                <button
-                  type="button"
-                  onClick={() => requestAccess("gallery", () => fileInputRef.current?.click())}
-                  className="w-full max-w-[340px] aspect-[4/3] rounded-[20px] bg-[var(--ig-secondary-bg)] border border-[var(--ig-border)] flex flex-col items-center justify-center gap-3 px-6 active:scale-[0.98] transition-transform"
-                >
-                  <div className="w-16 h-16 rounded-full bg-[var(--ig-primary-bg)] border border-[var(--ig-border)] flex items-center justify-center shadow-sm">
-                    <MediaUploadIllustration className="w-10 h-10 text-[var(--ig-primary-text)]" />
+            {/* Mobile Android Instagram Create Studio (Post / Story / Reels) */}
+            <div className="relative flex md:hidden flex-1 flex-col bg-[#000000] text-white min-h-0 overflow-hidden">
+              {mode === "story" ? (
+                /* STORY MODE: Full-Screen Dark Live Camera Viewfinder */
+                <div className="relative flex-1 flex flex-col justify-between bg-[#000000] overflow-hidden">
+                  {/* Live Video Stream or Tap-to-Enable Camera Prompt */}
+                  <div className="absolute inset-0 bg-[#0d0d0d] flex items-center justify-center">
+                    <video
+                      ref={liveVideoRef}
+                      autoPlay
+                      playsInline
+                      muted
+                      className={`w-full h-full object-cover ${
+                        cameraActive ? "opacity-100" : "opacity-0 pointer-events-none"
+                      } ${cameraFacing === "user" ? "-scale-x-100" : ""}`}
+                    />
+                    {!cameraActive && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          requestAccess("camera", () => {
+                            startLiveCamera(cameraFacing);
+                          })
+                        }
+                        className="relative z-10 flex flex-col items-center gap-3 px-6 py-5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 active:scale-95 transition-transform"
+                      >
+                        <div className="w-14 h-14 rounded-full bg-white/15 flex items-center justify-center">
+                          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                            <circle cx="12" cy="13" r="4" />
+                          </svg>
+                        </div>
+                        <span className="text-[15px] font-semibold text-white">
+                          {t.createModal.tapToEnableCamera}
+                        </span>
+                        {cameraError && (
+                          <span className="text-[12px] text-white/70 text-center max-w-[240px]">
+                            {cameraError}
+                          </span>
+                        )}
+                      </button>
+                    )}
                   </div>
-                  <div className="text-center">
-                    <p className="text-[17px] font-semibold text-[var(--ig-primary-text)]">
-                      {t.createModal.chooseFromGallery}
-                    </p>
-                    <p className="text-[13px] text-[var(--ig-secondary-text)] mt-1">
-                      {mode === "post" ? t.createModal.multiSelectHint : t.createModal.mobilePrompt}
-                    </p>
+
+                  {/* Story Top Bar: Close | Flash | Settings */}
+                  <div className="relative z-20 safe-pt px-4 pt-3 pb-2 flex items-center justify-between">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopLiveCamera();
+                        closeCreateModal();
+                      }}
+                      aria-label={t.feed.cancel}
+                      className="w-9 h-9 rounded-full bg-black/35 backdrop-blur-sm flex items-center justify-center text-white active:opacity-70"
+                    >
+                      <CloseIcon size={22} />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setCameraFlash((f) => !f)}
+                      aria-label="Flash"
+                      className={`w-9 h-9 rounded-full bg-black/35 backdrop-blur-sm flex items-center justify-center active:opacity-70 ${
+                        cameraFlash ? "text-yellow-300" : "text-white"
+                      }`}
+                    >
+                      <svg width="22" height="22" viewBox="0 0 24 24" fill={cameraFlash ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+                      </svg>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCameraToolLabel((prev) =>
+                          prev === t.more.settings ? null : t.more.settings
+                        )
+                      }
+                      aria-label={t.more.settings}
+                      className="w-9 h-9 rounded-full bg-black/35 backdrop-blur-sm flex items-center justify-center text-white active:opacity-70"
+                    >
+                      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                        <circle cx="12" cy="12" r="3" />
+                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                      </svg>
+                    </button>
                   </div>
-                </button>
 
-                {/* Instagram Quick Action Row: Gallery / Photo / Video */}
-                <div className="w-full max-w-[340px] grid grid-cols-2 gap-3 mt-4">
-                  <button
-                    type="button"
-                    onClick={() => requestAccess("camera", () => cameraPhotoInputRef.current?.click())}
-                    className="h-[48px] rounded-[14px] bg-[var(--ig-secondary-bg)] border border-[var(--ig-border)] flex items-center justify-center gap-2 text-[14px] font-semibold text-[var(--ig-primary-text)] active:scale-[0.97] transition-transform"
-                  >
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-                      <circle cx="12" cy="13" r="4" />
-                    </svg>
-                    <span>{t.createModal.takePhoto}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => requestAccess("camera", () => cameraVideoInputRef.current?.click())}
-                    className="h-[48px] rounded-[14px] bg-[var(--ig-secondary-bg)] border border-[var(--ig-border)] flex items-center justify-center gap-2 text-[14px] font-semibold text-[var(--ig-primary-text)] active:scale-[0.97] transition-transform"
-                  >
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                      <polygon points="23 7 16 12 23 17 23 7" />
-                      <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
-                    </svg>
-                    <span>{t.createModal.recordVideo}</span>
-                  </button>
+                  {/* Left Vertical Quick-Tool Rail: Aa 创建 | ∞ | ⊞ */}
+                  <div className="relative z-20 flex-1 flex items-center pl-4 pointer-events-none">
+                    <div className="pointer-events-auto flex flex-col items-start gap-5">
+                      <button
+                        type="button"
+                        onClick={handleCreateTextStory}
+                        className="flex items-center gap-2 text-white active:opacity-70"
+                      >
+                        <span className="w-9 h-9 rounded-full bg-black/40 backdrop-blur-sm flex items-center justify-center text-[15px] font-bold">
+                          Aa
+                        </span>
+                        <span className="text-[13px] font-medium drop-shadow">
+                          {t.createModal.createTextStory}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCameraToolLabel((prev) =>
+                            prev === t.createModal.boomerang ? null : t.createModal.boomerang
+                          )
+                        }
+                        className="flex items-center gap-2 text-white active:opacity-70"
+                      >
+                        <span className="w-9 h-9 rounded-full bg-black/40 backdrop-blur-sm flex items-center justify-center text-[19px] font-semibold">
+                          ∞
+                        </span>
+                        <span className="text-[13px] font-medium drop-shadow">
+                          {t.createModal.boomerang}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCameraToolLabel((prev) =>
+                            prev === t.createModal.layout ? null : t.createModal.layout
+                          )
+                        }
+                        className="flex items-center gap-2 text-white active:opacity-70"
+                      >
+                        <span className="w-9 h-9 rounded-full bg-black/40 backdrop-blur-sm flex items-center justify-center text-[17px]">
+                          ⊞
+                        </span>
+                        <span className="text-[13px] font-medium drop-shadow">
+                          {t.createModal.layout}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {cameraToolLabel && (
+                    <div className="relative z-20 self-center mb-2 px-3 py-1 rounded-full bg-black/65 backdrop-blur-md text-[12px] text-white/90">
+                      {cameraToolLabel}
+                    </div>
+                  )}
+
+                  {/* Bottom Shutter + Gallery / Mode Switcher / Flip Camera */}
+                  <div className="relative z-20 flex flex-col items-center pb-5 px-4 gap-5">
+                    {/* Large White Circular Shutter Button */}
+                    <button
+                      type="button"
+                      onClick={handleCaptureShutter}
+                      aria-label={t.createModal.takePhoto}
+                      className="w-[76px] h-[76px] rounded-full border-[4px] border-white flex items-center justify-center p-1 active:scale-95 transition-transform"
+                    >
+                      <span className="w-full h-full rounded-full bg-white block" />
+                    </button>
+
+                    {/* Bottom Controls Row */}
+                    <div className="w-full flex items-center justify-between gap-2">
+                      {/* Bottom-left Gallery Square */}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          requestAccess("gallery", () => mobileFileInputRef.current?.click())
+                        }
+                        aria-label={t.createModal.chooseFromGallery}
+                        className="w-10 h-10 rounded-[10px] border-2 border-white/80 bg-[#262626] overflow-hidden flex items-center justify-center shrink-0 active:scale-95 transition-transform"
+                      >
+                        {items[0] ? (
+                          <img
+                            src={items[0].previewUrl}
+                            alt=""
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                            <rect x="3" y="3" width="18" height="18" rx="3" />
+                            <circle cx="8.5" cy="8.5" r="1.5" />
+                            <polyline points="21 15 16 10 5 21" />
+                          </svg>
+                        )}
+                      </button>
+
+                      {/* Center Floating Dark Mode Pill Switcher */}
+                      <div className="inline-flex items-center p-1 rounded-full bg-black/65 backdrop-blur-md border border-white/15">
+                        {(["post", "story", "reel"] as const).map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => setMode(m)}
+                            className={`px-3.5 py-1.5 rounded-full text-[12px] font-semibold tracking-wide transition-colors ${
+                              mode === m
+                                ? "bg-white text-black"
+                                : "text-white/75 hover:text-white"
+                            }`}
+                          >
+                            {m === "post"
+                              ? t.createModal.postShort
+                              : m === "story"
+                              ? t.createModal.storyShort
+                              : t.createModal.reelShort}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Bottom-right Flip Camera Button */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextFacing =
+                            cameraFacing === "environment" ? "user" : "environment";
+                          setCameraFacing(nextFacing);
+                          if (cameraActive) {
+                            startLiveCamera(nextFacing);
+                          }
+                        }}
+                        aria-label="Flip camera"
+                        className="w-10 h-10 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center text-white shrink-0 active:scale-95 transition-transform"
+                      >
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                          <polyline points="23 4 23 10 17 10" />
+                          <polyline points="1 20 1 14 7 14" />
+                          <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
                 </div>
+              ) : (
+                /* POST & REELS MODES: Dark Studio Surface */
+                <>
+                  {/* Top Bar: × | 新帖子 / 新 Reels | 继续 */}
+                  <div className="safe-pt px-4 shrink-0 bg-[#000000]">
+                    <div className="h-[48px] flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={closeCreateModal}
+                        aria-label={t.feed.cancel}
+                        className="w-10 h-10 -ml-2 flex items-center justify-center text-white active:opacity-60"
+                      >
+                        <CloseIcon size={24} />
+                      </button>
 
-                {/* Primary Gallery CTA */}
-                <button
-                  type="button"
-                  onClick={() => requestAccess("gallery", () => fileInputRef.current?.click())}
-                  className="w-full max-w-[340px] mt-4 h-[46px] rounded-[14px] bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] text-white text-[15px] font-semibold active:scale-[0.98] transition-transform"
-                >
-                  {t.createModal.chooseFromGallery}
-                </button>
+                      <h2 className="text-[17px] font-bold text-white tracking-tight">
+                        {mode === "reel"
+                          ? t.createModal.newReelTitle
+                          : t.createModal.newPostTitle}
+                      </h2>
 
-                {error && (
-                  <p className="mt-4 text-[13px] text-[var(--ig-destructive)] text-center">{error}</p>
-                )}
-              </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (items.length > 0) {
+                            setStep(2);
+                          } else {
+                            requestAccess("gallery", () =>
+                              mobileFileInputRef.current?.click()
+                            );
+                          }
+                        }}
+                        className="min-w-[48px] text-right text-[15px] font-semibold text-[#0095F6] active:opacity-60"
+                      >
+                        {t.createModal.continueBtn}
+                      </button>
+                    </div>
+                  </div>
 
-              {/* Instagram Bottom Mode Switcher Pill (Post / Story) */}
-              <div className="flex justify-center pt-4">
-                <div className="inline-flex items-center p-1 rounded-full bg-[var(--ig-secondary-bg)] border border-[var(--ig-border)]">
-                  <button
-                    type="button"
-                    onClick={() => setMode("post")}
-                    className={`px-5 py-1.5 rounded-full text-[13px] font-semibold transition-all ${
-                      mode === "post"
-                        ? "bg-[var(--ig-primary-text)] text-[var(--ig-primary-bg)] shadow-sm"
-                        : "text-[var(--ig-secondary-text)]"
-                    }`}
-                  >
-                    {t.createModal.postShort}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMode("story")}
-                    className={`px-5 py-1.5 rounded-full text-[13px] font-semibold transition-all ${
-                      mode === "story"
-                        ? "bg-[var(--ig-primary-text)] text-[var(--ig-primary-bg)] shadow-sm"
-                        : "text-[var(--ig-secondary-text)]"
-                    }`}
-                  >
-                    {t.createModal.storyShort}
-                  </button>
-                </div>
-              </div>
+                  {/* POST MODE: Upper Preview Square with 3x3 Grid & Fit/Expand Button */}
+                  {mode === "post" && (
+                    <div className="relative w-full aspect-square max-h-[44dvh] bg-[#121212] shrink-0 overflow-hidden flex items-center justify-center">
+                      {currentItem ? (
+                        currentItem.mediaType === "VIDEO" ? (
+                          <video
+                            src={currentItem.previewUrl}
+                            muted
+                            autoPlay
+                            loop
+                            playsInline
+                            className={`w-full h-full ${
+                              previewContain ? "object-contain" : "object-cover"
+                            }`}
+                          />
+                        ) : (
+                          <img
+                            src={currentItem.previewUrl}
+                            alt="Preview"
+                            className={`w-full h-full ${
+                              previewContain ? "object-contain" : "object-cover"
+                            }`}
+                          />
+                        )
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            requestAccess("gallery", () =>
+                              mobileFileInputRef.current?.click()
+                            )
+                          }
+                          className="flex flex-col items-center justify-center gap-2.5 px-6 text-center text-white/75 active:opacity-70"
+                        >
+                          <div className="w-14 h-14 rounded-full bg-white/10 flex items-center justify-center">
+                            <MediaUploadIllustration className="w-8 h-8 text-white" />
+                          </div>
+                          <span className="text-[15px] font-medium text-white">
+                            {t.createModal.chooseFromGallery}
+                          </span>
+                          <span className="text-[12px] text-white/55">
+                            {t.createModal.multiSelectHint}
+                          </span>
+                        </button>
+                      )}
+
+                      {/* 3x3 Subtle Crop Grid Lines */}
+                      <div className="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3">
+                        {Array.from({ length: 9 }).map((_, idx) => (
+                          <div
+                            key={idx}
+                            className="border border-white/15"
+                          />
+                        ))}
+                      </div>
+
+                      {/* Bottom-left Fit / Expand Circle Button */}
+                      {currentItem && (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewContain((v) => !v)}
+                          aria-label={t.createModal.aspectRatio}
+                          className="absolute bottom-3 left-3 z-10 w-8 h-8 rounded-full bg-black/70 backdrop-blur-sm text-white flex items-center justify-center active:scale-95 transition-transform"
+                        >
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <polyline points="15 3 21 3 21 9" />
+                            <polyline points="9 21 3 21 3 15" />
+                            <line x1="21" y1="3" x2="14" y2="10" />
+                            <line x1="3" y1="21" x2="10" y2="14" />
+                          </svg>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Middle Toolbar: 最近 ⌄ | [选择] */}
+                  <div className="h-[46px] px-3.5 flex items-center justify-between bg-[#000000] shrink-0 border-t border-white/10">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        requestAccess("gallery", () =>
+                          mobileFileInputRef.current?.click()
+                        )
+                      }
+                      className="flex items-center gap-1 text-[15px] font-semibold text-white active:opacity-70"
+                    >
+                      <span>{t.createModal.recents}</span>
+                      <SettingsDownChevronIcon size={12} className="text-white/80" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setMultiSelect((v) => !v)}
+                      className={`h-[30px] px-3 rounded-full text-[12px] font-semibold flex items-center gap-1.5 transition-colors ${
+                        multiSelect
+                          ? "bg-[#0095F6] text-white"
+                          : "bg-[#262626] text-white/90"
+                      }`}
+                    >
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <rect x="3" y="3" width="13" height="13" rx="2" />
+                        <path d="M8 21h11a2 2 0 0 0 2-2V8" />
+                      </svg>
+                      <span>{t.createModal.selectMultiple}</span>
+                    </button>
+                  </div>
+
+                  {/* Lower Grid: 4-col (Post) or 3-col 9:16 (Reels) */}
+                  <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain pb-24 bg-[#000000]">
+                    <div
+                      className={
+                        mode === "reel"
+                          ? "grid grid-cols-3 gap-[2px]"
+                          : "grid grid-cols-4 gap-[2px]"
+                      }
+                    >
+                      {/* Tile 1: Dark Camera Tile */}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          requestAccess("camera", () =>
+                            mode === "reel"
+                              ? cameraVideoInputRef.current?.click()
+                              : cameraPhotoInputRef.current?.click()
+                          )
+                        }
+                        aria-label={
+                          mode === "reel"
+                            ? t.createModal.recordVideo
+                            : t.createModal.takePhoto
+                        }
+                        className={`${
+                          mode === "reel" ? "aspect-[9/16]" : "aspect-square"
+                        } bg-[#262626] flex flex-col items-center justify-center gap-1.5 text-white active:opacity-75`}
+                      >
+                        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                          <circle cx="12" cy="13" r="4" />
+                        </svg>
+                      </button>
+
+                      {/* Selected Media Thumbnails */}
+                      {items.map((it, idx) => {
+                        const isSelected = idx === previewIdx;
+                        return (
+                          <button
+                            key={it.id}
+                            type="button"
+                            onClick={() => setPreviewIdx(idx)}
+                            className={`relative ${
+                              mode === "reel" ? "aspect-[9/16]" : "aspect-square"
+                            } bg-[#1a1a1a] overflow-hidden`}
+                          >
+                            {it.mediaType === "VIDEO" ? (
+                              <video
+                                src={it.previewUrl}
+                                muted
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <img
+                                src={it.previewUrl}
+                                alt=""
+                                className="w-full h-full object-cover"
+                              />
+                            )}
+                            {isSelected && (
+                              <span className="absolute inset-0 bg-white/20 ring-2 ring-inset ring-white pointer-events-none" />
+                            )}
+                            <span
+                              className={`absolute top-1.5 right-1.5 w-5 h-5 rounded-full text-[11px] font-bold flex items-center justify-center ${
+                                isSelected
+                                  ? "bg-[#0095F6] text-white"
+                                  : "bg-black/65 text-white border border-white/60"
+                              }`}
+                            >
+                              {idx + 1}
+                            </span>
+                          </button>
+                        );
+                      })}
+
+                      {/* + Add More Tile */}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          requestAccess("gallery", () =>
+                            mobileFileInputRef.current?.click()
+                          )
+                        }
+                        aria-label={t.createModal.chooseFromGallery}
+                        className={`${
+                          mode === "reel" ? "aspect-[9/16]" : "aspect-square"
+                        } bg-[#1a1a1a] flex flex-col items-center justify-center text-white/75 active:opacity-75`}
+                      >
+                        <span className="text-[28px] font-light leading-none">+</span>
+                      </button>
+                    </div>
+
+                    {error && (
+                      <p className="px-4 py-3 text-[13px] text-[var(--ig-destructive)] text-center">
+                        {error}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Floating Dark Bottom Mode Pill Switcher: 帖子 | 快拍 | REELS */}
+                  <div className="pointer-events-none fixed inset-x-0 bottom-5 safe-pb flex justify-center z-30">
+                    <div className="pointer-events-auto inline-flex items-center p-1 rounded-full bg-[#1a1a1a]/90 backdrop-blur-md border border-white/15 shadow-lg">
+                      {(["post", "story", "reel"] as const).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setMode(m)}
+                          className={`px-4 py-1.5 rounded-full text-[12px] font-semibold tracking-wide transition-colors ${
+                            mode === m
+                              ? "bg-white text-black"
+                              : "text-white/75 hover:text-white"
+                          }`}
+                        >
+                          {m === "post"
+                            ? t.createModal.postShort
+                            : m === "story"
+                            ? t.createModal.storyShort
+                            : t.createModal.reelShort}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         )}

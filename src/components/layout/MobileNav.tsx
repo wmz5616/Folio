@@ -48,10 +48,26 @@ export function MobileNav() {
           }`}
         >
           <div className="h-[44px] w-full flex items-center justify-between">
+            <button
+              type="button"
+              aria-label={t.nav.create}
+              onClick={() => {
+                if (!user) {
+                  router.push("/login");
+                  return;
+                }
+                setActiveDrawer(null);
+                openCreateModal("post");
+              }}
+              className="w-8 h-8 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
+            >
+              <CreateIcon size={24} />
+            </button>
+
             <Link
               href="/"
               onClick={() => setActiveDrawer(null)}
-              className="flex items-center"
+              className="flex items-center justify-center"
               aria-label="Instagram"
             >
               <InstagramWordmark height={29} />
@@ -90,15 +106,6 @@ export function MobileNav() {
             </Link>
 
             <Link
-              href="/explore"
-              aria-label={t.nav.search}
-              onClick={() => setActiveDrawer(null)}
-              className="w-12 h-12 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
-            >
-              <SearchIcon size={24} active={isExplore} />
-            </Link>
-
-            <Link
               href="/reels"
               aria-label={t.nav.reels}
               onClick={() => setActiveDrawer(null)}
@@ -106,22 +113,6 @@ export function MobileNav() {
             >
               <ReelsIcon size={24} active={isReels} />
             </Link>
-
-            <button
-              type="button"
-              aria-label={t.nav.create}
-              onClick={() => {
-                if (!user) {
-                  router.push("/login");
-                  return;
-                }
-                setActiveDrawer(null);
-                openCreateModal("post");
-              }}
-              className="w-12 h-12 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
-            >
-              <CreateIcon size={24} />
-            </button>
 
             <Link
               href="/direct/inbox"
@@ -138,6 +129,15 @@ export function MobileNav() {
             </Link>
 
             <Link
+              href="/explore"
+              aria-label={t.nav.search}
+              onClick={() => setActiveDrawer(null)}
+              className="w-12 h-12 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
+            >
+              <SearchIcon size={24} active={isExplore} />
+            </Link>
+
+            <Link
               href={profileHref}
               aria-label={t.nav.profile}
               onClick={(e) => {
@@ -146,13 +146,7 @@ export function MobileNav() {
               }}
               className="w-12 h-12 flex items-center justify-center active:opacity-60"
             >
-              <span
-                className={`rounded-full flex items-center justify-center ${
-                  isProfile
-                    ? "ring-2 ring-[var(--ig-primary-text)] ring-offset-1 ring-offset-[var(--ig-primary-bg)]"
-                    : ""
-                }`}
-              >
+              <span className="rounded-full flex items-center justify-center">
                 <UserAvatar
                   src={user?.avatarUrl || ""}
                   alt={user?.username || t.nav.profile}

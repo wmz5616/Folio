@@ -22,17 +22,7 @@ export default function TabsLayout() {
         name="index"
         options={{
           title: "Instagram",
-          headerTitleStyle: { fontSize: 22, fontWeight: "700" },
-          headerRight: () => (
-            <View style={{ flexDirection: "row", gap: 18, marginRight: 16 }}>
-              <TouchableOpacity onPress={() => router.push("/notifications")}>
-                <Ionicons name="heart-outline" size={25} color={theme.text} />
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => router.push("/messages")}>
-                <Ionicons name="paper-plane-outline" size={24} color={theme.text} />
-              </TouchableOpacity>
-            </View>
-          ),
+          headerShown: false,
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons name={focused ? "home" : "home-outline"} size={size} color={color} />
           ),
@@ -52,6 +42,7 @@ export default function TabsLayout() {
         name="create"
         options={{
           title: t.create,
+          headerShown: false,
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons name={focused ? "add-circle" : "add-circle-outline"} size={size + 2} color={color} />
           ),
