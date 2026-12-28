@@ -12,12 +12,16 @@ import { CreatePostModal } from "@/components/create/CreatePostModal";
 import { PostDetailModal } from "@/components/post/PostDetailModal";
 import { SharePostModal } from "@/components/post/SharePostModal";
 
+interface CapacitorListenerHandle {
+  remove?: () => Promise<void> | void;
+}
+
 interface CapacitorAppPlugin {
-  addListener: (
+  addListener?: (
     eventName: "backButton",
     listenerFunc: (data: { canGoBack: boolean }) => void
-  ) => Promise<{ remove: () => Promise<void> }>;
-  exitApp: () => Promise<void>;
+  ) => Promise<CapacitorListenerHandle> | CapacitorListenerHandle;
+  exitApp?: () => Promise<void> | void;
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -58,11 +62,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       Capacitor?: { Plugins?: { App?: CapacitorAppPlugin } };
     };
     const appPlugin = capWindow.Capacitor?.Plugins?.App;
-    if (!appPlugin) return;
+    if (!appPlugin || typeof appPlugin.addListener !== "function") return;
 
-    let handle: { remove: () => Promise<void> } | null = null;
-    appPlugin
-      .addListener("backButton", () => {
+    let cancelled = false;
+    let handle: CapacitorListenerHandle | null = null;
+    try {
+      const result = appPlugin.addListener("backButton", () => {
         if (sharePostTarget) {
           closeShareModal();
         } else if (activePostModalId) {
@@ -74,16 +79,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         } else if (pathname !== "/") {
           router.back();
         } else {
-          appPlugin.exitApp().catch(() => {});
+          Promise.resolve(appPlugin.exitApp?.()).catch(() => {});
         }
-      })
-      .then((h) => {
-        handle = h;
-      })
-      .catch(() => {});
+      });
+
+      Promise.resolve(result)
+        .then((h) => {
+          if (cancelled) {
+            Promise.resolve(h?.remove?.()).catch(() => {});
+          } else {
+            handle = h ?? null;
+          }
+        })
+        .catch(() => {});
+    } catch {
+      // Ignore native bridge mismatch
+    }
 
     return () => {
-      handle?.remove().catch(() => {});
+      cancelled = true;
+      try {
+        Promise.resolve(handle?.remove?.()).catch(() => {});
+      } catch {
+        // Ignore cleanup error
+      }
     };
   }, [
     sharePostTarget,
