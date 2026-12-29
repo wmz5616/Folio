@@ -217,7 +217,7 @@ export function ChatPickerPopover({
                       key={`rec-${em}`}
                       type="button"
                       onClick={() => recordRecentEmoji(em)}
-                      className="h-9 rounded-[8px] hover:bg-[var(--ig-hover-bg)] active:scale-90 text-[21px] flex items-center justify-center transition-transform"
+                      className="h-9 rounded-[8px] hover:bg-[var(--ig-hover-bg)] active:scale-90 text-[20px] flex items-center justify-center transition-transform"
                     >
                       {em}
                     </button>
@@ -237,7 +237,7 @@ export function ChatPickerPopover({
                     key={`${item.category}-${item.char}`}
                     type="button"
                     onClick={() => recordRecentEmoji(item.char)}
-                    className="h-9 rounded-[8px] hover:bg-[var(--ig-hover-bg)] active:scale-90 text-[21px] flex items-center justify-center transition-transform"
+                    className="h-9 rounded-[8px] hover:bg-[var(--ig-hover-bg)] active:scale-90 text-[20px] flex items-center justify-center transition-transform"
                   >
                     {item.char}
                   </button>
@@ -256,7 +256,7 @@ export function ChatPickerPopover({
                     key={cat.id}
                     type="button"
                     onClick={() => setEmojiCategory(cat.id)}
-                    className={`h-[30px] rounded-[8px] text-[17px] flex items-center justify-center transition-colors ${
+                    className={`h-[30px] rounded-[8px] text-[16px] flex items-center justify-center transition-colors ${
                       active
                         ? "bg-[var(--ig-secondary-bg)]"
                         : "opacity-60 hover:opacity-100 hover:bg-[var(--ig-hover-bg)]"

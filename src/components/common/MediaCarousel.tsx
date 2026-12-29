@@ -516,11 +516,7 @@ export function MediaCarousel({
       {canSwipe && (
         <>
           {showCounterBadge && (
-            <div
-              className={`transition-opacity absolute top-3 right-3 z-10 px-2.5 py-1 rounded-full bg-black/70 text-white text-[12px] font-medium pointer-events-none ${
-                isDragging ? "opacity-100" : "opacity-0 group-hover/carousel:opacity-100"
-              }`}
-            >
+            <div className="absolute top-3 right-3 z-10 px-2.5 py-1 rounded-full bg-black/70 text-white text-[12px] font-medium pointer-events-none">
               {slideIdx + 1}/{count}
             </div>
           )}
@@ -534,9 +530,9 @@ export function MediaCarousel({
                 e.stopPropagation();
                 onSlideChange(slideIdx - 1);
               }}
-              className={`absolute left-3 top-1/2 -translate-y-1/2 z-10 ${
+              className={`hidden md:flex absolute left-3 top-1/2 -translate-y-1/2 z-10 ${
                 variant === "modal" ? "w-8 h-8" : "w-7 h-7"
-              } rounded-full bg-white/85 text-black shadow flex items-center justify-center hover:bg-white transition-opacity`}
+              } rounded-full bg-white/85 text-black shadow items-center justify-center hover:bg-white transition-opacity`}
             >
               <ChevronLeftIcon size={16} />
             </button>
@@ -551,9 +547,9 @@ export function MediaCarousel({
                 e.stopPropagation();
                 onSlideChange(slideIdx + 1);
               }}
-              className={`absolute right-3 top-1/2 -translate-y-1/2 z-10 ${
+              className={`hidden md:flex absolute right-3 top-1/2 -translate-y-1/2 z-10 ${
                 variant === "modal" ? "w-8 h-8" : "w-7 h-7"
-              } rounded-full bg-white/85 text-black shadow flex items-center justify-center hover:bg-white transition-opacity`}
+              } rounded-full bg-white/85 text-black shadow items-center justify-center hover:bg-white transition-opacity`}
             >
               <ChevronRightIcon size={16} />
             </button>

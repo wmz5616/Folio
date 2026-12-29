@@ -279,7 +279,7 @@ export function NoteComposerModal({
           >
             <CloseIcon size={20} />
           </button>
-          <h2 className="text-[17px] leading-[22px] font-bold text-[var(--ig-primary-text)]">
+          <h2 className="text-[16px] leading-[22px] font-bold text-[var(--ig-primary-text)]">
             {t.direct.newNote}
           </h2>
           <button
@@ -340,7 +340,7 @@ export function NoteComposerModal({
                 key={em}
                 type="button"
                 onClick={() => setText((prev) => (prev + em).slice(0, 60))}
-                className="w-8 h-8 rounded-full hover:bg-[var(--ig-hover-bg)] text-[17px] flex items-center justify-center"
+                className="w-8 h-8 rounded-full hover:bg-[var(--ig-hover-bg)] text-[16px] flex items-center justify-center"
               >
                 {em}
               </button>

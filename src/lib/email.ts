@@ -26,58 +26,58 @@ interface EmailCopy {
 const EMAIL_COPY: Record<Locale, EmailCopy> = {
   "zh-CN": {
     lang: "zh-CN",
-    subject: (code) => `${code} 是你的 Instagram 验证码`,
-    title: "Instagram 验证码",
+    subject: (code) => `${code} 是你的 Folio 验证码`,
+    title: "Folio 验证码",
     heading: "确认你的电子邮箱",
     intro: (email) =>
-      `你好，你正在使用 <strong style="color:#262626;font-weight:600;">${email}</strong> 创建 Instagram 账户。请在注册页面输入以下 6 位验证码：`,
+      `你好，你正在使用 <strong style="color:#262626;font-weight:600;">${email}</strong> 创建 Folio 账户。请在注册页面输入以下 6 位验证码：`,
     expiry: `此验证码将在 <strong style="color:#262626;">10 分钟</strong>后失效，请勿将验证码分享给任何人。`,
     ignore: "如果这不是你的操作，可以安全地忽略这封邮件。",
-    footer: (year) => `© ${year} Instagram from Meta · 此邮件由系统自动发送，请勿直接回复。`,
+    footer: (year) => `© ${year} Folio · 此邮件由系统自动发送，请勿直接回复。`,
   },
   "zh-TW": {
     lang: "zh-TW",
-    subject: (code) => `${code} 是你的 Instagram 驗證碼`,
-    title: "Instagram 驗證碼",
+    subject: (code) => `${code} 是你的 Folio 驗證碼`,
+    title: "Folio 驗證碼",
     heading: "確認你的電子郵件",
     intro: (email) =>
-      `你好，你正在使用 <strong style="color:#262626;font-weight:600;">${email}</strong> 建立 Instagram 帳號。請在註冊頁面輸入以下 6 位數驗證碼：`,
+      `你好，你正在使用 <strong style="color:#262626;font-weight:600;">${email}</strong> 建立 Folio 帳號。請在註冊頁面輸入以下 6 位數驗證碼：`,
     expiry: `此驗證碼將在 <strong style="color:#262626;">10 分鐘</strong>後失效，請勿將驗證碼分享給任何人。`,
     ignore: "如果這不是你的操作，可以安全地忽略這封郵件。",
-    footer: (year) => `© ${year} Instagram from Meta · 此郵件由系統自動發送，請勿直接回覆。`,
+    footer: (year) => `© ${year} Folio · 此郵件由系統自動發送，請勿直接回覆。`,
   },
   en: {
     lang: "en",
-    subject: (code) => `${code} is your Instagram code`,
-    title: "Instagram Verification Code",
+    subject: (code) => `${code} is your Folio code`,
+    title: "Folio Verification Code",
     heading: "Confirm your email address",
     intro: (email) =>
-      `Hi, you're creating an Instagram account with <strong style="color:#262626;font-weight:600;">${email}</strong>. Enter the 6-digit code below on the sign-up page:`,
+      `Hi, you're creating an Folio account with <strong style="color:#262626;font-weight:600;">${email}</strong>. Enter the 6-digit code below on the sign-up page:`,
     expiry: `This code expires in <strong style="color:#262626;">10 minutes</strong>. Please don't share it with anyone.`,
     ignore: "If you didn't request this, you can safely ignore this email.",
-    footer: (year) => `© ${year} Instagram from Meta · This is an automated message, please do not reply.`,
+    footer: (year) => `© ${year} Folio · This is an automated message, please do not reply.`,
   },
   ja: {
     lang: "ja",
-    subject: (code) => `${code} はInstagramの認証コードです`,
-    title: "Instagram 認証コード",
+    subject: (code) => `${code} はFolioの認証コードです`,
+    title: "Folio 認証コード",
     heading: "メールアドレスを確認してください",
     intro: (email) =>
-      `こんにちは。<strong style="color:#262626;font-weight:600;">${email}</strong> を使用してInstagramアカウントを作成しています。登録ページで以下の6桁の認証コードを入力してください：`,
+      `こんにちは。<strong style="color:#262626;font-weight:600;">${email}</strong> を使用してFolioアカウントを作成しています。登録ページで以下の6桁の認証コードを入力してください：`,
     expiry: `このコードは <strong style="color:#262626;">10分間</strong> 有効です。他の人と共有しないでください。`,
     ignore: "この操作に心当たりがない場合は、このメールを無視してください。",
-    footer: (year) => `© ${year} Instagram from Meta · このメールは自動送信されています。返信はできません。`,
+    footer: (year) => `© ${year} Folio · このメールは自動送信されています。返信はできません。`,
   },
   ko: {
     lang: "ko",
-    subject: (code) => `${code}은(는) Instagram 인증 코드입니다`,
-    title: "Instagram 인증 코드",
+    subject: (code) => `${code}은(는) Folio 인증 코드입니다`,
+    title: "Folio 인증 코드",
     heading: "이메일 주소를 확인해 주세요",
     intro: (email) =>
-      `안녕하세요. <strong style="color:#262626;font-weight:600;">${email}</strong> 주소로 Instagram 계정을 만들고 있습니다. 가입 페이지에 아래 6자리 인증 코드를 입력해 주세요:`,
+      `안녕하세요. <strong style="color:#262626;font-weight:600;">${email}</strong> 주소로 Folio 계정을 만들고 있습니다. 가입 페이지에 아래 6자리 인증 코드를 입력해 주세요:`,
     expiry: `이 코드는 <strong style="color:#262626;">10분</strong> 후 만료됩니다. 다른 사람과 공유하지 마세요.`,
     ignore: "본인이 요청하지 않은 경우 이 이메일을 무시하셔도 됩니다.",
-    footer: (year) => `© ${year} Instagram from Meta · 본 메일은 발신 전용입니다.`,
+    footer: (year) => `© ${year} Folio · 본 메일은 발신 전용입니다.`,
   },
 };
 
@@ -111,7 +111,7 @@ export function buildVerificationEmailHtml(code: string, email: string, locale: 
                 <span style="display:inline-block;width:22px;height:22px;border:2.5px solid #ffffff;border-radius:6px;vertical-align:middle;box-sizing:border-box;"></span>
               </div>
               <div style="font-size:24px;font-weight:700;letter-spacing:-0.4px;color:#111111;">
-                Instagram
+                Folio
               </div>
             </td>
           </tr>
@@ -217,58 +217,58 @@ export async function sendVerificationEmail(to: string, code: string, locale: Lo
 const RESET_EMAIL_COPY: Record<Locale, EmailCopy> = {
   "zh-CN": {
     lang: "zh-CN",
-    subject: (code) => `${code} 是你的 Instagram 重置密码验证码`,
-    title: "重置 Instagram 密码",
+    subject: (code) => `${code} 是你的 Folio 重置密码验证码`,
+    title: "重置 Folio 密码",
     heading: "重置你的密码",
     intro: (email) =>
       `你好，我们收到了重置 <strong style="color:#262626;font-weight:600;">${email}</strong> 对应账户密码的请求。请在页面输入以下 6 位验证码：`,
     expiry: `此验证码将在 <strong style="color:#262626;">10 分钟</strong>后失效，请勿将验证码分享给任何人。`,
     ignore: "如果这不是你本人操作，请忽略此邮件，你的密码不会被修改。",
-    footer: (year) => `© ${year} Instagram from Meta · 此邮件由系统自动发送，请勿直接回复。`,
+    footer: (year) => `© ${year} Folio · 此邮件由系统自动发送，请勿直接回复。`,
   },
   "zh-TW": {
     lang: "zh-TW",
-    subject: (code) => `${code} 是你的 Instagram 重設密碼驗證碼`,
-    title: "重設 Instagram 密碼",
+    subject: (code) => `${code} 是你的 Folio 重設密碼驗證碼`,
+    title: "重設 Folio 密碼",
     heading: "重設你的密碼",
     intro: (email) =>
       `你好，我們收到了重設 <strong style="color:#262626;font-weight:600;">${email}</strong> 對應帳號密碼的要求。請在頁面輸入以下 6 位數驗證碼：`,
     expiry: `此驗證碼將在 <strong style="color:#262626;">10 分鐘</strong>後失效，請勿將驗證碼分享給任何人。`,
     ignore: "如果這不是你本人操作，請忽略這封郵件，你的密碼不會被修改。",
-    footer: (year) => `© ${year} Instagram from Meta · 此郵件由系統自動發送，請勿直接回覆。`,
+    footer: (year) => `© ${year} Folio · 此郵件由系統自動發送，請勿直接回覆。`,
   },
   en: {
     lang: "en",
-    subject: (code) => `${code} is your Instagram password reset code`,
-    title: "Reset your Instagram password",
+    subject: (code) => `${code} is your Folio password reset code`,
+    title: "Reset your Folio password",
     heading: "Reset your password",
     intro: (email) =>
       `Hi, we received a request to reset the password for <strong style="color:#262626;font-weight:600;">${email}</strong>. Enter the 6-digit code below to set a new password:`,
     expiry: `This code expires in <strong style="color:#262626;">10 minutes</strong>. Please don't share it with anyone.`,
     ignore: "If you didn't request a password reset, you can safely ignore this email.",
-    footer: (year) => `© ${year} Instagram from Meta · This is an automated message, please do not reply.`,
+    footer: (year) => `© ${year} Folio · This is an automated message, please do not reply.`,
   },
   ja: {
     lang: "ja",
-    subject: (code) => `${code} はInstagramのパスワードリセットコードです`,
-    title: "Instagram パスワードのリセット",
+    subject: (code) => `${code} はFolioのパスワードリセットコードです`,
+    title: "Folio パスワードのリセット",
     heading: "パスワードをリセット",
     intro: (email) =>
       `こんにちは。<strong style="color:#262626;font-weight:600;">${email}</strong> のパスワードリセットがリクエストされました。以下の6桁の認証コードを入力して新しいパスワードを設定してください：`,
     expiry: `このコードは <strong style="color:#262626;">10分間</strong> 有効です。他の人と共有しないでください。`,
     ignore: "心当たりがない場合は、このメールを無視してください。パスワードは変更されません。",
-    footer: (year) => `© ${year} Instagram from Meta · このメールは自動送信されています。返信はできません。`,
+    footer: (year) => `© ${year} Folio · このメールは自動送信されています。返信はできません。`,
   },
   ko: {
     lang: "ko",
-    subject: (code) => `${code}은(는) Instagram 비밀번호 재설정 코드입니다`,
-    title: "Instagram 비밀번호 재설정",
+    subject: (code) => `${code}은(는) Folio 비밀번호 재설정 코드입니다`,
+    title: "Folio 비밀번호 재설정",
     heading: "비밀번호 재설정",
     intro: (email) =>
       `안녕하세요. <strong style="color:#262626;font-weight:600;">${email}</strong> 계정의 비밀번호 재설정이 요청되었습니다. 아래 6자리 인증 코드를 입력해 새 비밀번호를 설정해 주세요:`,
     expiry: `이 코드는 <strong style="color:#262626;">10분</strong> 후 만료됩니다. 다른 사람과 공유하지 마세요.`,
     ignore: "본인이 요청하지 않은 경우 이 이메일을 무시하셔도 됩니다. 비밀번호는 변경되지 않습니다.",
-    footer: (year) => `© ${year} Instagram from Meta · 본 메일은 발신 전용입니다.`,
+    footer: (year) => `© ${year} Folio · 본 메일은 발신 전용입니다.`,
   },
 };
 

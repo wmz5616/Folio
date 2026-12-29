@@ -308,7 +308,7 @@ export function NotificationsDrawer() {
             <>
               {followRequests.length > 0 && (
                 <div className="pb-3 mb-2 border-b border-[var(--ig-separator)]/60">
-                  <div className="px-6 py-2 text-[17px] font-bold">
+                  <div className="px-6 py-2 text-[16px] font-bold">
                     {t.auth.followRequests} ({followRequests.length})
                   </div>
                   {followRequests.map((req) => (
@@ -357,13 +357,13 @@ export function NotificationsDrawer() {
               )}
               {today.length > 0 && (
                 <div className="pb-3 mb-2">
-                  <div className="px-6 py-2 text-[17px] font-bold">{t.notifications.today}</div>
+                  <div className="px-6 py-2 text-[16px] font-bold">{t.notifications.today}</div>
                   {today.map(renderItem)}
                 </div>
               )}
               {earlier.length > 0 && (
                 <div>
-                  <div className="px-6 py-2 text-[17px] font-bold">{t.notifications.earlier}</div>
+                  <div className="px-6 py-2 text-[16px] font-bold">{t.notifications.earlier}</div>
                   {earlier.map(renderItem)}
                 </div>
               )}

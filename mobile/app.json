@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Instagram",
+    "name": "Folio",
     "slug": "instagram-mobile",
     "scheme": "instagram-clone",
     "version": "1.0.0",
@@ -8,7 +8,7 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "splash": {
-      "image": "./assets/icon.png",
+      "image": "./assets/splash.png",
       "resizeMode": "contain",
       "backgroundColor": "#ffffff"
     },
@@ -35,14 +35,14 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow Instagram to access your camera to capture photos and videos.",
-          "microphonePermission": "Allow Instagram to access your microphone to record videos."
+          "cameraPermission": "Allow Folio to access your camera to capture photos and videos.",
+          "microphonePermission": "Allow Folio to access your microphone to record videos."
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow Instagram to access your photos to share posts."
+          "photosPermission": "Allow Folio to access your photos to share posts."
         }
       ],
       "expo-asset",

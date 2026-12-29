@@ -218,7 +218,7 @@ function InboxContent() {
 
   const getConversationTitle = (conv: ConversationDTO) => {
     if (conv.title) return conv.title;
-    if (conv.otherUsers.length === 0) return "Instagram";
+    if (conv.otherUsers.length === 0) return "Folio";
     if (conv.isGroup && conv.otherUsers.length > 1) {
       const sep = locale === "zh-CN" || locale === "zh-TW" || locale === "ja" ? "、" : ", ";
       return conv.otherUsers.map((u) => u.fullName || u.username).join(sep);
@@ -995,7 +995,7 @@ function InboxContent() {
                 </div>
                 {!activeConv.isGroup && (
                   <div className="text-sm text-[var(--ig-secondary-text)] mb-3">
-                    {activePeer.username} · Instagram
+                    {activePeer.username} · Folio
                   </div>
                 )}
                 <Link

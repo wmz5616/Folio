@@ -41,7 +41,7 @@ export default function AccountPrivacyPage() {
 
   return (
     <div className="w-full max-w-[610px]">
-      <h2 className="hidden lg:block text-[21px] font-bold leading-[25px] text-[var(--ig-primary-text)] mb-8">
+      <h2 className="hidden lg:block text-[20px] font-bold leading-[25px] text-[var(--ig-primary-text)] mb-8">
         {p.title}
       </h2>
 

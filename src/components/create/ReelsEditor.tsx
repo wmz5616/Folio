@@ -1268,7 +1268,7 @@ export function ReelsEditor({
                       </span>
                     </span>
                     <span
-                      className={`text-[11.5px] font-semibold ${
+                      className={`text-[12px] font-semibold ${
                         active
                           ? "text-[#4a5df9]"
                           : "text-[var(--ig-secondary-text)]"

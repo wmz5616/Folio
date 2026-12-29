@@ -99,7 +99,7 @@ export function NewMessageModal({
           </button>
           <span className="hidden md:inline-block w-10" />
 
-          <h3 className="font-bold text-[17px] leading-[22px] text-[var(--ig-primary-text)]">
+          <h3 className="font-bold text-[16px] leading-[22px] text-[var(--ig-primary-text)]">
             {t.direct.newMessage}
           </h3>
 

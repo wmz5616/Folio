@@ -792,26 +792,46 @@ export default function HomeFeedScreen() {
 
   const toggleLike = async (postId: string, forceLike = false) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    const snapshot = posts.find((p) => p.id === postId);
+    if (!snapshot || (forceLike && snapshot.isLiked)) return;
     setPosts((prev) =>
-      prev.map((p) => {
-        if (p.id !== postId) return p;
-        if (forceLike && p.isLiked) return p;
-        return {
-          ...p,
-          isLiked: !p.isLiked,
-          likeCount: Math.max(0, p.likeCount + (p.isLiked ? -1 : 1)),
-        };
-      })
+      prev.map((p) =>
+        p.id === postId
+          ? {
+              ...p,
+              isLiked: !p.isLiked,
+              likeCount: Math.max(0, p.likeCount + (p.isLiked ? -1 : 1)),
+            }
+          : p
+      )
     );
-    await apiFetch(`/api/posts/${postId}/like`, { method: "POST" });
+    const { ok } = await apiFetch(`/api/posts/${postId}/like`, { method: "POST" });
+    if (!ok) {
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === postId
+            ? { ...p, isLiked: snapshot.isLiked, likeCount: snapshot.likeCount }
+            : p
+        )
+      );
+    }
   };
 
   const toggleBookmark = async (postId: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    const snapshot = posts.find((p) => p.id === postId);
+    if (!snapshot) return;
     setPosts((prev) =>
       prev.map((p) => (p.id === postId ? { ...p, isBookmarked: !p.isBookmarked } : p))
     );
-    await apiFetch(`/api/posts/${postId}/bookmark`, { method: "POST" });
+    const { ok } = await apiFetch(`/api/posts/${postId}/bookmark`, { method: "POST" });
+    if (!ok) {
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === postId ? { ...p, isBookmarked: snapshot.isBookmarked } : p
+        )
+      );
+    }
   };
 
   const toggleFollow = async (username: string) => {

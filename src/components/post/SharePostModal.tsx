@@ -27,7 +27,7 @@ interface SharePostModalProps {
 }
 
 export function SharePostModal({ post, onClose }: SharePostModalProps) {
-  const { user, t } = useApp();
+  const { user, bumpFeedVersion, t } = useApp();
   const { dragY, swipeHandlers } = useSwipeDownDismiss(onClose, Boolean(post));
   const [query, setQuery] = useState("");
   const [users, setUsers] = useState<UserSummary[]>([]);
@@ -106,6 +106,7 @@ export function SharePostModal({ post, onClose }: SharePostModalProps) {
           }),
         });
       }
+      bumpFeedVersion();
       onClose();
     } finally {
       setSending(false);
@@ -163,7 +164,7 @@ export function SharePostModal({ post, onClose }: SharePostModalProps) {
       label: t.shareModal.email,
       icon: <EmailIcon size={22} />,
       onClick: () => {
-        window.location.href = `mailto:?subject=Instagram&body=${encodeURIComponent(postUrl)}`;
+        window.location.href = `mailto:?subject=Folio&body=${encodeURIComponent(postUrl)}`;
       },
     },
     {
@@ -190,7 +191,7 @@ export function SharePostModal({ post, onClose }: SharePostModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-[60] bg-[var(--ig-overlay)] ig-backdrop-in flex items-end md:items-center justify-center p-0 md:p-4"
+      className="fixed inset-0 z-[95] bg-[var(--ig-overlay)] ig-backdrop-in flex items-end md:items-center justify-center p-0 md:p-4"
       onClick={onClose}
     >
       <div

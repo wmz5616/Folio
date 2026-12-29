@@ -1182,7 +1182,7 @@ export function CreatePostModal() {
                         }
                         className="flex items-center gap-2 text-white active:opacity-70"
                       >
-                        <span className="w-9 h-9 rounded-full bg-black/40 backdrop-blur-sm flex items-center justify-center text-[17px]">
+                        <span className="w-9 h-9 rounded-full bg-black/40 backdrop-blur-sm flex items-center justify-center text-[16px]">
                           ⊞
                         </span>
                         <span className="text-[13px] font-medium drop-shadow">
@@ -1298,7 +1298,7 @@ export function CreatePostModal() {
                         <CloseIcon size={24} />
                       </button>
 
-                      <h2 className="text-[17px] font-bold text-white tracking-tight">
+                      <h2 className="text-[16px] font-bold text-white tracking-tight">
                         {mode === "reel"
                           ? t.createModal.newReelTitle
                           : t.createModal.newPostTitle}

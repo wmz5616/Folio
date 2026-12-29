@@ -67,7 +67,7 @@ interface SettingsMenuSection {
 export function SettingsShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, theme, logout, t } = useApp();
+  const { user, theme, toggleTheme, logout, t } = useApp();
   const [searchQuery, setSearchQuery] = useState("");
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
@@ -449,6 +449,38 @@ export function SettingsShell({ children }: { children: React.ReactNode }) {
     const baseClass = `flex items-center justify-between w-full px-4 rounded-[8px] transition-colors cursor-pointer ${item.subtitle ? "py-3 items-start" : "h-[48px]"
       } ${active ? "bg-[var(--ig-hover-bg)]" : "hover:bg-[var(--ig-hover-bg)]"}`;
 
+    if (item.id === "switch_appearance") {
+      const isDark = theme === "dark";
+      return (
+        <button
+          key={item.id}
+          type="button"
+          role="switch"
+          aria-checked={isDark}
+          onClick={toggleTheme}
+          className={baseClass}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="shrink-0 text-[var(--ig-primary-text)]">{item.icon}</span>
+            <span className="text-[15px] leading-[19px] font-normal truncate text-[var(--ig-primary-text)]">
+              {item.label}
+            </span>
+          </div>
+          <span
+            className={`relative inline-flex h-[24px] w-[42px] shrink-0 items-center rounded-full transition-colors duration-200 ${
+              isDark ? "bg-[var(--ig-primary-button)]" : "bg-[var(--ig-secondary-text)]/45"
+            }`}
+          >
+            <span
+              className={`inline-block h-[18px] w-[18px] rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                isDark ? "translate-x-[20px]" : "translate-x-[3px]"
+              }`}
+            />
+          </span>
+        </button>
+      );
+    }
+
     if (item.href) {
       return (
         <Link key={item.id} href={item.href} className={baseClass}>
@@ -514,6 +546,38 @@ export function SettingsShell({ children }: { children: React.ReactNode }) {
     const baseClass = `flex items-center justify-between w-full px-3 rounded-[8px] active:bg-[var(--ig-hover-bg)] transition-colors ${item.subtitle ? "py-3 items-start" : "h-[50px]"
       }`;
 
+    if (item.id === "switch_appearance") {
+      const isDark = theme === "dark";
+      return (
+        <button
+          key={item.id}
+          type="button"
+          role="switch"
+          aria-checked={isDark}
+          onClick={toggleTheme}
+          className={baseClass}
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <span className="shrink-0 text-[var(--ig-primary-text)]">{item.icon}</span>
+            <span className="text-[16px] leading-[20px] truncate text-[var(--ig-primary-text)]">
+              {item.label}
+            </span>
+          </div>
+          <span
+            className={`relative inline-flex h-[26px] w-[46px] shrink-0 items-center rounded-full transition-colors duration-200 ${
+              isDark ? "bg-[var(--ig-primary-button)]" : "bg-[var(--ig-secondary-text)]/45"
+            }`}
+          >
+            <span
+              className={`inline-block h-[20px] w-[20px] rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                isDark ? "translate-x-[23px]" : "translate-x-[3px]"
+              }`}
+            />
+          </span>
+        </button>
+      );
+    }
+
     if (item.href) {
       return (
         <Link key={item.id} href={item.href} className={baseClass}>
@@ -537,7 +601,7 @@ export function SettingsShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-[calc(100dvh-50px)] lg:h-screen w-full lg:overflow-hidden bg-[var(--ig-primary-bg)] text-[var(--ig-primary-text)]">
       <aside className="hidden lg:flex flex-col w-[420px] shrink-0 h-full overflow-y-auto no-scrollbar pt-10 pb-8 pl-[44px] pr-[44px]">
-        <h1 className="text-[21px] font-bold leading-[25px] text-[var(--ig-primary-text)] px-4 mb-6">
+        <h1 className="text-[20px] font-bold leading-[25px] text-[var(--ig-primary-text)] px-4 mb-6">
           {t.settings.title}
         </h1>
 
@@ -591,7 +655,7 @@ export function SettingsShell({ children }: { children: React.ReactNode }) {
       <div className="flex-1 lg:h-full lg:overflow-y-auto flex flex-col justify-between min-w-0">
         <div>
           {/* Official 44px Mobile Settings Top Bar (< | centered title | empty right spacer — zero right hamburger!) */}
-          <div className="lg:hidden sticky top-0 z-20 ios-liquid-glass-header border-b border-[var(--ig-separator)]/35">
+          <div className="lg:hidden sticky top-0 z-20 ios-liquid-glass-header safe-pt border-b border-[var(--ig-separator)]/35">
             <div className="h-[44px] px-4 flex items-center justify-between">
               <button
                 type="button"
@@ -607,7 +671,7 @@ export function SettingsShell({ children }: { children: React.ReactNode }) {
               >
                 <SettingsBackChevronIcon size={24} />
               </button>
-              <h1 className="text-[17px] leading-[24px] font-semibold text-[var(--ig-primary-text)] truncate max-w-[70%]">
+              <h1 className="text-[16px] leading-[24px] font-semibold text-[var(--ig-primary-text)] truncate max-w-[70%]">
                 {mobilePageTitle}
               </h1>
               <span className="w-8" aria-hidden="true" />

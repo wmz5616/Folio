@@ -19,6 +19,7 @@ import { useLocalSearchParams, useRouter, Stack } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { API_BASE_URL, apiFetch, resolveMediaUrl } from "@/lib/api";
+import { HighlightsBar } from "@/components/HighlightsBar";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
 import type { MobileLocale } from "@/lib/i18n";
@@ -574,6 +575,13 @@ export default function UserProfileScreen() {
                       )}
                     </TouchableOpacity>
                   </View>
+                )}
+                {!isBlocked && !profile.isPrivateRestricted && (
+                  <HighlightsBar
+                    username={profile.username}
+                    isOwner={Boolean(profile.isSelf)}
+                    posts={posts}
+                  />
                 )}
               </View>
 

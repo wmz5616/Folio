@@ -25,6 +25,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
 import { apiFetch, resolveMediaUrl } from "@/lib/api";
+import { HighlightsBar } from "@/components/HighlightsBar";
 import { uploadMediaNative } from "@/lib/upload";
 import type { MobileLocale } from "@/lib/i18n";
 
@@ -620,6 +621,12 @@ export default function ProfileScreen() {
                   <Text style={[styles.actionBtnText, { color: theme.text }]}>{t.settings}</Text>
                 </TouchableOpacity>
               </View>
+
+              <HighlightsBar
+                username={profile?.username || user?.username}
+                isOwner
+                posts={posts}
+              />
             </View>
 
             {/* 3 Instagram Grid Tabs: Posts | Reels | Saved */}

@@ -48,7 +48,7 @@ export async function GET(
         parentId: null,
         ...(blockedArray.length > 0 ? { authorId: { notIn: blockedArray } } : {}),
       },
-      orderBy: { createdAt: "asc" },
+      orderBy: [{ isPinned: "desc" }, { createdAt: "asc" }],
       take: 150,
       include: {
         author: {
@@ -71,7 +71,7 @@ export async function GET(
         },
         replies: {
           where: blockedArray.length > 0 ? { authorId: { notIn: blockedArray } } : undefined,
-          orderBy: { createdAt: "asc" },
+          orderBy: [{ isPinned: "desc" }, { createdAt: "asc" }],
           take: 50,
           include: {
             author: {
@@ -106,6 +106,7 @@ export async function GET(
       postId: c.postId,
       parentId: c.parentId,
       content: c.content,
+      isPinned: c.isPinned,
       createdAt: c.createdAt.toISOString(),
       author: c.author,
       likeCount: c._count.likes,
@@ -198,17 +199,19 @@ export async function POST(
     }
 
     let parentAuthorId: string | null = null;
+    let resolvedParentId: string | null = null;
     if (parsed.data.parentId) {
       const parent = await prisma.comment.findUnique({
         where: { id: parsed.data.parentId },
         select: { id: true, postId: true, parentId: true, authorId: true },
       });
-      if (!parent || parent.postId !== postId || parent.parentId !== null) {
+      if (!parent || parent.postId !== postId) {
         return NextResponse.json({ error: "Invalid parent comment" }, { status: 400 });
       }
       if (await isBlockedBetween(userId, parent.authorId)) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
+      resolvedParentId = parent.parentId ?? parent.id;
       parentAuthorId = parent.authorId;
     }
 
@@ -216,7 +219,7 @@ export async function POST(
       data: {
         postId,
         authorId: userId,
-        parentId: parsed.data.parentId ?? null,
+        parentId: resolvedParentId,
         content: parsed.data.content,
       },
       include: {

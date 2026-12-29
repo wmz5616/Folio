@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useApp } from "@/context/AppContext";
+import { fmt } from "@/i18n";
 import {
   SettingsBackChevronIcon,
   SettingsRightChevronIcon,
@@ -10,6 +11,7 @@ import {
   SettingsAccountToolsIcon,
 } from "@/components/icons/SettingsIcons";
 import { HeartIcon, CreatePostGridIcon, SearchIcon } from "@/components/icons/InstagramIcons";
+import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 
 interface ActivityData {
   account: {
@@ -69,12 +71,19 @@ export function YourActivityView({
   onPatchSettings: (patch: Record<string, unknown>) => Promise<void>;
   lastDataExportAt?: string;
 }) {
-  const { t, locale } = useApp();
+  const { user, t, locale } = useApp();
   const g = t.settings.generic;
   const m = t.settings.menu;
 
   const [subView, setSubView] = useState<ActivitySubView>(null);
   const [interactionTab, setInteractionTab] = useState<"likes" | "comments">("likes");
+  const [historySort, setHistorySort] = useState<"desc" | "asc">("desc");
+  const [confirmDelete, setConfirmDelete] = useState<
+    | { type: "post"; id: string }
+    | { type: "comment"; id: string }
+    | { type: "clearSearches" }
+    | null
+  >(null);
   const [data, setData] = useState<ActivityData | null>(null);
   const [loading, setLoading] = useState(true);
   const [downloadNotice, setDownloadNotice] = useState(false);
@@ -142,7 +151,7 @@ export function YourActivityView({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `instagram-${data.account?.username || "account"}-activity.json`;
+    a.download = `folio-${data.account?.username || "account"}-activity.json`;
     a.click();
     URL.revokeObjectURL(url);
     await onPatchSettings({ lastDataExportAt: exportedAt });
@@ -163,17 +172,38 @@ export function YourActivityView({
   };
 
   const renderBackHeader = (title: string) => (
-    <div className="flex items-center gap-3 mb-6">
-      <button
-        type="button"
-        onClick={() => setSubView(null)}
-        aria-label={t.more.back}
-        className="p-1 -ml-1.5 rounded-full hover:bg-[var(--ig-hover-bg)] text-[var(--ig-primary-text)] cursor-pointer"
-      >
-        <SettingsBackChevronIcon size={22} />
-      </button>
-      <h2 className="text-[20px] font-bold leading-[24px]">{title}</h2>
-    </div>
+    <>
+      {/* Mobile single-layer fixed header overriding SettingsShell's outer header */}
+      <div className="lg:hidden fixed top-0 left-0 right-0 z-30 bg-[var(--ig-primary-bg)] border-b border-[var(--ig-separator)] safe-pt">
+        <div className="h-[44px] px-4 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setSubView(null)}
+            aria-label={t.more.back}
+            className="w-8 h-8 -ml-1.5 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60 cursor-pointer"
+          >
+            <SettingsBackChevronIcon size={24} />
+          </button>
+          <span className="text-[16px] font-semibold leading-[20px] truncate max-w-[70%] text-[var(--ig-primary-text)]">
+            {title}
+          </span>
+          <span className="w-8" aria-hidden="true" />
+        </div>
+      </div>
+
+      {/* Desktop inline back header */}
+      <div className="hidden lg:flex items-center gap-3 mb-6">
+        <button
+          type="button"
+          onClick={() => setSubView(null)}
+          aria-label={t.more.back}
+          className="p-1 -ml-1.5 rounded-full hover:bg-[var(--ig-hover-bg)] text-[var(--ig-primary-text)] cursor-pointer"
+        >
+          <SettingsBackChevronIcon size={22} />
+        </button>
+        <h2 className="text-[20px] font-bold leading-[24px]">{title}</h2>
+      </div>
+    </>
   );
 
   // Main Hub
@@ -215,7 +245,7 @@ export function YourActivityView({
 
     return (
       <div className="w-full max-w-[610px] space-y-6">
-        <h2 className="hidden lg:block text-[21px] font-bold leading-[25px]">{m.yourActivity}</h2>
+        <h2 className="hidden lg:block text-[20px] font-bold leading-[25px]">{m.yourActivity}</h2>
         <div className="text-center px-4 py-3 space-y-2">
           <h3 className="text-[20px] font-bold leading-[25px]">{g.activityHeadline}</h3>
           <p className="text-[14px] leading-[19px] text-[var(--ig-secondary-text)]">
@@ -290,8 +320,8 @@ export function YourActivityView({
                 </Link>
                 <button
                   type="button"
-                  onClick={() => handleDeletePost(p.id)}
-                  className="absolute top-1.5 right-1.5 px-2 py-0.5 rounded bg-black/70 text-white text-[11px] font-medium opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                  onClick={() => setConfirmDelete({ type: "post", id: p.id })}
+                  className="absolute top-1.5 right-1.5 px-2 py-0.5 rounded bg-black/70 text-white text-[11px] font-medium opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity cursor-pointer"
                 >
                   {t.feed.delete}
                 </button>
@@ -299,6 +329,21 @@ export function YourActivityView({
             ))}
           </div>
         )}
+        <ConfirmDialog
+          open={confirmDelete?.type === "post"}
+          title={t.confirmDialogs.deletePostTitle}
+          description={t.confirmDialogs.deletePostDesc}
+          confirmLabel={t.feed.delete}
+          cancelLabel={t.feed.cancel}
+          destructive
+          onConfirm={() => {
+            if (confirmDelete?.type === "post") {
+              handleDeletePost(confirmDelete.id);
+            }
+            setConfirmDelete(null);
+          }}
+          onCancel={() => setConfirmDelete(null)}
+        />
       </div>
     );
   }
@@ -389,7 +434,7 @@ export function YourActivityView({
                 </Link>
                 <button
                   type="button"
-                  onClick={() => handleDeleteComment(c.id)}
+                  onClick={() => setConfirmDelete({ type: "comment", id: c.id })}
                   className="px-3.5 h-[32px] rounded-[8px] bg-[var(--ig-secondary-button)] hover:bg-[var(--ig-secondary-button-hover)] text-[13px] font-semibold text-[var(--ig-destructive)] shrink-0 cursor-pointer"
                 >
                   {t.feed.delete}
@@ -398,58 +443,265 @@ export function YourActivityView({
             ))}
           </div>
         )}
+        <ConfirmDialog
+          open={confirmDelete?.type === "comment"}
+          title={t.commentActions.deleteTitle}
+          description={t.commentActions.deleteDesc}
+          confirmLabel={t.feed.delete}
+          cancelLabel={t.feed.cancel}
+          destructive
+          onConfirm={() => {
+            if (confirmDelete?.type === "comment") {
+              handleDeleteComment(confirmDelete.id);
+            }
+            setConfirmDelete(null);
+          }}
+          onCancel={() => setConfirmDelete(null)}
+        />
       </div>
     );
   }
 
   // Sub-view 3: Account History
   if (subView === "history") {
+    const ah = t.accountHistory;
+    const joinedDateStr = data?.account ? formatDate(data.account.createdAt) : "";
+    const joinedRelStr = data?.account
+      ? (() => {
+          const diffDays = Math.max(
+            0,
+            Math.floor((Date.now() - new Date(data.account.createdAt).getTime()) / 86400000)
+          );
+          if (diffDays === 0) return ah.today;
+          if (diffDays < 7) return fmt(ah.daysAgo, { n: diffDays });
+          if (diffDays < 30) return fmt(ah.weeksAgo, { n: Math.floor(diffDays / 7) });
+          if (diffDays < 365) return fmt(ah.monthsAgo, { n: Math.floor(diffDays / 30) });
+          return fmt(ah.yearsAgo, { n: Math.floor(diffDays / 365) });
+        })()
+      : "";
+    const timelineItems = data?.account
+      ? [
+          ...(user?.bio
+            ? [
+                {
+                  id: "bio",
+                  icon: "pencil" as const,
+                  title: ah.bioTitle,
+                  descPrefix: ah.bioPrefix,
+                  highlight: user.bio,
+                  descSuffix: "",
+                  date: joinedRelStr,
+                  href: "/accounts/edit",
+                },
+              ]
+            : []),
+          {
+            id: "username",
+            icon: "at" as const,
+            title: ah.usernameTitle,
+            descPrefix: ah.usernamePrefix,
+            highlight: data.account.username,
+            descSuffix: ah.usernameSuffix,
+            date: joinedRelStr,
+            href: "/accounts/edit",
+          },
+          ...(user?.fullName
+            ? [
+                {
+                  id: "name",
+                  icon: "user" as const,
+                  title: ah.nameTitle,
+                  descPrefix: ah.namePrefix,
+                  highlight: user.fullName,
+                  descSuffix: "",
+                  date: joinedRelStr,
+                  href: "/accounts/edit",
+                },
+              ]
+            : []),
+          {
+            id: "privacy",
+            icon: "lock" as const,
+            title: t.settings.menu.accountPrivacy,
+            descPrefix: ah.privacyPrefix,
+            highlight: data.account.isPrivate
+              ? t.settings.privacyPage.privateAccount
+              : t.settings.generic.everyone,
+            descSuffix: "",
+            date: joinedRelStr,
+            href: "/accounts/privacy",
+          },
+          {
+            id: "created",
+            icon: "info" as const,
+            title: ah.createdTitle,
+            descPrefix: ah.createdPrefix,
+            highlight: joinedDateStr,
+            descSuffix: ah.createdSuffix,
+            date: joinedRelStr,
+            href: null as string | null,
+          },
+        ]
+      : [];
+
+    const orderedTimeline =
+      historySort === "desc" ? timelineItems : [...timelineItems].reverse();
+
+    const renderHistoryIcon = (kind: "pencil" | "at" | "user" | "lock" | "info") => {
+      if (kind === "pencil") {
+        return (
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 20h9" />
+            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+          </svg>
+        );
+      }
+      if (kind === "at") {
+        return (
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.92 7.94" />
+          </svg>
+        );
+      }
+      if (kind === "user") {
+        return (
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="9" />
+            <circle cx="12" cy="10" r="3" />
+            <path d="M7 18.5c1.2-2 3-3 5-3s3.8 1 5 3" />
+          </svg>
+        );
+      }
+      if (kind === "lock") {
+        return (
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="4" y="11" width="16" height="10" rx="2" />
+            <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+          </svg>
+        );
+      }
+      return (
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="12" r="9" />
+          <line x1="12" y1="16" x2="12" y2="12" />
+          <line x1="12" y1="8" x2="12.01" y2="8" />
+        </svg>
+      );
+    };
+
     return (
-      <div className="w-full max-w-[610px] space-y-5">
+      <div className="w-full max-w-[610px] pb-6">
         {renderBackHeader(g.activityAccountHistory)}
 
-        {data?.account && (
-          <div className="rounded-[20px] border border-[var(--ig-separator)] divide-y divide-[var(--ig-separator)]/40">
-            <div className="flex items-center justify-between gap-3 px-5 py-4 text-[14px]">
-              <span className="text-[var(--ig-secondary-text)] shrink-0">{g.activityJoinedOn}</span>
-              <span className="font-semibold truncate">{formatDate(data.account.createdAt)}</span>
+        {/* Sort & Filter Bar */}
+        <div className="flex items-center justify-between py-3 border-b border-[var(--ig-separator)]">
+          <span className="text-[15px] font-bold text-[var(--ig-primary-text)]">
+            {historySort === "desc" ? ah.newestToOldest : ah.oldestToNewest}
+          </span>
+          <button
+            type="button"
+            onClick={() => setHistorySort((s) => (s === "desc" ? "asc" : "desc"))}
+            className="text-[14px] font-semibold text-[var(--ig-link-text)] hover:opacity-75 transition-opacity"
+          >
+            {ah.sortAndFilter}
+          </button>
+        </div>
+
+        {/* Centered About Section */}
+        <div className="py-6 px-4 text-center border-b border-[var(--ig-separator)]">
+          <h3 className="text-[20px] font-bold text-[var(--ig-primary-text)] tracking-[-0.01em]">
+            {ah.aboutTitle}
+          </h3>
+          <p className="mt-1.5 text-[13px] text-[var(--ig-secondary-text)]">
+            {ah.aboutSubtitle}
+          </p>
+        </div>
+
+        {/* Timeline List */}
+        {orderedTimeline.length > 0 && (
+          <div className="py-4">
+            <div className="text-[13px] font-bold text-[var(--ig-primary-text)] mb-2.5">
+              {ah.timelineTitle}
             </div>
-            <div className="flex items-center justify-between gap-3 px-5 py-4 text-[14px]">
-              <span className="text-[var(--ig-secondary-text)] shrink-0">{t.auth.username}</span>
-              <span className="font-semibold truncate">@{data.account.username}</span>
-            </div>
-            <div className="flex items-center justify-between gap-3 px-5 py-4 text-[14px]">
-              <span className="text-[var(--ig-secondary-text)] shrink-0">{t.settings.menu.accountPrivacy}</span>
-              <span className="font-semibold truncate">
-                {data.account.isPrivate ? t.settings.privacyPage.privateAccount : t.settings.generic.everyone}
-              </span>
+            <div className="space-y-1">
+              {orderedTimeline.map((item) => {
+                const rowContent = (
+                  <>
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <span className="w-10 h-10 rounded-full bg-[var(--ig-secondary-bg)]/80 flex items-center justify-center text-[var(--ig-primary-text)] shrink-0">
+                        {renderHistoryIcon(item.icon)}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-[14px] font-semibold text-[var(--ig-primary-text)] leading-[19px]">
+                          {item.title}
+                        </div>
+                        <div className="text-[13px] text-[var(--ig-secondary-text)] leading-[18px] break-words mt-0.5">
+                          {item.descPrefix}
+                          <span className="font-semibold text-[var(--ig-primary-text)]">
+                            {item.highlight}
+                          </span>
+                          {item.descSuffix}
+                        </div>
+                        <div className="text-[12px] text-[var(--ig-secondary-text)] mt-0.5">
+                          {item.date}
+                        </div>
+                      </div>
+                    </div>
+                    {item.href && (
+                      <SettingsRightChevronIcon
+                        size={15}
+                        className="text-[var(--ig-secondary-text)] shrink-0"
+                      />
+                    )}
+                  </>
+                );
+
+                return item.href ? (
+                  <Link
+                    key={item.id}
+                    href={item.href}
+                    className="flex items-center justify-between gap-3 px-2.5 py-2.5 -mx-2.5 rounded-[12px] hover:bg-[var(--ig-hover-bg)] transition-colors"
+                  >
+                    {rowContent}
+                  </Link>
+                ) : (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-3 px-2.5 py-2.5 -mx-2.5 rounded-[12px]"
+                  >
+                    {rowContent}
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
 
-        <div className="rounded-[20px] border border-[var(--ig-separator)] p-5 space-y-3">
+        {/* Recent Searches Card */}
+        <div className="mt-2 rounded-[16px] border border-[var(--ig-separator)] bg-[var(--ig-elevated-bg)]/35 p-4 space-y-2.5">
           <div className="flex items-center justify-between">
-            <div className="text-[15px] font-semibold">{g.activityRecentSearches}</div>
+            <div className="text-[14px] font-semibold">{g.activityRecentSearches}</div>
             {data && data.searches.length > 0 && (
               <button
                 type="button"
-                onClick={() => handleClearSearch()}
-                className="text-[13px] font-semibold text-[var(--ig-link-text)] cursor-pointer"
+                onClick={() => setConfirmDelete({ type: "clearSearches" })}
+                className="text-[13px] font-semibold text-[var(--ig-link-text)] hover:opacity-75 cursor-pointer"
               >
                 {t.explore.clearAll}
               </button>
             )}
           </div>
           {!data || data.searches.length === 0 ? (
-            <div className="py-4 text-[13px] text-[var(--ig-secondary-text)]">
+            <div className="py-3 text-[13px] text-[var(--ig-secondary-text)]">
               {t.explore.noRecentSearches}
             </div>
           ) : (
-            <div className="space-y-1">
+            <div className="space-y-0.5">
               {data.searches.map((s) => (
                 <div
                   key={s.id}
-                  className="flex items-center justify-between py-2 px-2 rounded-[10px] hover:bg-[var(--ig-hover-bg)]"
+                  className="flex items-center justify-between py-2 px-2 -mx-2 rounded-[10px] hover:bg-[var(--ig-hover-bg)] transition-colors"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <SearchIcon size={15} className="text-[var(--ig-secondary-text)] shrink-0" />
@@ -468,6 +720,19 @@ export function YourActivityView({
             </div>
           )}
         </div>
+        <ConfirmDialog
+          open={confirmDelete?.type === "clearSearches"}
+          title={t.confirmDialogs.clearSearchesTitle}
+          description={t.confirmDialogs.clearSearchesDesc}
+          confirmLabel={t.explore.clearAll}
+          cancelLabel={t.feed.cancel}
+          destructive
+          onConfirm={() => {
+            handleClearSearch();
+            setConfirmDelete(null);
+          }}
+          onCancel={() => setConfirmDelete(null)}
+        />
       </div>
     );
   }

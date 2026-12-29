@@ -32,7 +32,8 @@ import {
 } from "@/components/icons/InstagramIcons";
 import { SettingsBackChevronIcon } from "@/components/icons/SettingsIcons";
 import { formatCount } from "@/lib/format";
-import type { PostDTO, UserSummary, UserNoteDTO, StoryGroupDTO } from "@/types/instagram";
+import { CreateHighlightModal, HighlightViewerModal } from "@/components/profile/HighlightModals";
+import type { PostDTO, UserSummary, UserNoteDTO, StoryGroupDTO, HighlightDTO } from "@/types/instagram";
 
 function getSafeExternalUrl(raw: string | null | undefined): string | null {
   if (!raw) return null;
@@ -95,6 +96,47 @@ function ProfileContent() {
   const [noteModalOpen, setNoteModalOpen] = useState(false);
   const [viewingPeerNote, setViewingPeerNote] = useState<UserNoteDTO | null>(null);
   const [storyGroups, setStoryGroups] = useState<StoryGroupDTO[] | null>(null);
+  const [highlights, setHighlights] = useState<HighlightDTO[]>([]);
+  const [createHighlightOpen, setCreateHighlightOpen] = useState(false);
+  const [activeHighlight, setActiveHighlight] = useState<HighlightDTO | null>(null);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [profileToast, setProfileToast] = useState<string | null>(null);
+
+  const flashProfileToast = (msg: string) => {
+    setProfileToast(msg);
+    setTimeout(() => setProfileToast((cur) => (cur === msg ? null : cur)), 2000);
+  };
+
+  const handleBlockProfileUser = async () => {
+    if (!profile) return;
+    if (!user) {
+      router.push("/login");
+      return;
+    }
+    const res = await fetch("/api/users/blocked", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: profile.id }),
+    });
+    setProfileMenuOpen(false);
+    if (res.ok) {
+      flashProfileToast(t.feed.userBlocked);
+    }
+  };
+
+  useEffect(() => {
+    if (!username) return;
+    let cancelled = false;
+    fetch(`/api/users/${encodeURIComponent(username)}/highlights`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { highlights: [] }))
+      .then((d) => {
+        if (!cancelled) setHighlights(Array.isArray(d.highlights) ? d.highlights : []);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [username, feedVersion]);
 
   useModalEffect(Boolean(connType), () => setConnType(null));
 
@@ -343,7 +385,7 @@ function ProfileContent() {
       className="max-w-[1440px] mx-auto px-0 md:px-6 pt-0 md:pt-8 pb-8 md:pb-24"
     >
       {/* Official 44px Mobile Profile Top Bar */}
-      <div className="md:hidden sticky top-0 z-20 ios-liquid-glass-header border-b border-[var(--ig-separator)]/35">
+      <div className="md:hidden sticky top-0 z-20 ios-liquid-glass-header safe-pt border-b border-[var(--ig-separator)]/35">
         <div className="h-[44px] px-4 flex items-center justify-between">
         {profile.isSelf ? (
           <>
@@ -362,15 +404,7 @@ function ProfileContent() {
               <span className="truncate leading-[22px]">{profile.username}</span>
               <ChevronDownIcon size={12} className="shrink-0" />
             </button>
-            <a
-              href="https://www.threads.net"
-              target="_blank"
-              rel="noreferrer"
-              aria-label="Threads"
-              className="w-8 h-8 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
-            >
-              <ThreadsIcon size={22} />
-            </a>
+            <span className="w-8" aria-hidden="true" />
           </>
         ) : (
           <>
@@ -407,9 +441,9 @@ function ProfileContent() {
           />
         </div>
       )}
-      <header className="md:hidden px-4 pt-3 pb-4">
-        <div className="flex items-center gap-6 mb-3">
-          <div className="relative shrink-0 pt-3">
+      <header className="md:hidden px-4 pt-2.5 pb-3">
+        <div className="flex items-center gap-4 sm:gap-5 mb-2.5">
+          <div className="relative shrink-0 pt-2.5">
             {profile.isSelf ? (
               <button
                 type="button"
@@ -417,7 +451,7 @@ function ProfileContent() {
                   setViewingPeerNote(null);
                   setNoteModalOpen(true);
                 }}
-                className={`absolute -top-2 left-1/2 -translate-x-1/2 max-w-[104px] bg-[var(--ig-elevated-bg)] border border-[var(--ig-subtle-border)] text-[11px] px-2.5 py-1 rounded-[12px] shadow-md overflow-visible z-10 cursor-pointer hover:scale-105 transition-transform ${
+                className={`absolute -top-1.5 left-1/2 -translate-x-1/2 max-w-[96px] bg-[var(--ig-elevated-bg)] border border-[var(--ig-subtle-border)] text-[11px] px-2.5 py-0.5 rounded-[12px] shadow-md overflow-visible z-10 cursor-pointer hover:scale-105 transition-transform ${
                   myNote ? "text-[var(--ig-primary-text)] font-medium" : "text-[var(--ig-secondary-text)]"
                 }`}
               >
@@ -434,7 +468,7 @@ function ProfileContent() {
                   setViewingPeerNote(profile.activeNote || null);
                   setNoteModalOpen(true);
                 }}
-                className="absolute -top-2 left-1/2 -translate-x-1/2 max-w-[110px] bg-[var(--ig-elevated-bg)] border border-[var(--ig-subtle-border)] text-[11px] text-[var(--ig-primary-text)] font-medium px-2.5 py-1 rounded-[12px] shadow-md overflow-visible z-10 cursor-pointer hover:scale-105 transition-transform"
+                className="absolute -top-1.5 left-1/2 -translate-x-1/2 max-w-[104px] bg-[var(--ig-elevated-bg)] border border-[var(--ig-subtle-border)] text-[11px] text-[var(--ig-primary-text)] font-medium px-2.5 py-0.5 rounded-[12px] shadow-md overflow-visible z-10 cursor-pointer hover:scale-105 transition-transform"
               >
                 <span className="block truncate">{profile.activeNote.text}</span>
                 <span className="absolute -bottom-1 left-3.5 w-2 h-2 rounded-full bg-[var(--ig-elevated-bg)] border border-[var(--ig-subtle-border)]" />
@@ -452,7 +486,7 @@ function ProfileContent() {
               <UserAvatar
                 src={profile.avatarUrl}
                 alt={profile.username}
-                size={77}
+                size={76}
                 hasStory={profile.hasActiveStory}
                 hasUnreadStory={profile.hasUnreadStory}
                 onClick={profile.hasActiveStory ? openProfileStory : undefined}
@@ -461,12 +495,13 @@ function ProfileContent() {
           </div>
 
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-1.5 text-[15px] font-semibold mb-2.5 truncate">
+            <div className="flex items-center gap-1.5 text-[14px] font-semibold mb-2 truncate">
               <span className="truncate">{profile.username}</span>
               {profile.isVerified && <VerifiedBadgeIcon size={14} className="shrink-0" />}
               {!profile.isSelf && (
                 <button
                   type="button"
+                  onClick={() => setProfileMenuOpen(true)}
                   aria-label={t.feed.more}
                   className="p-0.5 ml-0.5 text-[var(--ig-primary-text)] active:opacity-60 shrink-0"
                 >
@@ -476,10 +511,10 @@ function ProfileContent() {
             </div>
             <div className="grid grid-cols-3 gap-2 text-left">
               <div>
-                <div className="text-[15px] font-bold leading-[18px]">
+                <div className="text-[14px] font-bold leading-[18px]">
                   {formatCount(profile.postCount, locale)}
                 </div>
-                <div className="text-[14px] text-[var(--ig-primary-text)] leading-[18px]">
+                <div className="text-[13px] text-[var(--ig-primary-text)] leading-[17px]">
                   {t.profile.posts}
                 </div>
               </div>
@@ -488,10 +523,10 @@ function ProfileContent() {
                 onClick={() => openConnections("followers")}
                 className="text-left active:opacity-70"
               >
-                <div className="text-[15px] font-bold leading-[18px]">
+                <div className="text-[14px] font-bold leading-[18px]">
                   {formatCount(profile.followerCount, locale)}
                 </div>
-                <div className="text-[14px] text-[var(--ig-primary-text)] leading-[18px]">
+                <div className="text-[13px] text-[var(--ig-primary-text)] leading-[17px]">
                   {t.profile.followers}
                 </div>
               </button>
@@ -500,10 +535,10 @@ function ProfileContent() {
                 onClick={() => openConnections("following")}
                 className="text-left active:opacity-70"
               >
-                <div className="text-[15px] font-bold leading-[18px]">
+                <div className="text-[14px] font-bold leading-[18px]">
                   {formatCount(profile.followingCount, locale)}
                 </div>
-                <div className="text-[14px] text-[var(--ig-primary-text)] leading-[18px]">
+                <div className="text-[13px] text-[var(--ig-primary-text)] leading-[17px]">
                   {t.profile.followingCount}
                 </div>
               </button>
@@ -511,16 +546,16 @@ function ProfileContent() {
           </div>
         </div>
 
-        {/* Mobile Name, Bio, Links & Threads Badge */}
-        <div className="text-[14px] leading-[19px] space-y-1 mb-3.5">
-          <div className="font-semibold text-[15px]">{profile.fullName}</div>
+        {/* Mobile Name, Bio & Links */}
+        <div className="text-[13px] leading-[18px] space-y-0.5 mb-3">
+          <div className="font-semibold text-[14px]">{profile.fullName}</div>
           {profile.bio && (
             <p className="whitespace-pre-line break-words">{profile.bio}</p>
           )}
-          <div className="flex flex-wrap items-center gap-3 pt-0.5">
-            {(() => {
-              const safeUrl = getSafeExternalUrl(profile.website);
-              return safeUrl ? (
+          {(() => {
+            const safeUrl = getSafeExternalUrl(profile.website);
+            return safeUrl ? (
+              <div className="pt-0.5">
                 <a
                   href={safeUrl}
                   target="_blank"
@@ -529,18 +564,9 @@ function ProfileContent() {
                 >
                   {profile.website!.replace(/^https?:\/\//i, "")}
                 </a>
-              ) : null;
-            })()}
-            <a
-              href="https://www.threads.net"
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 font-semibold text-[14px]"
-            >
-              <ThreadsIcon size={15} />
-              <span>{profile.username}</span>
-            </a>
-          </div>
+              </div>
+            ) : null;
+          })()}
           {!profile.isSelf &&
             profile.mutualFollowers &&
             profile.mutualFollowers.length > 0 && (
@@ -626,7 +652,7 @@ function ProfileContent() {
           )}
         </div>
 
-        {profile.isSelf && (
+        {(profile.isSelf || highlights.length > 0) && (
           <div
             onWheel={(e) => {
               if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
@@ -635,20 +661,41 @@ function ProfileContent() {
             }}
             className="mt-4 flex items-center gap-4 overflow-x-auto no-scrollbar"
           >
-            <button
-              type="button"
-              onClick={() => openCreateModal("story")}
-              className="flex flex-col items-center gap-1.5 shrink-0 active:opacity-70"
-            >
-              <span className="w-[62px] h-[62px] rounded-full border border-[var(--ig-separator)] p-[3px] flex items-center justify-center">
-                <span className="w-full h-full rounded-full bg-[var(--ig-secondary-bg)]/60 flex items-center justify-center text-[var(--ig-secondary-text)] text-[28px] font-light leading-none">
-                  +
+            {highlights.map((hl) => (
+              <button
+                key={hl.id}
+                type="button"
+                onClick={() => setActiveHighlight(hl)}
+                className="flex flex-col items-center gap-1.5 shrink-0 w-[66px] active:opacity-70"
+              >
+                <span className="w-[62px] h-[62px] rounded-full border border-[var(--ig-separator)] p-[3px] flex items-center justify-center">
+                  <img
+                    src={hl.coverUrl}
+                    alt={hl.title}
+                    className="w-full h-full rounded-full object-cover bg-[var(--ig-secondary-bg)]"
+                  />
                 </span>
-              </span>
-              <span className="text-[12px] font-medium text-[var(--ig-primary-text)]">
-                {t.profile.newHighlight}
-              </span>
-            </button>
+                <span className="text-[12px] font-medium text-[var(--ig-primary-text)] truncate w-full text-center">
+                  {hl.title}
+                </span>
+              </button>
+            ))}
+            {profile.isSelf && (
+              <button
+                type="button"
+                onClick={() => setCreateHighlightOpen(true)}
+                className="flex flex-col items-center gap-1.5 shrink-0 w-[66px] active:opacity-70"
+              >
+                <span className="w-[62px] h-[62px] rounded-full border border-[var(--ig-separator)] p-[3px] flex items-center justify-center">
+                  <span className="w-full h-full rounded-full bg-[var(--ig-secondary-bg)]/60 flex items-center justify-center text-[var(--ig-secondary-text)] text-[28px] font-light leading-none">
+                    +
+                  </span>
+                </span>
+                <span className="text-[12px] font-medium text-[var(--ig-primary-text)] truncate w-full text-center">
+                  {t.profile.newHighlight}
+                </span>
+              </button>
+            )}
           </div>
         )}
       </header>
@@ -881,7 +928,7 @@ function ProfileContent() {
           )}
         </div>
 
-        {profile.isSelf && (
+        {(profile.isSelf || highlights.length > 0) && (
           <div
             onWheel={(e) => {
               if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
@@ -890,20 +937,41 @@ function ProfileContent() {
             }}
             className="mt-8 flex items-center gap-6 overflow-x-auto no-scrollbar"
           >
-            <button
-              type="button"
-              onClick={() => openCreateModal("story")}
-              className="flex flex-col items-center gap-2 shrink-0 hover:opacity-80 transition-opacity"
-            >
-              <span className="w-[77px] h-[77px] rounded-full border border-[var(--ig-separator)] p-[4px] flex items-center justify-center">
-                <span className="w-full h-full rounded-full bg-[var(--ig-secondary-bg)]/50 flex items-center justify-center text-[var(--ig-secondary-text)] text-[36px] font-light leading-none">
-                  +
+            {highlights.map((hl) => (
+              <button
+                key={hl.id}
+                type="button"
+                onClick={() => setActiveHighlight(hl)}
+                className="flex flex-col items-center gap-2 shrink-0 w-[82px] hover:opacity-80 transition-opacity"
+              >
+                <span className="w-[77px] h-[77px] rounded-full border border-[var(--ig-separator)] p-[4px] flex items-center justify-center">
+                  <img
+                    src={hl.coverUrl}
+                    alt={hl.title}
+                    className="w-full h-full rounded-full object-cover bg-[var(--ig-secondary-bg)]"
+                  />
                 </span>
-              </span>
-              <span className="text-[12px] font-semibold text-[var(--ig-primary-text)]">
-                {t.profile.newHighlight}
-              </span>
-            </button>
+                <span className="text-[12px] font-semibold text-[var(--ig-primary-text)] truncate w-full text-center">
+                  {hl.title}
+                </span>
+              </button>
+            ))}
+            {profile.isSelf && (
+              <button
+                type="button"
+                onClick={() => setCreateHighlightOpen(true)}
+                className="flex flex-col items-center gap-2 shrink-0 w-[82px] hover:opacity-80 transition-opacity"
+              >
+                <span className="w-[77px] h-[77px] rounded-full border border-[var(--ig-separator)] p-[4px] flex items-center justify-center">
+                  <span className="w-full h-full rounded-full bg-[var(--ig-secondary-bg)]/50 flex items-center justify-center text-[var(--ig-secondary-text)] text-[36px] font-light leading-none">
+                    +
+                  </span>
+                </span>
+                <span className="text-[12px] font-semibold text-[var(--ig-primary-text)] truncate w-full text-center">
+                  {t.profile.newHighlight}
+                </span>
+              </button>
+            )}
           </div>
         )}
       </header>
@@ -966,8 +1034,24 @@ function ProfileContent() {
 
       <div className="max-w-[1060px] mx-auto">
         {activeItems.length === 0 ? (
-          <div className="py-20 text-center">
-            <p className="text-[22px] font-bold mb-2">
+          <div className="py-14 md:py-20 px-6 text-center flex flex-col items-center">
+            <div className="w-[62px] h-[62px] rounded-full border-[1.8px] border-[var(--ig-primary-text)]/80 flex items-center justify-center mb-4">
+              <svg
+                width="30"
+                height="30"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                <circle cx="12" cy="13" r="4" />
+              </svg>
+            </div>
+            <p className="text-[22px] sm:text-[24px] font-bold mb-2">
               {tab === "saved"
                 ? t.profile.emptySavedTitle
                 : tab === "reels"
@@ -976,13 +1060,22 @@ function ProfileContent() {
                 ? t.profile.emptyTaggedTitle
                 : t.profile.emptyPostsTitle}
             </p>
-            <p className="text-sm text-[var(--ig-secondary-text)]">
+            <p className="text-[13px] text-[var(--ig-secondary-text)] max-w-[280px] leading-relaxed">
               {tab === "saved"
                 ? t.profile.emptySavedDesc
                 : tab === "posts" && profile.isSelf
                 ? t.profile.emptySelfPostsDesc
                 : t.profile.emptyOtherDesc}
             </p>
+            {tab === "posts" && profile.isSelf && (
+              <button
+                type="button"
+                onClick={() => openCreateModal("post")}
+                className="mt-4 text-[14px] font-semibold text-[var(--ig-link-text)] hover:opacity-75 transition-opacity"
+              >
+                {locale === "en" ? "Share your first photo" : "分享你的首张照片"}
+              </button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-3 lg:grid-cols-4 gap-[2px] rounded-none md:rounded-t-[12px] overflow-hidden">
@@ -1124,7 +1217,7 @@ function ProfileContent() {
                   >
                     <SettingsBackChevronIcon size={24} />
                   </button>
-                  <h1 className="text-[17px] leading-[22px] font-semibold text-[var(--ig-primary-text)]">
+                  <h1 className="text-[16px] leading-[22px] font-semibold text-[var(--ig-primary-text)]">
                     {connTitle}
                   </h1>
                   <span className="w-8" aria-hidden="true" />
@@ -1250,6 +1343,79 @@ function ProfileContent() {
             setProfile((p) => (p ? { ...p, hasUnreadStory: false } : null));
           }}
         />
+      )}
+      <CreateHighlightModal
+        open={createHighlightOpen}
+        posts={posts}
+        locale={locale}
+        onClose={() => setCreateHighlightOpen(false)}
+        onCreated={(hl) => setHighlights((prev) => [hl, ...prev])}
+      />
+      <HighlightViewerModal
+        highlight={activeHighlight}
+        isOwner={Boolean(profile.isSelf)}
+        locale={locale}
+        onClose={() => setActiveHighlight(null)}
+        onDeleted={(id) => setHighlights((prev) => prev.filter((h) => h.id !== id))}
+      />
+
+      {/* Other User Profile Options Bottom Sheet */}
+      {profileMenuOpen && !profile.isSelf && (
+        <div
+          className="fixed inset-0 z-[80] bg-black/60 flex items-end md:items-center justify-center p-0 md:p-4"
+          onClick={() => setProfileMenuOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full md:max-w-[360px] rounded-t-[20px] md:rounded-[16px] bg-[var(--ig-elevated-bg)] text-[var(--ig-primary-text)] overflow-hidden shadow-2xl safe-pb divide-y divide-[var(--ig-separator)]"
+          >
+            <div className="md:hidden flex justify-center pt-2.5 pb-1">
+              <span className="w-10 h-1 rounded-full bg-[var(--ig-secondary-text)]/40" />
+            </div>
+            <button
+              type="button"
+              onClick={handleBlockProfileUser}
+              className="w-full h-[50px] text-[15px] font-semibold text-[var(--ig-destructive)] hover:bg-[var(--ig-hover-bg)]"
+            >
+              {t.feed.blockUser}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setProfileMenuOpen(false);
+                flashProfileToast(t.feed.reportedNotice);
+              }}
+              className="w-full h-[50px] text-[15px] font-semibold text-[var(--ig-destructive)] hover:bg-[var(--ig-hover-bg)]"
+            >
+              {t.feed.report}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const url = `${window.location.origin}/${encodeURIComponent(profile.username)}`;
+                navigator.clipboard?.writeText(url);
+                setProfileMenuOpen(false);
+                flashProfileToast(t.feed.profileLinkCopied);
+              }}
+              className="w-full h-[50px] text-[15px] hover:bg-[var(--ig-hover-bg)]"
+            >
+              {t.feed.copyProfileLink}
+            </button>
+            <button
+              type="button"
+              onClick={() => setProfileMenuOpen(false)}
+              className="w-full h-[50px] text-[15px] text-[var(--ig-secondary-text)] hover:bg-[var(--ig-hover-bg)]"
+            >
+              {t.feed.cancel}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {profileToast && (
+        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[95] px-4 py-2 rounded-full bg-black/80 text-white text-[13px] font-medium shadow-lg">
+          {profileToast}
+        </div>
       )}
     </div>
   );

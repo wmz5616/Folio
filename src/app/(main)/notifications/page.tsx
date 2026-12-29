@@ -226,7 +226,7 @@ export default function NotificationsPage() {
           >
             <SettingsBackChevronIcon size={24} />
           </button>
-          <h1 className="text-[17px] font-semibold text-[var(--ig-primary-text)]">
+          <h1 className="text-[16px] font-semibold text-[var(--ig-primary-text)]">
             {t.notifications.title}
           </h1>
           <span className="w-8" />
@@ -249,7 +249,7 @@ export default function NotificationsPage() {
         <div className="pt-2 space-y-5">
           {followRequests.length > 0 && (
             <section>
-              <h2 className="px-4 py-2 text-[17px] font-bold">
+              <h2 className="px-4 py-2 text-[16px] font-bold">
                 {t.auth.followRequests} ({followRequests.length})
               </h2>
               <div className="divide-y divide-[var(--ig-separator)]/40">
@@ -299,7 +299,7 @@ export default function NotificationsPage() {
           )}
           {todayItems.length > 0 && (
             <section>
-              <h2 className="px-4 py-2 text-[17px] font-bold">
+              <h2 className="px-4 py-2 text-[16px] font-bold">
                 {t.notifications.today}
               </h2>
               <div>{todayItems.map(renderNotifRow)}</div>
@@ -308,7 +308,7 @@ export default function NotificationsPage() {
 
           {earlierItems.length > 0 && (
             <section>
-              <h2 className="px-4 py-2 text-[17px] font-bold">
+              <h2 className="px-4 py-2 text-[16px] font-bold">
                 {t.notifications.earlier}
               </h2>
               <div>{earlierItems.map(renderNotifRow)}</div>
@@ -327,7 +327,7 @@ export default function NotificationsPage() {
           {/* Official "为你推荐" Section */}
           {suggestions.length > 0 && (
             <section>
-              <h2 className="px-4 py-2 text-[17px] font-bold">
+              <h2 className="px-4 py-2 text-[16px] font-bold">
                 {t.rightSidebar.suggestedForYou}
               </h2>
               <div className="space-y-1">

@@ -52,7 +52,8 @@ interface AppContextValue {
   openCreateModal: (mode?: "post" | "reel" | "story" | "live") => void;
   closeCreateModal: () => void;
   activePostModalId: string | null;
-  openPostModal: (postId: string) => void;
+  postModalCommentsOnly: boolean;
+  openPostModal: (postId: string, options?: { commentsOnly?: boolean }) => void;
   closePostModal: () => void;
   sharePostTarget: PostDTO | null;
   openShareModal: (post: PostDTO) => void;
@@ -118,6 +119,7 @@ export function AppProvider({
     "post" | "reel" | "story" | "live"
   >("post");
   const [activePostModalId, setActivePostModalId] = useState<string | null>(null);
+  const [postModalCommentsOnly, setPostModalCommentsOnly] = useState(false);
   const [sharePostTarget, setSharePostTarget] = useState<PostDTO | null>(null);
   const [feedVersion, setFeedVersion] = useState(0);
   const [storyVersion, setStoryVersion] = useState(0);
@@ -338,11 +340,12 @@ export function AppProvider({
   }, []);
 
   const openPostModal = useCallback(
-    (postId: string) => {
+    (postId: string, options?: { commentsOnly?: boolean }) => {
       if (!user) {
         router.push("/login");
         return;
       }
+      setPostModalCommentsOnly(Boolean(options?.commentsOnly));
       setActivePostModalId(postId);
     },
     [user, router]
@@ -350,6 +353,7 @@ export function AppProvider({
 
   const closePostModal = useCallback(() => {
     setActivePostModalId(null);
+    setPostModalCommentsOnly(false);
   }, []);
 
   const openShareModal = useCallback(
@@ -438,6 +442,7 @@ export function AppProvider({
         openCreateModal,
         closeCreateModal,
         activePostModalId,
+        postModalCommentsOnly,
         openPostModal,
         closePostModal,
         sharePostTarget,

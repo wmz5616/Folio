@@ -45,7 +45,7 @@ export default function SinglePostPage() {
           >
             <SettingsBackChevronIcon size={24} />
           </button>
-          <h1 className="text-[17px] font-semibold">{t.profile.posts}</h1>
+          <h1 className="text-[16px] font-semibold">{t.profile.posts}</h1>
           <span className="w-8" />
         </div>
       </header>

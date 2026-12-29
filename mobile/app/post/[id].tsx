@@ -37,6 +37,7 @@ interface CommentRow {
   isLiked: boolean;
   replyCount?: number;
   author: { id: string; username: string; avatarUrl: string; isVerified?: boolean };
+  isPinned?: boolean;
   replies?: CommentRow[];
 }
 
@@ -373,14 +374,76 @@ export default function PostDetailScreen() {
   const isCurrentSlideVideo = activeMedia?.mediaType === "VIDEO";
   const relTime = formatRelativeTime(post?.createdAt, locale);
 
-  const renderCommentItem = (comment: CommentRow, topLevelParentId: string, isReply = false) => {
+  const [translatedIds, setTranslatedIds] = useState<Record<string, boolean>>({});
+  const QUICK_EMOJIS = ["❤️", "🙌", "🔥", "👏", "😢", "😍", "😮", "😂"];
+
+  const togglePinComment = async (commentId: string) => {
+    const { ok, data } = await apiFetch<{ isPinned?: boolean }>(
+      `/api/comments/${commentId}/pin`,
+      { method: "PATCH" }
+    );
+    if (ok) {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      setComments((prev) =>
+        prev
+          .map((c) => (c.id === commentId ? { ...c, isPinned: Boolean(data.isPinned) } : c))
+          .sort((a, b) => Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned)))
+      );
+    }
+  };
+
+  const openCommentActions = (comment: CommentRow, isReply: boolean) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    const isEn = locale === "en";
     const canDel = Boolean(user && (user.id === comment.author.id || isAuthor));
+    const buttons: Array<{ text: string; style?: "cancel" | "destructive" | "default"; onPress?: () => void }> = [];
+
+    if (isAuthor && !isReply) {
+      buttons.push({
+        text: comment.isPinned
+          ? isEn ? "Unpin comment" : "取消置顶"
+          : isEn ? "Pin comment" : "置顶评论",
+        onPress: () => togglePinComment(comment.id),
+      });
+    }
+    buttons.push({
+      text: translatedIds[comment.id]
+        ? isEn ? "See original" : "查看原文"
+        : isEn ? "Translate" : "翻译",
+      onPress: () =>
+        setTranslatedIds((prev) => ({ ...prev, [comment.id]: !prev[comment.id] })),
+    });
+    buttons.push({
+      text: isEn ? "Report" : "举报",
+      onPress: () =>
+        Alert.alert(isEn ? "Reported" : "已举报", isEn ? "Thanks for letting us know." : "感谢反馈，我们已收到举报。"),
+    });
+    if (canDel) {
+      buttons.push({
+        text: t.deleteAction,
+        style: "destructive",
+        onPress: () => confirmDeleteComment(comment.id),
+      });
+    }
+    buttons.push({ text: t.cancel, style: "cancel" });
+
+    Alert.alert(
+      `@${comment.author.username}`,
+      comment.content,
+      buttons
+    );
+  };
+
+  const renderCommentItem = (comment: CommentRow, topLevelParentId: string, isReply = false) => {
     const avatarUri = resolveMediaUrl(comment.author.avatarUrl);
     const likeCount = comment.likeCount ?? 0;
 
     return (
-      <View
+      <TouchableOpacity
         key={comment.id}
+        activeOpacity={0.85}
+        onLongPress={() => openCommentActions(comment, isReply)}
+        delayLongPress={380}
         style={[
           isReply ? styles.replyRow : styles.commentRow,
           isReply ? { borderLeftColor: theme.border } : { borderBottomColor: theme.border },
@@ -412,8 +475,19 @@ export default function PostDetailScreen() {
             >
               {comment.author.username}{" "}
             </Text>
+            {comment.isPinned ? (
+              <Text style={{ color: theme.secondaryText, fontSize: 11 }}>
+                📌 {locale === "en" ? "Pinned " : "已置顶 "}
+              </Text>
+            ) : null}
             <RichTokens text={comment.content} />
           </Text>
+
+          {translatedIds[comment.id] ? (
+            <Text style={{ color: theme.secondaryText, fontSize: 12, fontStyle: "italic", marginTop: 2 }}>
+              {locale === "en" ? "[Original text shown]" : "[已显示原文 / 自动翻译]"}
+            </Text>
+          ) : null}
 
           <View style={styles.commentMetaRow}>
             {comment.createdAt ? (
@@ -434,16 +508,6 @@ export default function PostDetailScreen() {
                 {t.replyAction}
               </Text>
             </TouchableOpacity>
-            {canDel && (
-              <TouchableOpacity
-                onPress={() => confirmDeleteComment(comment.id)}
-                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-              >
-                <Text style={[styles.metaActionText, { color: theme.danger }]}>
-                  {t.deleteAction}
-                </Text>
-              </TouchableOpacity>
-            )}
           </View>
         </View>
 
@@ -463,7 +527,7 @@ export default function PostDetailScreen() {
             </Text>
           ) : null}
         </TouchableOpacity>
-      </View>
+      </TouchableOpacity>
     );
   };
 
@@ -766,6 +830,31 @@ export default function PostDetailScreen() {
           </TouchableOpacity>
         </View>
       ) : null}
+
+      <View
+        style={{
+          flexDirection: "row",
+          justifyContent: "space-around",
+          paddingVertical: 8,
+          paddingHorizontal: 10,
+          borderTopWidth: StyleSheet.hairlineWidth,
+          borderTopColor: theme.border,
+          backgroundColor: theme.bg,
+        }}
+      >
+        {QUICK_EMOJIS.map((em) => (
+          <TouchableOpacity
+            key={em}
+            onPress={() => {
+              setDraft((prev) => prev + em);
+              inputRef.current?.focus();
+            }}
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+          >
+            <Text style={{ fontSize: 21 }}>{em}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
 
       <View
         style={[

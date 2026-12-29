@@ -80,7 +80,7 @@ export default function CloseFriendsPage() {
         >
           <SettingsBackChevronIcon size={22} />
         </Link>
-        <h2 className="text-[21px] font-bold leading-[25px] text-[var(--ig-primary-text)]">
+        <h2 className="text-[20px] font-bold leading-[25px] text-[var(--ig-primary-text)]">
           {cf.title}
         </h2>
       </div>

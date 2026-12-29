@@ -72,6 +72,7 @@ export async function serializePosts(
         select: {
           likes: true,
           comments: true,
+          sharedIn: true,
         },
       },
       likes: {
@@ -212,6 +213,7 @@ export async function serializePosts(
       })),
       likeCount: post._count.likes,
       commentCount: post._count.comments,
+      shareCount: post._count.sharedIn,
       isLiked: likedPostSet.has(post.id),
       isBookmarked: bookmarkedPostSet.has(post.id),
       previewComments,

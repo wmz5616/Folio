@@ -100,12 +100,31 @@ export interface CommentDTO {
   postId: string;
   parentId: string | null;
   content: string;
+  isPinned?: boolean;
   createdAt: string;
   author: UserSummary;
   likeCount: number;
   isLiked: boolean;
   replyCount: number;
   replies?: CommentDTO[];
+}
+
+export interface HighlightItemDTO {
+  id: string;
+  mediaUrl: string;
+  mediaType: "IMAGE" | "VIDEO";
+  caption: string | null;
+  orderIndex: number;
+  createdAt: string;
+}
+
+export interface HighlightDTO {
+  id: string;
+  userId: string;
+  title: string;
+  coverUrl: string;
+  createdAt: string;
+  items: HighlightItemDTO[];
 }
 
 export interface PostDTO {
@@ -122,6 +141,7 @@ export interface PostDTO {
   media: PostMediaDTO[];
   likeCount: number;
   commentCount: number;
+  shareCount?: number;
   isLiked: boolean;
   isBookmarked: boolean;
   previewComments: CommentDTO[];

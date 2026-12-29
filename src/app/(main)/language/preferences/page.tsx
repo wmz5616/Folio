@@ -58,14 +58,14 @@ export default function LanguagePreferencesPage() {
         >
           <SettingsBackChevronIcon size={22} />
         </Link>
-        <h2 className="text-[21px] font-bold leading-[25px] text-[var(--ig-primary-text)]">
+        <h2 className="text-[20px] font-bold leading-[25px] text-[var(--ig-primary-text)]">
           {t.settings.languagePage.title}
         </h2>
       </div>
 
       {/* App Language Section */}
       <div className="mb-5">
-        <h3 className="text-[17px] font-bold leading-[22px] text-[var(--ig-primary-text)]">
+        <h3 className="text-[16px] font-bold leading-[22px] text-[var(--ig-primary-text)]">
           {t.settings.languagePage.appLanguage}
         </h3>
         <p className="text-[15px] leading-[20px] text-[var(--ig-secondary-text)] mt-1">

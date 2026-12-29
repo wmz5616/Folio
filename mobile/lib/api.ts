@@ -4,6 +4,7 @@ import Constants from "expo-constants";
 const TOKEN_KEY = "ig_mobile_jwt";
 
 export const API_BASE_URL: string =
+  process.env.EXPO_PUBLIC_API_BASE_URL ||
   (Constants.expoConfig?.extra?.apiBaseUrl as string | undefined) ||
   "https://supernanyuan.com";
 

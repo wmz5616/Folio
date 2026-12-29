@@ -238,7 +238,7 @@ function ExploreContent() {
           onFocus={() => setSearchFocused(true)}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t.explore.searchPlaceholder}
-          className="w-full h-[36px] md:h-[40px] pl-11 pr-10 rounded-[25px] bg-[var(--ig-secondary-bg)] text-[16px] md:text-[17px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none"
+          className="w-full h-[36px] md:h-[40px] pl-11 pr-10 rounded-[25px] bg-[var(--ig-secondary-bg)] text-[16px] md:text-[16px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none"
         />
         {(query || searchFocused) && (
           <button
@@ -451,7 +451,7 @@ function ExploreContent() {
             </div>
             <div className="flex items-center gap-4">
               <LanguageSelect />
-              <span>© 2026 Instagram from Meta</span>
+              <span>© 2026 Folio</span>
             </div>
           </footer>
         </div>

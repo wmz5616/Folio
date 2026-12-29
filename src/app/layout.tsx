@@ -7,15 +7,17 @@ import PwaRegister from "@/components/PwaRegister";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Instagram",
+  title: "Folio",
   description: "Share photos, stories, reels, and messages with friends.",
   manifest: "/manifest.webmanifest",
   icons: {
-    apple: "/icons/apple-touch-icon.png",
+    icon: "/icons/web-logo.png?v=2",
+    shortcut: "/icons/web-logo.png?v=2",
+    apple: "/icons/apple-touch-icon.png?v=2",
   },
   appleWebApp: {
     capable: true,
-    title: "Instagram",
+    title: "Folio",
     statusBarStyle: "black-translucent",
   },
   formatDetection: {

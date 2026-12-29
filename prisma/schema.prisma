@@ -79,6 +79,7 @@ model User {
   blockedByUsers    BlockedUser[]             @relation("BlockedTarget")
   sentFollowReqs    FollowRequest[]           @relation("FollowReqSender")
   recvFollowReqs    FollowRequest[]           @relation("FollowReqTarget")
+  highlights        Highlight[]
 
   @@index([username])
   @@index([fullName])
@@ -167,6 +168,7 @@ model Comment {
   authorId  String   @map("author_id")
   parentId  String?  @map("parent_id")
   content   String   @db.Text
+  isPinned  Boolean  @default(false) @map("is_pinned")
   createdAt DateTime @default(now()) @map("created_at")
 
   post          Post           @relation(fields: [postId], references: [id], onDelete: Cascade)
@@ -242,6 +244,36 @@ model StoryView {
   @@unique([storyId, viewerId])
   @@index([viewerId])
   @@map("story_views")
+}
+
+model Highlight {
+  id        String          @id @default(cuid())
+  userId    String          @map("user_id")
+  title     String          @db.VarChar(40)
+  coverUrl  String          @map("cover_url")
+  createdAt DateTime        @default(now()) @map("created_at")
+  updatedAt DateTime        @updatedAt @map("updated_at")
+
+  user  User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items HighlightItem[]
+
+  @@index([userId, createdAt])
+  @@map("highlights")
+}
+
+model HighlightItem {
+  id          String    @id @default(cuid())
+  highlightId String    @map("highlight_id")
+  mediaUrl    String    @map("media_url")
+  mediaType   MediaType @default(IMAGE) @map("media_type")
+  caption     String?   @db.Text
+  orderIndex  Int       @default(0) @map("order_index")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  highlight Highlight @relation(fields: [highlightId], references: [id], onDelete: Cascade)
+
+  @@index([highlightId, orderIndex])
+  @@map("highlight_items")
 }
 
 model Conversation {

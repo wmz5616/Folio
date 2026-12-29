@@ -1814,7 +1814,7 @@ export function StoryEditorCanvas({
 
                   {item.kind === "mention" && (
                     <div
-                      className="px-3 py-1.5 rounded-[10px] text-white text-[11.5px] font-extrabold uppercase tracking-wide shadow-[0_4px_14px_rgba(0,0,0,0.3)] whitespace-nowrap max-w-[210px] truncate"
+                      className="px-3 py-1.5 rounded-[10px] text-white text-[12px] font-extrabold uppercase tracking-wide shadow-[0_4px_14px_rgba(0,0,0,0.3)] whitespace-nowrap max-w-[210px] truncate"
                       style={{
                         background: "linear-gradient(135deg, #feda75 0%, #fa7e1e 35%, #d62976 70%, #962fbf 100%)",
                       }}
@@ -2410,7 +2410,7 @@ export function StoryEditorCanvas({
                     </div>
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-[13.5px] font-semibold text-[var(--ig-primary-text)] truncate">
+                    <p className="text-[13px] font-semibold text-[var(--ig-primary-text)] truncate">
                       {track.title}
                     </p>
                     <p className="text-[12px] text-[var(--ig-secondary-text)] truncate">

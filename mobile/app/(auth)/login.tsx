@@ -204,10 +204,6 @@ export default function LoginScreen() {
               {t.createNewAccount}
             </Text>
           </TouchableOpacity>
-
-          <Text style={[styles.metaFooter, { color: theme.secondaryText }]}>
-            Meta
-          </Text>
         </View>
       </ScrollView>
 

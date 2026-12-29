@@ -296,7 +296,7 @@ export default function EditProfilePage() {
 
   return (
     <div className="w-full max-w-[610px]">
-      <h2 className="hidden lg:block text-[21px] font-bold leading-[25px] text-[var(--ig-primary-text)] mb-8">
+      <h2 className="hidden lg:block text-[20px] font-bold leading-[25px] text-[var(--ig-primary-text)] mb-8">
         {t.editProfile.title}
       </h2>
 
@@ -311,7 +311,7 @@ export default function EditProfilePage() {
             />
           </div>
           <div className="min-w-0">
-            <div className="font-bold text-[17px] leading-[20px] text-[var(--ig-primary-text)] truncate">
+            <div className="font-bold text-[16px] leading-[20px] text-[var(--ig-primary-text)] truncate">
               {user.username}
             </div>
             <div className="hidden md:block text-[14px] leading-[18px] text-[var(--ig-secondary-text)] truncate mt-0.5">
@@ -389,7 +389,7 @@ export default function EditProfilePage() {
 
         {/* Show Threads Badge Toggle Card (official 62px min-height, 17px title, 40x24 switch) */}
         <div className="flex items-center justify-between gap-4 px-4 min-h-[62px] py-2.5 rounded-[20px] border border-[var(--ig-separator)]">
-          <span className="text-[17px] leading-[20px] font-normal text-[var(--ig-primary-text)]">
+          <span className="text-[16px] leading-[20px] font-normal text-[var(--ig-primary-text)]">
             {ed.showThreadsBadge}
           </span>
           <IgSwitch
@@ -402,7 +402,7 @@ export default function EditProfilePage() {
         {/* AI Generated Profile Toggle Card (official 90px min-height, 17px title, 13px desc) */}
         <div className="flex items-center justify-between gap-4 px-4 min-h-[90px] py-3 rounded-[20px] border border-[var(--ig-separator)]">
           <div className="min-w-0">
-            <div className="text-[17px] leading-[20px] font-normal text-[var(--ig-primary-text)]">
+            <div className="text-[16px] leading-[20px] font-normal text-[var(--ig-primary-text)]">
               {ed.aiProfile}
             </div>
             <p className="text-[13px] leading-[16px] text-[var(--ig-secondary-text)] mt-1">
@@ -421,7 +421,7 @@ export default function EditProfilePage() {
 
         {/* Gender Selector — 1:1 Official Anchored Floating Popover Dropdown */}
         <div>
-          <div className="text-[17px] font-bold leading-[20px] text-[var(--ig-primary-text)] mb-4">
+          <div className="text-[16px] font-bold leading-[20px] text-[var(--ig-primary-text)] mb-4">
             {ed.gender}
           </div>
 
@@ -522,7 +522,7 @@ export default function EditProfilePage() {
         {/* Show Account Suggestions Toggle Card (official 90px min-height) */}
         <div className="flex items-center justify-between gap-4 px-4 min-h-[90px] py-3 rounded-[20px] border border-[var(--ig-separator)]">
           <div className="min-w-0">
-            <div className="text-[17px] leading-[20px] font-normal text-[var(--ig-primary-text)]">
+            <div className="text-[16px] leading-[20px] font-normal text-[var(--ig-primary-text)]">
               {ed.showAccountSuggestions}
             </div>
             <p className="text-[13px] leading-[16px] text-[var(--ig-secondary-text)] mt-1">
@@ -565,138 +565,6 @@ export default function EditProfilePage() {
         </div>
       </form>
 
-      {/* Change Password Section */}
-      <form
-        onSubmit={handleChangePassword}
-        noValidate
-        className="mt-10 pt-8 border-t border-[var(--ig-separator)] space-y-4"
-      >
-        <h2 className="text-[16px] font-bold text-[var(--ig-primary-text)]">
-          {t.auth.changePasswordTitle}
-        </h2>
-        <input
-          ref={currentPasswordRef}
-          type="password"
-          autoComplete="current-password"
-          value={currentPassword}
-          onChange={(e) => setCurrentPassword(e.target.value)}
-          onBlur={(e) => setCurrentPassword(e.currentTarget.value)}
-          placeholder={t.auth.currentPassword}
-          className="w-full h-[46px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[14px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
-        />
-        <input
-          ref={newPasswordRef}
-          type="password"
-          autoComplete="new-password"
-          value={newPassword}
-          onChange={(e) => setNewPassword(e.target.value)}
-          onBlur={(e) => setNewPassword(e.currentTarget.value)}
-          placeholder={t.auth.newPasswordPlaceholder}
-          minLength={6}
-          className="w-full h-[46px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[14px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
-        />
-        <input
-          ref={confirmPasswordRef}
-          type="password"
-          autoComplete="new-password"
-          value={confirmPassword}
-          onChange={(e) => setConfirmPassword(e.target.value)}
-          onBlur={(e) => setConfirmPassword(e.currentTarget.value)}
-          placeholder={t.auth.confirmNewPassword}
-          minLength={6}
-          className="w-full h-[46px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[14px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
-        />
-        {pwdError && (
-          <p className="text-[13px] text-[var(--ig-destructive)]">{pwdError}</p>
-        )}
-        {pwdSuccess && (
-          <p className="text-[13px] text-[var(--ig-success)] font-medium">{pwdSuccess}</p>
-        )}
-        <button
-          type="submit"
-          disabled={changingPwd}
-          className="w-full h-[44px] rounded-[12px] bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] disabled:opacity-45 text-white text-[14px] font-semibold transition-colors"
-        >
-          {changingPwd ? t.auth.changingPassword : t.auth.changePasswordBtn}
-        </button>
-      </form>
-
-      {/* Danger Zone: Delete Account */}
-      <div className="mt-10 pt-8 border-t border-[var(--ig-separator)] space-y-3">
-        <h2 className="text-[16px] font-bold text-[var(--ig-destructive)]">
-          {t.auth.deleteAccountTitle}
-        </h2>
-        <p className="text-[13px] leading-[18px] text-[var(--ig-secondary-text)]">
-          {t.auth.deleteAccountDesc}
-        </p>
-        <button
-          type="button"
-          onClick={() => {
-            setDeletePassword("");
-            setDeleteError("");
-            setDeleteOpen(true);
-          }}
-          className="w-full h-[44px] rounded-[12px] border border-[var(--ig-destructive)]/60 text-[var(--ig-destructive)] hover:bg-[var(--ig-destructive)]/10 text-[14px] font-semibold transition-colors"
-        >
-          {t.auth.deleteAccountBtn}
-        </button>
-      </div>
-
-      {/* Delete Account Confirmation Dialog */}
-      {deleteOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-[70] bg-[var(--ig-overlay)] flex items-center justify-center p-4"
-          onClick={() => setDeleteOpen(false)}
-        >
-          <form
-            onSubmit={handleDeleteAccount}
-            noValidate
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[380px] rounded-[16px] bg-[var(--ig-elevated-bg)] p-6 space-y-4 shadow-2xl"
-          >
-            <h3 className="text-[17px] font-bold text-center text-[var(--ig-primary-text)]">
-              {t.auth.deleteAccountConfirmTitle}
-            </h3>
-            <p className="text-[13px] text-center text-[var(--ig-secondary-text)] leading-[18px]">
-              {t.auth.deleteAccountDesc}
-            </p>
-            <input
-              ref={deletePasswordRef}
-              type="password"
-              autoComplete="current-password"
-              value={deletePassword}
-              onChange={(e) => setDeletePassword(e.target.value)}
-              onBlur={(e) => setDeletePassword(e.currentTarget.value)}
-              placeholder={t.auth.currentPassword}
-              className="w-full h-[44px] px-3.5 rounded-[10px] border border-[var(--ig-stroke)] bg-[var(--ig-primary-bg)] text-[14px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none"
-            />
-            {deleteError && (
-              <p className="text-[13px] text-center text-[var(--ig-destructive)]">
-                {deleteError}
-              </p>
-            )}
-            <div className="flex gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => setDeleteOpen(false)}
-                className="flex-1 h-[40px] rounded-[10px] bg-[var(--ig-secondary-bg)] text-[14px] font-semibold"
-              >
-                {t.feed.cancel}
-              </button>
-              <button
-                type="submit"
-                disabled={deletingAcc}
-                className="flex-1 h-[40px] rounded-[10px] bg-[var(--ig-destructive)] text-white text-[14px] font-semibold disabled:opacity-45"
-              >
-                {deletingAcc ? t.auth.deletingAccount : t.auth.deleteAccountConfirmBtn}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
       {/* Official Centered 302px "更换头像" Action Dialog */}
       {photoModalOpen && (
         <div
@@ -711,9 +579,15 @@ export default function EditProfilePage() {
             style={{ boxShadow: "var(--ig-shadow)" }}
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="py-6 px-6 text-[21px] font-bold leading-[25px] text-[var(--ig-primary-text)]">
-              {ed.changePhotoModalTitle}
-            </h3>
+            <div className="pt-6 pb-5 px-6 flex flex-col items-center">
+              <UserAvatar src={avatarUrl} alt={user.username} size={56} />
+              <h3 className="mt-3.5 text-[20px] font-bold leading-[25px] text-[var(--ig-primary-text)]">
+                {ed.changePhotoModalTitle}
+              </h3>
+              <p className="mt-1 text-[13px] text-[var(--ig-secondary-text)]">
+                Folio · @{user.username}
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => requestAccess("gallery", () => fileRef.current?.click())}

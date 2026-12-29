@@ -44,7 +44,7 @@ export function NotFoundView({
             >
               <SettingsBackChevronIcon size={24} />
             </button>
-            <span className="font-semibold text-[16px]">Instagram</span>
+            <span className="font-semibold text-[16px]">Folio</span>
             <span className="w-8" />
           </div>
         </header>

@@ -85,6 +85,17 @@ export interface Messages {
     embed: string;
     embedCopied: string;
     reportedNotice: string;
+    removeFromFavorites: string;
+    addedToFavorites: string;
+    removedFromFavorites: string;
+    reportTitle: string;
+    reportSpam: string;
+    reportInappropriate: string;
+    reportFraud: string;
+    copyProfileLink: string;
+    profileLinkCopied: string;
+    blockUser: string;
+    userBlocked: string;
   };
   rightSidebar: {
     switch: string;
@@ -734,5 +745,69 @@ export interface Messages {
       moreOpenSource: string;
       moreVersion: string;
     };
+  };
+  highlights: {
+    newTitle: string;
+    namePlaceholder: string;
+    selectItems: string;
+    noPostsHint: string;
+    saving: string;
+    done: string;
+    cancel: string;
+    delete: string;
+    errTitleRequired: string;
+    errSelectRequired: string;
+    errCreateFailed: string;
+    errNetwork: string;
+    deleteConfirmTitle: string;
+    deleteConfirmDesc: string;
+  };
+  commentActions: {
+    pinnedBadge: string;
+    pinComment: string;
+    unpinComment: string;
+    pinnedToast: string;
+    unpinnedToast: string;
+    seeTranslation: string;
+    seeOriginal: string;
+    translatedHint: string;
+    report: string;
+    reportedToast: string;
+    deleteTitle: string;
+    deleteDesc: string;
+  };
+  confirmDialogs: {
+    deletePostTitle: string;
+    deletePostDesc: string;
+    editPostTitle: string;
+    editPostDesc: string;
+    saveEditTitle: string;
+    saveEditDesc: string;
+    clearSearchesTitle: string;
+    clearSearchesDesc: string;
+  };
+  accountHistory: {
+    newestToOldest: string;
+    oldestToNewest: string;
+    sortAndFilter: string;
+    aboutTitle: string;
+    aboutSubtitle: string;
+    timelineTitle: string;
+    bioTitle: string;
+    bioPrefix: string;
+    usernameTitle: string;
+    usernamePrefix: string;
+    usernameSuffix: string;
+    nameTitle: string;
+    namePrefix: string;
+    privacyPrefix: string;
+    createdTitle: string;
+    createdPrefix: string;
+    createdSuffix: string;
+    today: string;
+    daysAgo: string;
+    weeksAgo: string;
+    monthsAgo: string;
+    yearsAgo: string;
   };
 }

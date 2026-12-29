@@ -57,6 +57,13 @@ function ReelItem({
   const [isLiked, setIsLiked] = useState(reel.isLiked);
   const [likeCount, setLikeCount] = useState(reel.likeCount);
   const [isBookmarked, setIsBookmarked] = useState(reel.isBookmarked);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const flashToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg((cur) => (cur === msg ? null : cur)), 2000);
+  };
   const authorIsRequested = Boolean(
     (reel.author as { isRequested?: boolean }).isRequested
   );
@@ -86,7 +93,7 @@ function ReelItem({
     };
   }, []);
 
-  const shareCount = Math.max(1, Math.round(likeCount * 0.06) + reel.commentCount);
+  const shareCount = reel.shareCount ?? 0;
 
   const media = reel.media[0];
   const isLandscape = Boolean(media && media.width > media.height);
@@ -572,7 +579,7 @@ function ReelItem({
 
             <button
               type="button"
-              onClick={() => openPostModal(reel.id)}
+              onClick={() => openPostModal(reel.id, { commentsOnly: true })}
               className="flex flex-col items-center gap-1 active:scale-90 transition-transform"
             >
               <CommentIcon size={26} />
@@ -602,7 +609,8 @@ function ReelItem({
 
             <button
               type="button"
-              onClick={() => openPostModal(reel.id)}
+              onClick={() => setMenuOpen(true)}
+              aria-label={t.feed.more}
               className="active:scale-90 transition-transform"
             >
               <EllipsisIcon size={22} />
@@ -673,7 +681,8 @@ function ReelItem({
 
             <button
               type="button"
-              onClick={() => openPostModal(reel.id)}
+              onClick={() => setMenuOpen(true)}
+              aria-label={t.feed.more}
               className="hover:opacity-70"
             >
               <EllipsisIcon size={26} />
@@ -696,6 +705,126 @@ function ReelItem({
           </div>
         </div>
       </div>
+
+      {/* Reels Options Bottom Sheet */}
+      {menuOpen && (
+        <div
+          className="fixed inset-0 z-[80] bg-black/60 flex items-end md:items-center justify-center p-0 md:p-4"
+          onClick={() => setMenuOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full md:max-w-[360px] rounded-t-[20px] md:rounded-[16px] bg-[var(--ig-elevated-bg)] text-[var(--ig-primary-text)] overflow-hidden shadow-2xl safe-pb divide-y divide-[var(--ig-separator)]"
+          >
+            <div className="md:hidden flex justify-center pt-2.5 pb-1">
+              <span className="w-10 h-1 rounded-full bg-[var(--ig-secondary-text)]/40" />
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                setReportOpen(true);
+              }}
+              className="w-full h-[50px] text-[15px] font-semibold text-[var(--ig-destructive)] hover:bg-[var(--ig-hover-bg)]"
+            >
+              {t.feed.report}
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const next = !isBookmarked;
+                await toggleBookmark();
+                setMenuOpen(false);
+                flashToast(next ? t.feed.addedToFavorites : t.feed.removedFromFavorites);
+              }}
+              className="w-full h-[50px] text-[15px] hover:bg-[var(--ig-hover-bg)]"
+            >
+              {isBookmarked ? t.feed.removeFromFavorites : t.feed.addToFavorites}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                openPostModal(reel.id);
+              }}
+              className="w-full h-[50px] text-[15px] hover:bg-[var(--ig-hover-bg)]"
+            >
+              {t.feed.goToPost}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const url = `${window.location.origin}/p/${reel.id}`;
+                navigator.clipboard?.writeText(url);
+                setMenuOpen(false);
+                flashToast(t.feed.linkCopied);
+              }}
+              className="w-full h-[50px] text-[15px] hover:bg-[var(--ig-hover-bg)]"
+            >
+              {t.feed.copyLink}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                openShareModal(reel);
+              }}
+              className="w-full h-[50px] text-[15px] hover:bg-[var(--ig-hover-bg)]"
+            >
+              {t.feed.shareTo}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMenuOpen(false)}
+              className="w-full h-[50px] text-[15px] text-[var(--ig-secondary-text)] hover:bg-[var(--ig-hover-bg)]"
+            >
+              {t.feed.cancel}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {reportOpen && (
+        <div
+          className="fixed inset-0 z-[85] bg-black/60 flex items-end md:items-center justify-center p-0 md:p-4"
+          onClick={() => setReportOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full md:max-w-[360px] rounded-t-[20px] md:rounded-[16px] bg-[var(--ig-elevated-bg)] text-[var(--ig-primary-text)] overflow-hidden shadow-2xl safe-pb divide-y divide-[var(--ig-separator)]"
+          >
+            <div className="py-3.5 px-4 text-center font-semibold text-[15px]">
+              {t.feed.reportTitle}
+            </div>
+            {[t.feed.reportSpam, t.feed.reportInappropriate, t.feed.reportFraud].map((reason) => (
+              <button
+                key={reason}
+                type="button"
+                onClick={() => {
+                  setReportOpen(false);
+                  flashToast(t.feed.reportedNotice);
+                }}
+                className="w-full h-[48px] px-4 text-[14px] text-left hover:bg-[var(--ig-hover-bg)]"
+              >
+                {reason}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setReportOpen(false)}
+              className="w-full h-[48px] text-[14px] text-[var(--ig-secondary-text)] hover:bg-[var(--ig-hover-bg)]"
+            >
+              {t.feed.cancel}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {toastMsg && (
+        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[95] px-4 py-2 rounded-full bg-black/80 text-white text-[13px] font-medium shadow-lg">
+          {toastMsg}
+        </div>
+      )}
     </div>
   );
 }

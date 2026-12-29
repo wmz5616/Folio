@@ -163,7 +163,7 @@ export function SettingsSectionView({ sectionKey }: SectionProps) {
       <div className="w-full max-w-[610px] space-y-6">
         <div className="hidden lg:flex items-center gap-3">
           <MetaInfinityIcon size={28} />
-          <h2 className="text-[21px] font-bold leading-[25px]">{m.metaAccounts}</h2>
+          <h2 className="text-[20px] font-bold leading-[25px]">{m.metaAccounts}</h2>
         </div>
         <p className="text-[14px] text-[var(--ig-secondary-text)]">
           {m.metaAccountsSubtitle}
@@ -254,7 +254,7 @@ export function SettingsSectionView({ sectionKey }: SectionProps) {
   if (sectionKey === "messages_and_story_replies") {
     return (
       <div className="w-full max-w-[610px] space-y-6">
-        <h2 className="hidden lg:block text-[21px] font-bold">{m.messagesAndStoryReplies}</h2>
+        <h2 className="hidden lg:block text-[20px] font-bold">{m.messagesAndStoryReplies}</h2>
         {renderRadioCard(
           g.whoCanMessage,
           "allowMessagesFrom",
@@ -283,7 +283,7 @@ export function SettingsSectionView({ sectionKey }: SectionProps) {
   if (sectionKey === "tags_and_mentions") {
     return (
       <div className="w-full max-w-[610px] space-y-6">
-        <h2 className="hidden lg:block text-[21px] font-bold">{m.tagsAndMentions}</h2>
+        <h2 className="hidden lg:block text-[20px] font-bold">{m.tagsAndMentions}</h2>
         {renderRadioCard(
           g.whoCanTag,
           "allowTagsFrom",
@@ -312,7 +312,7 @@ export function SettingsSectionView({ sectionKey }: SectionProps) {
   if (sectionKey === "comments") {
     return (
       <div className="w-full max-w-[610px] space-y-6">
-        <h2 className="hidden lg:block text-[21px] font-bold">{m.comments}</h2>
+        <h2 className="hidden lg:block text-[20px] font-bold">{m.comments}</h2>
         {renderRadioCard(
           g.allowCommentsFrom,
           "allowCommentsFrom",
@@ -332,7 +332,7 @@ export function SettingsSectionView({ sectionKey }: SectionProps) {
   if (sectionKey === "sharing_and_reuse") {
     return (
       <div className="w-full max-w-[610px] space-y-5">
-        <h2 className="hidden lg:block text-[21px] font-bold">{m.sharing}</h2>
+        <h2 className="hidden lg:block text-[20px] font-bold">{m.sharing}</h2>
         {renderToggleCard(g.allowStorySharing, g.allowStorySharingDesc, "allowStorySharing", true)}
         {renderToggleCard(g.allowPostResharing, g.allowPostResharingDesc, "allowPostResharing", true)}
       </div>
@@ -370,7 +370,7 @@ export function SettingsSectionView({ sectionKey }: SectionProps) {
   if (sectionKey === "content_preferences") {
     return (
       <div className="w-full max-w-[610px] space-y-6">
-        <h2 className="hidden lg:block text-[21px] font-bold">{m.contentPreferences}</h2>
+        <h2 className="hidden lg:block text-[20px] font-bold">{m.contentPreferences}</h2>
         {renderRadioCard(
           g.sensitiveContentTitle,
           "sensitiveContentLevel",
@@ -400,7 +400,7 @@ export function SettingsSectionView({ sectionKey }: SectionProps) {
   if (sectionKey === "archiving_and_downloading") {
     return (
       <div className="w-full max-w-[610px] space-y-5">
-        <h2 className="hidden lg:block text-[21px] font-bold">{m.archivingAndDownloading}</h2>
+        <h2 className="hidden lg:block text-[20px] font-bold">{m.archivingAndDownloading}</h2>
         {renderToggleCard(g.saveStoryArchive, g.saveStoryArchiveDesc, "saveStoryToArchive", true)}
         {renderToggleCard(g.saveLiveArchive, g.saveLiveArchiveDesc, "saveLiveToArchive", false)}
         {renderToggleCard(g.allowDownloads, g.allowDownloadsDesc, "allowDownloads", true)}
@@ -412,7 +412,7 @@ export function SettingsSectionView({ sectionKey }: SectionProps) {
   if (sectionKey === "accessibility") {
     return (
       <div className="w-full max-w-[610px] space-y-5">
-        <h2 className="hidden lg:block text-[21px] font-bold">{m.accessibility}</h2>
+        <h2 className="hidden lg:block text-[20px] font-bold">{m.accessibility}</h2>
         {renderToggleCard(g.alwaysShowCaptions, g.alwaysShowCaptionsDesc, "alwaysShowCaptions", false)}
         {renderToggleCard(g.reduceMotion, g.reduceMotionDesc, "reduceMotion", false)}
       </div>
@@ -450,7 +450,7 @@ export function SettingsSectionView({ sectionKey }: SectionProps) {
   if (sectionKey === "account_type_and_tools") {
     return (
       <div className="w-full max-w-[610px] space-y-6">
-        <h2 className="hidden lg:block text-[21px] font-bold">{m.accountTypeAndTools}</h2>
+        <h2 className="hidden lg:block text-[20px] font-bold">{m.accountTypeAndTools}</h2>
         {renderRadioCard(
           g.accountTypeTitle,
           "accountType",
@@ -495,7 +495,7 @@ export function SettingsSectionView({ sectionKey }: SectionProps) {
   if (sectionKey === "account_status") {
     return (
       <div className="w-full max-w-[610px] space-y-6">
-        <h2 className="hidden lg:block text-[21px] font-bold">{m.accountStatus}</h2>
+        <h2 className="hidden lg:block text-[20px] font-bold">{m.accountStatus}</h2>
         <div className="flex items-center gap-4 p-4 rounded-[20px] bg-[var(--ig-settings-card-bg)]">
           <UserAvatar src={user.avatarUrl} alt={user.username} size={52} />
           <div>

@@ -152,7 +152,7 @@ export function HideStoryAndLiveView({
 
   return (
     <div className="w-full max-w-[610px] space-y-5">
-      <h2 className="hidden lg:block text-[21px] font-bold leading-[25px]">{m.storyLiveLocation}</h2>
+      <h2 className="hidden lg:block text-[20px] font-bold leading-[25px]">{m.storyLiveLocation}</h2>
 
       <div className="rounded-[20px] border border-[var(--ig-separator)] overflow-hidden">
         <button
@@ -229,7 +229,7 @@ export function RestrictedAccountsView({
 
   return (
     <div className="w-full max-w-[610px] space-y-5">
-      <h2 className="hidden lg:block text-[21px] font-bold leading-[25px]">{m.restricted}</h2>
+      <h2 className="hidden lg:block text-[20px] font-bold leading-[25px]">{m.restricted}</h2>
       <p className="text-[13px] leading-[18px] text-[var(--ig-secondary-text)]">
         {g.restrictedIntro}
       </p>
@@ -367,7 +367,7 @@ export function MutedAccountsView({
 
   return (
     <div className="w-full max-w-[610px] space-y-5">
-      <h2 className="hidden lg:block text-[21px] font-bold leading-[25px]">{m.mutedAccounts}</h2>
+      <h2 className="hidden lg:block text-[20px] font-bold leading-[25px]">{m.mutedAccounts}</h2>
       <p className="text-[13px] leading-[18px] text-[var(--ig-secondary-text)]">{g.mutedIntro}</p>
 
       <div className="flex items-center gap-2.5 h-[40px] px-3.5 rounded-[10px] bg-[var(--ig-settings-card-bg)]">

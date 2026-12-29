@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { useApp } from "@/context/AppContext";
 import {
   InstagramGradientIcon,
-  MetaWordmarkIcon,
   SettingsGearIcon,
   BackArrowIcon,
   CloseIcon,
@@ -39,11 +38,12 @@ export default function LoginPage() {
 
   useModalEffect(manageOpen, () => setManageOpen(false));
 
+  const [isDesktop, setIsDesktop] = useState(false);
   const [showcase, setShowcase] = useState<{
     cards: string[];
     badgeAvatar: string;
     reactions: string[];
-  }>(FALLBACK_SHOWCASE);
+  } | null>(null);
 
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -53,6 +53,14 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [forgotNotice, setForgotNotice] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    setIsDesktop(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
 
   useEffect(() => {
     fetch("/api/auth/switch", { cache: "no-store" })
@@ -65,7 +73,11 @@ export default function LoginPage() {
         }
       })
       .catch(() => {});
+  }, []);
 
+  useEffect(() => {
+    if (!isDesktop) return;
+    let cancelled = false;
     let prevParam = "";
     try {
       const prev = sessionStorage.getItem("ig_login_showcase_prev");
@@ -77,6 +89,7 @@ export default function LoginPage() {
     fetch(`/api/auth/showcase${prevParam}`, { cache: "no-store" })
       .then((r) => r.json())
       .then((data) => {
+        if (cancelled) return;
         if (Array.isArray(data.cards) && data.cards.length > 0) {
           const mergedCards = [
             data.cards[0] || FALLBACK_SHOWCASE.cards[0],
@@ -93,10 +106,18 @@ export default function LoginPage() {
           } catch {
             // ignore storage errors
           }
+        } else {
+          setShowcase(FALLBACK_SHOWCASE);
         }
       })
-      .catch(() => {});
-  }, []);
+      .catch(() => {
+        if (!cancelled) setShowcase(FALLBACK_SHOWCASE);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isDesktop]);
 
   const activeAccount = savedAccounts[selectedIndex] || savedAccounts[0] || null;
 
@@ -161,8 +182,9 @@ export default function LoginPage() {
     <div className="min-h-[100dvh] safe-pt safe-pb bg-[var(--ig-primary-bg)] text-[var(--ig-primary-text)] flex flex-col">
       {/* Official 2026 Split-Screen Main Area */}
       <div className="flex-1 flex flex-col lg:flex-row">
-        {/* Left Brand & Fanned Stories Showcase (Desktop lg+) */}
-        <section className="hidden lg:flex lg:flex-1 flex-col relative bg-[var(--ig-primary-bg)] px-10 xl:px-16 py-10 overflow-hidden select-none">
+        {/* Left Brand & Fanned Stories Showcase (Desktop lg+ only) */}
+        {isDesktop && (
+        <section className="flex flex-1 flex-col relative bg-[var(--ig-primary-bg)] px-10 xl:px-16 py-10 overflow-hidden select-none">
           {/* Top-left Official 2026 Gradient Camera Glyph */}
           <div className="shrink-0">
             <InstagramGradientIcon size={54} />
@@ -188,7 +210,7 @@ export default function LoginPage() {
             <div className="relative w-[430px] h-[360px] flex items-center justify-center">
               {/* Left Tilted Story Card */}
               <div className="absolute left-5 top-12 w-[150px] h-[255px] rounded-[20px] overflow-hidden border border-white/15 bg-[#161b22] shadow-2xl -rotate-[8deg]">
-                {showcase.cards[0] ? (
+                {showcase?.cards[0] ? (
                   <img
                     src={showcase.cards[0]}
                     alt=""
@@ -219,7 +241,7 @@ export default function LoginPage() {
 
               {/* Right Tilted Story Card */}
               <div className="absolute right-5 top-12 w-[150px] h-[255px] rounded-[20px] overflow-hidden border border-white/15 bg-[#161b22] shadow-2xl rotate-[8deg]">
-                {showcase.cards[2] ? (
+                {showcase?.cards[2] ? (
                   <img
                     src={showcase.cards[2]}
                     alt=""
@@ -248,7 +270,7 @@ export default function LoginPage() {
               {/* Floating Circular Story Avatar Ring (Bottom-Right) */}
               <div className="absolute right-2 bottom-16 z-20 w-[56px] h-[56px] rounded-full p-[2.5px] bg-gradient-to-tr from-[#FFD600] via-[#FF0169] to-[#D300C5] shadow-xl">
                 <div className="w-full h-full rounded-full overflow-hidden border-2 border-[var(--ig-primary-bg)] bg-[var(--ig-secondary-bg)]">
-                  {showcase.badgeAvatar && (
+                  {showcase?.badgeAvatar && (
                     <img
                       src={showcase.badgeAvatar}
                       alt=""
@@ -260,7 +282,7 @@ export default function LoginPage() {
 
               {/* Center Upright Story Card (Front) */}
               <div className="relative z-10 w-[205px] h-[345px] rounded-[24px] overflow-hidden border border-white/20 bg-[#161b22] shadow-[0_24px_64px_rgba(0,0,0,0.7)]">
-                {showcase.cards[1] ? (
+                {showcase?.cards[1] ? (
                   <img
                     src={showcase.cards[1]}
                     alt=""
@@ -287,23 +309,28 @@ export default function LoginPage() {
 
               {/* Floating Reaction Pill (Top-Left of Center Card) */}
               <div className="absolute left-14 top-4 z-20 -rotate-[6deg] bg-white text-[#111] rounded-full px-3.5 py-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.45)] flex items-center gap-1.5 text-[16px] leading-none">
-                {showcase.reactions.map((emoji, i) => (
+                {(showcase?.reactions ?? FALLBACK_SHOWCASE.reactions).map((emoji, i) => (
                   <span key={`${emoji}-${i}`}>{emoji}</span>
                 ))}
               </div>
             </div>
           </div>
         </section>
+        )}
 
         {/* Right Auth Panel (Official 2026 Elevated Surface) */}
-        <section className="flex-1 lg:flex-none lg:w-[460px] xl:w-[560px] shrink-0 lg:border-l border-[var(--ig-separator)] bg-[var(--ig-primary-bg)] lg:bg-[var(--ig-elevated-bg)]/55 flex flex-col items-center justify-center px-6 sm:px-12 py-12 relative">
-          {/* Mobile Brand Glyph */}
-          <div className="lg:hidden mb-8">
-            <InstagramGradientIcon size={58} />
+        <section className="flex-1 lg:flex-none lg:w-[460px] xl:w-[560px] shrink-0 lg:border-l border-[var(--ig-separator)] bg-[var(--ig-primary-bg)] lg:bg-[var(--ig-elevated-bg)]/55 flex flex-col items-center justify-between lg:justify-center px-5 sm:px-12 pt-4 pb-6 lg:py-12 relative">
+          {/* Mobile Top Language Selector */}
+          <div className="lg:hidden w-full flex justify-center text-[13px] text-[var(--ig-secondary-text)]">
+            <LanguageSelect variant="sheet" />
           </div>
 
           {mode === "saved" && activeAccount ? (
-            <div className="w-full max-w-[380px] flex flex-col items-center">
+            <div className="w-full max-w-[380px] flex-1 lg:flex-none flex flex-col items-center justify-center">
+              {/* Mobile Brand Glyph */}
+              <div className="lg:hidden mb-8">
+                <InstagramGradientIcon size={60} />
+              </div>
               {/* Top-Right Gear Button (Manage / Switch Saved Profiles) */}
               <button
                 type="button"
@@ -366,17 +393,13 @@ export default function LoginPage() {
               {/* Outlined Pill CTA: 创建新账户 / Create new account */}
               <Link
                 href="/register"
-                className="w-full h-[44px] rounded-full mt-8 border border-[var(--ig-primary-button)] text-[var(--ig-link-text)] hover:bg-[var(--ig-primary-button)]/10 text-[15px] font-semibold flex items-center justify-center transition-colors"
+                className="w-full h-[44px] rounded-full mt-auto lg:mt-8 border border-[var(--ig-primary-button)] text-[var(--ig-link-text)] hover:bg-[var(--ig-primary-button)]/10 text-[15px] font-semibold flex items-center justify-center transition-colors"
               >
                 {t.auth.createNewAccount}
               </Link>
-
-              <div className="mt-5 text-[var(--ig-primary-text)]/80">
-                <MetaWordmarkIcon height={13} />
-              </div>
             </div>
           ) : (
-            <div className="w-full max-w-[380px] flex flex-col">
+            <div className="w-full max-w-[380px] flex-1 lg:flex-none flex flex-col">
               {/* Back to Saved Profile View */}
               {savedAccounts.length > 0 && (
                 <button
@@ -393,7 +416,12 @@ export default function LoginPage() {
                 </button>
               )}
 
-              <h2 className="text-[20px] font-semibold mb-6">
+              {/* Mobile Centered Hollow Gradient Logo */}
+              <div className="lg:hidden flex-1 flex items-center justify-center min-h-[140px]">
+                <InstagramGradientIcon size={60} />
+              </div>
+
+              <h2 className="hidden lg:block text-[20px] font-semibold mb-6">
                 {t.auth.loginHeading}
               </h2>
 
@@ -408,7 +436,7 @@ export default function LoginPage() {
                   onChange={(e) => setIdentifier(e.target.value)}
                   onBlur={(e) => setIdentifier(e.currentTarget.value)}
                   placeholder={t.auth.usernameOrEmail}
-                  className="w-full h-[52px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-primary-bg)]/70 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
+                  className="w-full h-[56px] lg:h-[52px] px-4 rounded-[16px] lg:rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-primary-bg)]/70 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[#686A6E] dark:placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
                 />
 
                 <div className="relative">
@@ -422,7 +450,7 @@ export default function LoginPage() {
                     onChange={(e) => setPassword(e.target.value)}
                     onBlur={(e) => setPassword(e.currentTarget.value)}
                     placeholder={t.auth.password}
-                    className="w-full h-[52px] pl-4 pr-16 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-primary-bg)]/70 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
+                    className="w-full h-[56px] lg:h-[52px] pl-4 pr-16 rounded-[16px] lg:rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-primary-bg)]/70 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[#686A6E] dark:placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
                   />
                   {password.length > 0 && (
                     <button
@@ -445,47 +473,52 @@ export default function LoginPage() {
               </form>
 
               {error && (
-                <p className="mt-4 text-[13px] text-center text-[var(--ig-destructive)]">
-                  {error}
-                </p>
+                <div
+                  role="alert"
+                  className="mt-4 w-full flex items-start gap-2 rounded-[12px] border border-[var(--ig-destructive)]/25 bg-[var(--ig-destructive)]/8 px-3.5 py-2.5 text-[13px] leading-[1.45] text-[var(--ig-destructive)]"
+                >
+                  <svg
+                    className="w-4 h-4 shrink-0 mt-[2px]"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="12" cy="12" r="10" />
+                    <line x1="12" y1="8" x2="12" y2="12" />
+                    <line x1="12" y1="16" x2="12.01" y2="16" />
+                  </svg>
+                  <span className="break-words">{error}</span>
+                </div>
               )}
 
               <Link
                 href="/forgot-password"
-                className="mt-5 text-[14px] font-medium text-center text-[var(--ig-primary-text)] hover:opacity-75"
+                className="mt-5 text-[15px] font-medium text-center text-[#111112] dark:text-[var(--ig-primary-text)] hover:opacity-75"
               >
                 {t.auth.forgotPassword}
               </Link>
 
+              <div className="flex-1 lg:hidden min-h-[48px]" />
+
               <Link
                 href="/register"
-                className="w-full h-[44px] rounded-full mt-10 border border-[var(--ig-primary-button)] text-[var(--ig-link-text)] hover:bg-[var(--ig-primary-button)]/10 text-[15px] font-semibold flex items-center justify-center transition-colors"
+                className="w-full h-[44px] rounded-full mt-4 lg:mt-10 border border-[#0064E0] text-[#0064E0] hover:bg-[#0064E0]/10 text-[15px] font-medium flex items-center justify-center transition-colors"
               >
                 {t.auth.createNewAccount}
               </Link>
-
-              <div className="mt-5 flex justify-center text-[var(--ig-primary-text)]/80">
-                <MetaWordmarkIcon height={13} />
-              </div>
             </div>
           )}
         </section>
       </div>
 
-      {/* Official Full-Width Bottom Global Footer */}
-      <footer className="border-t border-[var(--ig-separator)] bg-[var(--ig-primary-bg)] py-6 px-4 text-[12px] text-[var(--ig-secondary-text)]">
-        <div className="max-w-[1100px] mx-auto flex flex-col items-center gap-3">
-          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5">
-            {footerLinks.map((label) => (
-              <span key={label} className="hover:underline cursor-default">
-                {label}
-              </span>
-            ))}
-          </div>
-          <div className="flex items-center justify-center gap-4">
-            <LanguageSelect />
-            <span>{t.auth.footerNote}</span>
-          </div>
+      {/* Bottom Language Selector Footer (Desktop only; mobile has it at top) */}
+      <footer className="hidden lg:block border-t border-[var(--ig-separator)] bg-[var(--ig-primary-bg)] py-5 px-4 text-[12px] text-[var(--ig-secondary-text)]">
+        <div className="max-w-[1100px] mx-auto flex items-center justify-center">
+          <LanguageSelect />
         </div>
       </footer>
 

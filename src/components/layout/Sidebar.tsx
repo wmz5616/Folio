@@ -94,7 +94,7 @@ export function Sidebar() {
   }, []);
 
   const navItemBase =
-    "group flex items-center gap-4 w-full h-[56px] rounded-[8px] px-3 transition-colors duration-150 hover:bg-[var(--ig-hover-bg)] text-[17px] leading-[20px] whitespace-nowrap overflow-hidden";
+    "group flex items-center gap-4 w-full h-[56px] rounded-[8px] px-3 transition-colors duration-150 hover:bg-[var(--ig-hover-bg)] text-[16px] leading-[20px] whitespace-nowrap overflow-hidden";
 
   const isHome = pathname === "/" && !activeDrawer;
   const isReels = pathname.startsWith("/reels") && !activeDrawer;
@@ -122,10 +122,10 @@ export function Sidebar() {
           <Link
             href="/"
             onClick={() => setActiveDrawer(null)}
-            className="flex items-center h-[56px] px-3 rounded-[8px] hover:bg-[var(--ig-hover-bg)] transition-colors"
-            aria-label="Instagram"
+            className="flex items-center h-[56px] px-3 rounded-[8px] hover:bg-[var(--ig-hover-bg)] transition-colors text-[var(--ig-primary-text)]"
+            aria-label="Folio"
           >
-            <InstagramLogoIcon size={24} className="shrink-0" />
+            <InstagramLogoIcon size={30} className="shrink-0" />
           </Link>
         </div>
 

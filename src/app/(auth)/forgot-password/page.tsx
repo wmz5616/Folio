@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { useApp } from "@/context/AppContext";
 import {
   InstagramGradientIcon,
-  MetaWordmarkIcon,
 } from "@/components/icons/InstagramIcons";
 import { LanguageSelect } from "@/components/common/LanguageSelect";
 
@@ -116,11 +115,12 @@ export default function ForgotPasswordPage() {
     }
   };
 
-  const footerLinks = t.settings.footerLinks;
-
   return (
     <div className="min-h-[100dvh] safe-pt safe-pb bg-[var(--ig-primary-bg)] text-[var(--ig-primary-text)] flex flex-col">
-      <div className="flex-1 flex flex-col items-center justify-center px-6 py-12">
+      <div className="lg:hidden w-full flex justify-center pt-4 text-[13px] text-[var(--ig-secondary-text)]">
+        <LanguageSelect variant="sheet" />
+      </div>
+      <div className="flex-1 flex flex-col items-center justify-center px-6 py-8 lg:py-12">
         <div className="w-full max-w-[380px] flex flex-col items-center">
           <div className="mb-5">
             <InstagramGradientIcon size={56} />
@@ -201,9 +201,26 @@ export default function ForgotPasswordPage() {
             </div>
 
             {error && (
-              <p className="text-[13px] text-center text-[var(--ig-destructive)] pt-1">
-                {error}
-              </p>
+              <div
+                role="alert"
+                className="mt-3 w-full flex items-start gap-2 rounded-[12px] border border-[var(--ig-destructive)]/25 bg-[var(--ig-destructive)]/8 px-3.5 py-2.5 text-[13px] leading-[1.45] text-[var(--ig-destructive)]"
+              >
+                <svg
+                  className="w-4 h-4 shrink-0 mt-[2px]"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="10" />
+                  <line x1="12" y1="8" x2="12" y2="12" />
+                  <line x1="12" y1="16" x2="12.01" y2="16" />
+                </svg>
+                <span className="break-words">{error}</span>
+              </div>
             )}
 
             {successNotice && (
@@ -227,26 +244,12 @@ export default function ForgotPasswordPage() {
           >
             {t.auth.backToLogin}
           </Link>
-
-          <div className="mt-6 text-[var(--ig-primary-text)]/80">
-            <MetaWordmarkIcon height={13} />
-          </div>
         </div>
       </div>
 
-      <footer className="border-t border-[var(--ig-separator)] bg-[var(--ig-primary-bg)] py-6 px-4 text-center text-[12px] text-[var(--ig-secondary-text)]">
-        <div className="max-w-[1100px] mx-auto flex flex-col items-center gap-3">
-          <div className="flex flex-wrap justify-center gap-x-4 gap-y-1.5">
-            {footerLinks.map((item) => (
-              <span key={item} className="hover:underline cursor-default">
-                {item}
-              </span>
-            ))}
-          </div>
-          <div className="flex items-center justify-center gap-4">
-            <LanguageSelect />
-            <span>{t.auth.footerNote}</span>
-          </div>
+      <footer className="hidden lg:block border-t border-[var(--ig-separator)] bg-[var(--ig-primary-bg)] py-5 px-4 text-center text-[12px] text-[var(--ig-secondary-text)]">
+        <div className="max-w-[1100px] mx-auto flex items-center justify-center">
+          <LanguageSelect />
         </div>
       </footer>
     </div>

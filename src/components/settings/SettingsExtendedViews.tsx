@@ -141,7 +141,7 @@ export function HiddenWordsView({
 
   return (
     <div className="w-full max-w-[610px] space-y-6">
-      <h2 className="hidden lg:block text-[21px] font-bold leading-[25px]">{m.hiddenWords}</h2>
+      <h2 className="hidden lg:block text-[20px] font-bold leading-[25px]">{m.hiddenWords}</h2>
 
       <div className="space-y-3">
         <h3 className="text-[16px] font-semibold px-1">{g.hiddenWordsSection1}</h3>
@@ -182,7 +182,7 @@ export function SwitchAppearanceView() {
 
   return (
     <div className="w-full max-w-[610px] space-y-6">
-      <h2 className="hidden lg:block text-[21px] font-bold leading-[25px]">{m.switchAppearance}</h2>
+      <h2 className="hidden lg:block text-[20px] font-bold leading-[25px]">{m.switchAppearance}</h2>
 
       <div className="flex items-center justify-between gap-4 px-5 min-h-[70px] py-4 rounded-[20px] border border-[var(--ig-separator)]">
         <div className="min-w-0">
@@ -315,7 +315,7 @@ export function WebsitePermissionsView({
 
   return (
     <div className="w-full max-w-[610px] space-y-5">
-      <h2 className="hidden lg:block text-[21px] font-bold leading-[25px]">{m.websitePermissions}</h2>
+      <h2 className="hidden lg:block text-[20px] font-bold leading-[25px]">{m.websitePermissions}</h2>
 
       <div className="rounded-[20px] border border-[var(--ig-separator)] overflow-hidden">
         <button
@@ -367,7 +367,7 @@ export function SubscriptionsView({
 
   return (
     <div className="w-full max-w-[610px] space-y-5">
-      <h2 className="hidden lg:block text-[21px] font-bold leading-[25px]">{m.subscriptions}</h2>
+      <h2 className="hidden lg:block text-[20px] font-bold leading-[25px]">{m.subscriptions}</h2>
 
       <div className="flex items-center justify-between gap-4 px-5 py-4 rounded-[20px] border border-[var(--ig-separator)]">
         <div className="min-w-0">
@@ -418,7 +418,7 @@ export function SupervisionView({
 
   return (
     <div className="w-full max-w-[610px] space-y-5">
-      <h2 className="hidden lg:block text-[21px] font-bold leading-[25px]">{m.supervision}</h2>
+      <h2 className="hidden lg:block text-[20px] font-bold leading-[25px]">{m.supervision}</h2>
       <p className="text-[13px] leading-[18px] text-[var(--ig-secondary-text)]">
         {g.supervisionIntro}
       </p>
@@ -478,7 +478,7 @@ export function MetaVerifiedView() {
 
   return (
     <div className="w-full max-w-[610px] space-y-5">
-      <h2 className="hidden lg:block text-[21px] font-bold leading-[25px]">{m.metaVerified}</h2>
+      <h2 className="hidden lg:block text-[20px] font-bold leading-[25px]">{m.metaVerified}</h2>
 
       <div className="rounded-[20px] bg-[var(--ig-settings-card-bg)] p-5 flex items-center gap-4">
         <div className="w-12 h-12 rounded-full bg-[#0095F6]/15 flex items-center justify-center shrink-0">
@@ -588,7 +588,7 @@ export function QrCodeView({
 
   return (
     <div className="w-full max-w-[610px] space-y-6">
-      <h2 className="hidden lg:block text-[21px] font-bold leading-[25px]">{m.qrCode}</h2>
+      <h2 className="hidden lg:block text-[20px] font-bold leading-[25px]">{m.qrCode}</h2>
 
       <div
         className="rounded-[24px] p-5 sm:p-8 flex flex-col items-center justify-center text-center space-y-5"
@@ -843,7 +843,7 @@ export function HelpSectionView({
 
   return (
     <div className="w-full max-w-[610px] space-y-6">
-      <h2 className="hidden lg:block text-[21px] font-bold leading-[25px]">{m.help}</h2>
+      <h2 className="hidden lg:block text-[20px] font-bold leading-[25px]">{m.help}</h2>
 
       <div className="rounded-[20px] border border-[var(--ig-separator)] overflow-hidden divide-y divide-[var(--ig-separator)]/40">
         <button
@@ -918,7 +918,7 @@ export function PrivacyCenterView({
 
   return (
     <div className="w-full max-w-[610px] space-y-5">
-      <h2 className="hidden lg:block text-[21px] font-bold leading-[25px]">{m.privacyCenter}</h2>
+      <h2 className="hidden lg:block text-[20px] font-bold leading-[25px]">{m.privacyCenter}</h2>
       <p className="text-[13px] leading-[18px] text-[var(--ig-secondary-text)]">
         {g.privacyCenterIntro}
       </p>
@@ -971,7 +971,7 @@ export function MoreInfoView() {
 
   return (
     <div className="w-full max-w-[610px] space-y-6">
-      <h2 className="hidden lg:block text-[21px] font-bold leading-[25px]">{m.more}</h2>
+      <h2 className="hidden lg:block text-[20px] font-bold leading-[25px]">{m.more}</h2>
 
       <div className="rounded-[20px] border border-[var(--ig-separator)] overflow-hidden divide-y divide-[var(--ig-separator)]/40">
         {items.map((it) => {

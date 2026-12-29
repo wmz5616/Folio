@@ -149,7 +149,7 @@ export function MobileNav() {
               href="/"
               onClick={() => setActiveDrawer(null)}
               className="flex items-center justify-center"
-              aria-label="Instagram"
+              aria-label="Folio"
             >
               <InstagramWordmark height={29} />
             </Link>
@@ -274,7 +274,11 @@ export function MobileNav() {
               }}
               className="w-12 h-12 flex items-center justify-center active:opacity-60"
             >
-              <span className="rounded-full flex items-center justify-center">
+              <span
+                className={`rounded-full flex items-center justify-center p-[1px] ${
+                  isProfile ? "ring-2 ring-[var(--ig-primary-text)]" : ""
+                }`}
+              >
                 <UserAvatar
                   src={user?.avatarUrl || ""}
                   alt={user?.username || t.nav.profile}

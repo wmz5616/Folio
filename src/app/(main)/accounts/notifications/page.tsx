@@ -53,7 +53,7 @@ export default function NotificationsSettingsPage() {
   if (subView === null) {
     return (
       <div className="w-full max-w-[610px]">
-        <h2 className="hidden lg:block text-[21px] font-bold leading-[25px] text-[var(--ig-primary-text)] mb-8">
+        <h2 className="hidden lg:block text-[20px] font-bold leading-[25px] text-[var(--ig-primary-text)] mb-8">
           {n.title}
         </h2>
 
@@ -106,7 +106,7 @@ export default function NotificationsSettingsPage() {
         >
           <SettingsBackChevronIcon size={22} />
         </button>
-        <h2 className="text-[21px] font-bold leading-[25px] text-[var(--ig-primary-text)]">
+        <h2 className="text-[20px] font-bold leading-[25px] text-[var(--ig-primary-text)]">
           {subView === "push" ? n.pushNotifications : n.emailNotifications}
         </h2>
       </div>

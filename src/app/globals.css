@@ -4,6 +4,15 @@
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
+  /* Folio Unified Typography Scale */
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-base: 14px;
+  --fs-md: 15px;
+  --fs-lg: 16px;
+  --fs-xl: 20px;
+  --fs-2xl: 22px;
+
   --ig-primary-bg: #0c1014;
   --ig-secondary-bg: #25292e;
   --ig-settings-card-bg: #262626;
