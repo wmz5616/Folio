@@ -486,15 +486,15 @@
 }
 
 .ig-route-forward {
-  animation: ig-route-enter-forward 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ig-route-enter-forward 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .ig-route-back {
-  animation: ig-route-enter-back 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ig-route-enter-back 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .ig-route-tab {
-  animation: ig-route-enter-tab 140ms ease-out both;
+  animation: ig-route-enter-tab 130ms ease-out backwards;
 }
 
 @view-transition {
@@ -673,15 +673,15 @@ body {
 }
 
 .ig-route-forward {
-  animation: ig-route-enter-forward 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ig-route-enter-forward 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .ig-route-back {
-  animation: ig-route-enter-back 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ig-route-enter-back 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .ig-route-tab {
-  animation: ig-route-enter-tab 140ms ease-out both;
+  animation: ig-route-enter-tab 130ms ease-out backwards;
 }
 
 @view-transition {

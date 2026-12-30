@@ -140,6 +140,11 @@ export interface PostDTO {
   location: string | null;
   aspectRatio: string;
   audioName: string | null;
+  reelOverlay?: {
+    subtitleText: string;
+    subtitleStyle: "classic" | "highlight" | "outline";
+    audioTrackId?: string;
+  } | null;
   hideLikeCount: boolean;
   disableComments: boolean;
   createdAt: string;

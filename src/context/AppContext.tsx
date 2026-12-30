@@ -74,6 +74,12 @@ interface AppContextValue {
       payload: Record<string, unknown>;
     }) => void
   ) => () => void;
+  subscribeRealtimeCallSignal: (
+    cb: (payload: Record<string, unknown>) => void
+  ) => () => void;
+  subscribeRealtimeLiveSignal: (
+    cb: (payload: Record<string, unknown>) => void
+  ) => () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -159,6 +165,12 @@ export function AppProvider({
         payload: Record<string, unknown>;
       }) => void
     >()
+  );
+  const callSignalListenersRef = useRef(
+    new Set<(payload: Record<string, unknown>) => void>()
+  );
+  const liveSignalListenersRef = useRef(
+    new Set<(payload: Record<string, unknown>) => void>()
   );
   const prefWriteSeqRef = useRef(0);
 
@@ -263,43 +275,115 @@ export function AppProvider({
     refreshMe();
   }, [applyTheme, applyLocale, applyReduceMotion, refreshMe]);
 
-  // SSE Realtime connection
+  // Presence heartbeat (delayed 3s so it never competes with initial page data)
   useEffect(() => {
-    if (!user) return;
-    const source = new EventSource("/api/realtime/stream");
+    if (!user?.id) return;
+    const ping = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      fetch("/api/users/presence", { method: "POST" }).catch(() => {});
+    };
+    const initTimer = window.setTimeout(ping, 3_000);
+    const timer = window.setInterval(ping, 60_000);
+    const onVis = () => {
+      if (document.visibilityState === "visible") ping();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.clearTimeout(initTimer);
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [user?.id]);
 
-    source.addEventListener("notification", () => {
-      setUnreadNotifications((c) => c + 1);
-    });
+  // SSE Realtime connection (keyed by user.id only; pauses in background tabs to free HTTP/1.1 slots)
+  useEffect(() => {
+    const uid = user?.id;
+    if (!uid) return;
+    let source: EventSource | null = null;
+    let connectTimer: number | null = null;
 
-    source.addEventListener("message", (evt) => {
-      try {
-        const data = JSON.parse((evt as MessageEvent).data);
-        setUnreadMessages((c) => c + 1);
-        messageListenersRef.current.forEach((cb) => cb(data));
-      } catch {
-        // ignore parse error
+    const closeSource = () => {
+      if (connectTimer !== null) {
+        window.clearTimeout(connectTimer);
+        connectTimer = null;
       }
-    });
+      if (source) {
+        source.close();
+        source = null;
+      }
+    };
 
-    const directTypes = ["typing", "read_receipt", "message_reaction"] as const;
-    directTypes.forEach((evtType) => {
-      source.addEventListener(evtType, (evt) => {
+    const openSource = () => {
+      if (source || (typeof document !== "undefined" && document.visibilityState === "hidden")) {
+        return;
+      }
+      const es = new EventSource("/api/realtime/stream");
+      source = es;
+
+      es.addEventListener("notification", () => {
+        setUnreadNotifications((c) => c + 1);
+      });
+
+      es.addEventListener("message", (evt) => {
         try {
-          const payload = JSON.parse((evt as MessageEvent).data);
-          directEventListenersRef.current.forEach((cb) =>
-            cb({ type: evtType, payload })
-          );
+          const data = JSON.parse((evt as MessageEvent).data);
+          setUnreadMessages((c) => c + 1);
+          messageListenersRef.current.forEach((cb) => cb(data));
         } catch {
           // ignore parse error
         }
       });
-    });
+
+      const directTypes = ["typing", "read_receipt", "message_reaction"] as const;
+      directTypes.forEach((evtType) => {
+        es.addEventListener(evtType, (evt) => {
+          try {
+            const payload = JSON.parse((evt as MessageEvent).data);
+            directEventListenersRef.current.forEach((cb) =>
+              cb({ type: evtType, payload })
+            );
+          } catch {
+            // ignore parse error
+          }
+        });
+      });
+
+      es.addEventListener("call_signal", (evt) => {
+        try {
+          const payload = JSON.parse((evt as MessageEvent).data);
+          callSignalListenersRef.current.forEach((cb) => cb(payload));
+        } catch {
+          // ignore parse error
+        }
+      });
+
+      es.addEventListener("live_signal", (evt) => {
+        try {
+          const payload = JSON.parse((evt as MessageEvent).data);
+          liveSignalListenersRef.current.forEach((cb) => cb(payload));
+        } catch {
+          // ignore parse error
+        }
+      });
+    };
+
+    // Delay initial SSE connection slightly so critical page APIs finish first
+    connectTimer = window.setTimeout(openSource, 1200);
+
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        closeSource();
+      } else {
+        openSource();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
-      source.close();
+      document.removeEventListener("visibilitychange", onVisibility);
+      closeSource();
     };
-  }, [user]);
+  }, [user?.id]);
 
   const setTheme = useCallback(
     (next: "light" | "dark") => {
@@ -478,6 +562,26 @@ export function AppProvider({
     []
   );
 
+  const subscribeRealtimeCallSignal = useCallback(
+    (cb: (payload: Record<string, unknown>) => void) => {
+      callSignalListenersRef.current.add(cb);
+      return () => {
+        callSignalListenersRef.current.delete(cb);
+      };
+    },
+    []
+  );
+
+  const subscribeRealtimeLiveSignal = useCallback(
+    (cb: (payload: Record<string, unknown>) => void) => {
+      liveSignalListenersRef.current.add(cb);
+      return () => {
+        liveSignalListenersRef.current.delete(cb);
+      };
+    },
+    []
+  );
+
   return (
     <AppContext.Provider
       value={{
@@ -519,6 +623,8 @@ export function AppProvider({
         logout,
         subscribeRealtimeMessage,
         subscribeRealtimeDirectEvent,
+        subscribeRealtimeCallSignal,
+        subscribeRealtimeLiveSignal,
       }}
     >
       {children}

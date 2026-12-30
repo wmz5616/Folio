@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useApp } from "@/context/AppContext";
 import { useModalEffect } from "@/hooks/useModalEffect";
@@ -32,7 +33,7 @@ export function ReportProblemModal({ open, onClose }: ReportProblemModalProps) {
 
   useModalEffect(open, onClose);
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -80,9 +81,9 @@ export function ReportProblemModal({ open, onClose }: ReportProblemModalProps) {
     }
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-[60] bg-[var(--ig-overlay)] ig-backdrop-in flex items-center justify-center p-4"
+      className="fixed inset-0 z-[95] bg-[var(--ig-overlay)] ig-backdrop-in flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
@@ -196,7 +197,7 @@ export function ReportProblemModal({ open, onClose }: ReportProblemModalProps) {
                   setIncludeDiagnostics(true);
                   setStep(3);
                 }}
-                className="w-full h-[44px] rounded-[12px] bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] text-white text-[15px] font-semibold transition-colors"
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-[12px] bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] text-white text-[15px] leading-snug font-semibold flex items-center justify-center text-center transition-colors"
               >
                 {t.reportModal.includeAndContinue}
               </button>
@@ -206,7 +207,7 @@ export function ReportProblemModal({ open, onClose }: ReportProblemModalProps) {
                   setIncludeDiagnostics(false);
                   setStep(3);
                 }}
-                className="w-full h-[44px] rounded-[12px] bg-[var(--ig-secondary-bg)] hover:bg-[var(--ig-highlight-hover)] text-[var(--ig-primary-text)] text-[15px] font-semibold transition-colors"
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-[12px] bg-[var(--ig-secondary-bg)] hover:bg-[var(--ig-highlight-hover)] text-[var(--ig-primary-text)] text-[15px] leading-snug font-semibold flex items-center justify-center text-center transition-colors"
               >
                 {t.reportModal.excludeAndContinue}
               </button>
@@ -298,6 +299,7 @@ export function ReportProblemModal({ open, onClose }: ReportProblemModalProps) {
           </form>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

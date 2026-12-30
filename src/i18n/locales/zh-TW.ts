@@ -320,7 +320,7 @@ export const zhTW: Messages = {
     moveToHidden: "移至隱藏的陌生訊息",
     chatBtn: "聊天",
     suggested: "推薦",
-    unsend: "收回",
+    unsend: "撤回",
     deleteChat: "刪除聊天室",
     youPrefix: "你：",
     sentSticker: "傳送了一張貼圖",

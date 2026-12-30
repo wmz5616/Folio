@@ -2,6 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
+import { EmojiText } from "@/components/common/HiFiEmoji";
 
 export function RichCaption({ text }: { text: string }) {
   const parts = text.split(/(#[a-zA-Z0-9_\u4e00-\u9fa5]+|@[a-zA-Z0-9._]+)/g);
@@ -32,7 +33,11 @@ export function RichCaption({ text }: { text: string }) {
             </Link>
           );
         }
-        return <React.Fragment key={idx}>{part}</React.Fragment>;
+        return (
+          <React.Fragment key={idx}>
+            <EmojiText text={part} size={17} />
+          </React.Fragment>
+        );
       })}
     </>
   );

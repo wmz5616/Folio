@@ -1,10 +1,13 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useApp } from "@/context/AppContext";
 import { fmt } from "@/i18n";
 import { UserAvatar } from "@/components/common/UserAvatar";
+import { HiFiEmoji, EmojiText } from "@/components/common/HiFiEmoji";
+import { HiFiEmojiInput } from "@/components/common/HiFiEmojiInput";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { StoryOverlayLayer } from "@/components/stories/StoryOverlayLayer";
 import {
@@ -375,8 +378,8 @@ export function StoryViewer({
           }
         : undefined;
 
-  return (
-    <div className="fixed inset-0 z-[60] bg-[#1a1a1a] ig-backdrop-in flex items-center justify-center select-none">
+  const viewerContent = (
+    <div className="fixed inset-0 z-[95] bg-[#1a1a1a] ig-backdrop-in flex items-center justify-center select-none">
       <style>{`
         @keyframes igStoryFloatUp {
           0% {
@@ -615,14 +618,14 @@ export function StoryViewer({
                 goNext();
               }}
               style={{ filter: currentStory.overlays?.filterCss || undefined }}
-              className="w-full h-full object-cover"
+              className="absolute inset-0 w-full h-full object-cover"
             />
           ) : (
             <img
               src={currentStory.mediaUrl}
               alt={currentStory.caption || currentGroup.user.username}
               style={{ filter: currentStory.overlays?.filterCss || undefined }}
-              className="w-full h-full object-cover"
+              className="absolute inset-0 w-full h-full object-cover"
             />
           )}
 
@@ -804,51 +807,60 @@ export function StoryViewer({
                           key={emoji}
                           type="button"
                           onClick={() => handleQuickReaction(emoji)}
-                          className="text-[24px] leading-none hover:scale-125 active:scale-95 transition-transform px-1 py-0.5"
+                          className="leading-none hover:scale-125 active:scale-95 transition-transform p-1 flex items-center justify-center"
                           aria-label={emoji}
                         >
-                          {emoji}
+                          <HiFiEmoji emoji={emoji} size={26} />
                         </button>
                       ))}
                     </div>
                   </div>
                 )}
 
-                <form onSubmit={handleReply} className="flex items-center gap-2.5">
+                <form onSubmit={handleReply} className="flex items-center gap-2 min-w-0">
                   <button
                     type="button"
                     onClick={() => setShowQuickReactions((v) => !v)}
                     aria-label={t.stories.quickReactions}
-                    className={`w-9 h-9 rounded-full flex items-center justify-center text-[18px] transition-colors shrink-0 ${
+                    className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors shrink-0 ${
                       showQuickReactions
                         ? "bg-white/25"
                         : "bg-white/10 hover:bg-white/20"
                     }`}
                   >
-                    😊
+                    <HiFiEmoji emoji="😊" size={20} />
                   </button>
-                  <input
-                    type="text"
-                    name="story-reply"
-                    value={replyText}
-                    onFocus={() => setInputFocused(true)}
-                    onBlur={() => setInputFocused(false)}
-                    onChange={(e) => setReplyText(e.target.value)}
-                    placeholder={fmt(t.stories.replyPlaceholder, {
-                      username: currentGroup.user.username,
-                    })}
-                    className="flex-1 h-[42px] rounded-full border border-white/60 bg-black/25 px-4 text-sm text-white placeholder:text-white/75 outline-none focus:border-white"
-                  />
+                  <div className="flex-1 min-w-0 h-[42px] rounded-full border border-white/60 bg-black/25 px-3.5 flex items-center focus-within:border-white">
+                    <HiFiEmojiInput
+                      value={replyText}
+                      onChange={setReplyText}
+                      onFocus={() => setInputFocused(true)}
+                      onBlur={() => setInputFocused(false)}
+                      onSubmit={() => {
+                        if (replyText.trim()) {
+                          void handleReply({
+                            preventDefault: () => {},
+                          } as React.FormEvent);
+                        }
+                      }}
+                      placeholder={fmt(t.stories.replyPlaceholder, {
+                        username: currentGroup.user.username,
+                      })}
+                      emojiSize={19}
+                      className="text-sm text-white"
+                      placeholderClassName="text-sm !text-white/75"
+                    />
+                  </div>
                   <button
                     type="button"
                     onClick={toggleLike}
-                    className="text-white hover:scale-110 transition-transform"
+                    className="text-white hover:scale-110 transition-transform shrink-0"
                   >
                     <HeartIcon size={24} active={isLiked} red={isLiked} />
                   </button>
                   <button
                     type="submit"
-                    className="text-white hover:opacity-80 disabled:opacity-40"
+                    className="text-white hover:opacity-80 disabled:opacity-40 shrink-0"
                     disabled={!replyText.trim()}
                   >
                     <ShareIcon size={22} />
@@ -1052,4 +1064,8 @@ export function StoryViewer({
       />
     </div>
   );
+
+  return typeof document !== "undefined"
+    ? createPortal(viewerContent, document.body)
+    : viewerContent;
 }

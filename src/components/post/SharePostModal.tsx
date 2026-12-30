@@ -32,6 +32,7 @@ export function SharePostModal({ post, onClose }: SharePostModalProps) {
   const { dragY, swipeHandlers } = useSwipeDownDismiss(onClose, Boolean(post));
   const [query, setQuery] = useState("");
   const [users, setUsers] = useState<UserSummary[]>([]);
+  const [recentUsers, setRecentUsers] = useState<UserSummary[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
@@ -58,24 +59,81 @@ export function SharePostModal({ post, onClose }: SharePostModalProps) {
     };
   }, [post, selectedIds.length]);
 
+  // Load recent DM contacts + fallback accounts once when modal opens
   useEffect(() => {
     if (!post) return;
     setSelectedIds([]);
     setNote("");
+    setQuery("");
     setCopiedLink(false);
     setQrOpen(false);
     setFeedbackMsg(null);
-    const url = query.trim()
-      ? `/api/search?q=${encodeURIComponent(query.trim())}`
-      : "/api/auth/switch";
-    fetch(url)
-      .then((r) => r.json())
-      .then((data) => {
-        const list: UserSummary[] = data.users || data.accounts || [];
-        setUsers(list.filter((u) => u.id !== user?.id));
-      })
-      .catch(() => { });
-  }, [post, query, user?.id]);
+
+    let cancelled = false;
+    Promise.all([
+      user
+        ? fetch("/api/conversations", { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : { conversations: [] }))
+            .catch(() => ({ conversations: [] }))
+        : Promise.resolve({ conversations: [] }),
+      fetch("/api/users/suggestions", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : { users: [] }))
+        .catch(() => ({ users: [] })),
+      fetch("/api/auth/switch", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : { accounts: [] }))
+        .catch(() => ({ accounts: [] })),
+    ]).then(([convData, sugData, switchData]) => {
+      if (cancelled) return;
+      const merged: UserSummary[] = [];
+      const seen = new Set<string>();
+      const pushUser = (u?: UserSummary | null) => {
+        if (!u || !u.id || u.id === user?.id || seen.has(u.id)) return;
+        seen.add(u.id);
+        merged.push(u);
+      };
+      const convs = Array.isArray(convData?.conversations) ? convData.conversations : [];
+      for (const c of convs) {
+        if (Array.isArray(c.otherUsers)) {
+          for (const ou of c.otherUsers) pushUser(ou);
+        }
+      }
+      const sugs = Array.isArray(sugData?.users) ? sugData.users : [];
+      for (const su of sugs) pushUser(su);
+      const accs = Array.isArray(switchData?.accounts) ? switchData.accounts : [];
+      for (const ac of accs) pushUser(ac);
+
+      setRecentUsers(merged);
+      setUsers(merged);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [post, user]);
+
+  // Live search filter when query changes
+  useEffect(() => {
+    if (!post) return;
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setUsers(recentUsers);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      fetch(`/api/search?q=${encodeURIComponent(trimmed)}`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : { users: [] }))
+        .then((data) => {
+          if (cancelled) return;
+          const list: UserSummary[] = Array.isArray(data.users) ? data.users : [];
+          setUsers(list.filter((u) => u.id !== user?.id));
+        })
+        .catch(() => {});
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [post, query, user?.id, recentUsers]);
 
   useModalEffect(Boolean(post), onClose);
 
@@ -435,8 +493,54 @@ export function SharePostModal({ post, onClose }: SharePostModalProps) {
         ) : (
         <div className="flex-1 overflow-y-auto px-5 py-3 min-h-[260px]">
           {users.length === 0 ? (
-            <div className="py-16 text-center text-[14px] text-[var(--ig-secondary-text)]">
-              {t.explore.noResults}
+            <div className="space-y-5">
+              <div className="pt-6 pb-2 text-center text-[14px] text-[var(--ig-secondary-text)]">
+                {t.explore.noResults}
+              </div>
+              {recentUsers.length > 0 && (
+                <div>
+                  <div className="text-[12px] font-semibold text-[var(--ig-secondary-text)] mb-3">
+                    {locale.startsWith("zh") ? "最近联系人" : "Recent contacts"}
+                  </div>
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-x-4 gap-y-5">
+                    {recentUsers.slice(0, 8).map((u) => {
+                      const isSelected = selectedIds.includes(u.id);
+                      return (
+                        <button
+                          key={`recent-${u.id}`}
+                          type="button"
+                          onClick={() => toggleSelect(u.id)}
+                          className="flex flex-col items-center text-center group"
+                        >
+                          <div className="relative mb-2">
+                            <div
+                              className={`rounded-full p-[2px] transition-transform group-hover:scale-[1.03] ${
+                                isSelected ? "ring-2 ring-[var(--ig-primary-button)]" : ""
+                              }`}
+                            >
+                              <UserAvatar src={u.avatarUrl} alt={u.username} size={72} />
+                            </div>
+                            {isSelected && (
+                              <span className="absolute bottom-0 right-0 w-[22px] h-[22px] rounded-full bg-[var(--ig-primary-button)] text-white border-2 border-[var(--ig-elevated-bg)] flex items-center justify-center text-[12px] font-bold">
+                                ✓
+                              </span>
+                            )}
+                          </div>
+                          <div className="w-full text-[13px] leading-[17px] text-[var(--ig-primary-text)] line-clamp-2 break-words">
+                            <span>{u.fullName || u.username}</span>
+                            {u.isVerified && (
+                              <VerifiedBadgeIcon
+                                size={12}
+                                className="inline-block ml-1 align-[-1px]"
+                              />
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-3 sm:grid-cols-4 gap-x-4 gap-y-5">

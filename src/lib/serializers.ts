@@ -1,5 +1,6 @@
 import { prisma } from "./prisma";
 import { getBidirectionalBlockedIds } from "./security";
+import { decodeReelAltText } from "./reel-overlay";
 import type { PostDTO, CommentDTO, UserSummary, UserSettingsData } from "@/types/instagram";
 
 export async function getActiveStoryUserMap(userIds: string[], viewerId?: string | null) {
@@ -337,6 +338,7 @@ export async function serializePosts(
       status?: "PUBLISHED" | "DRAFT" | "SCHEDULED";
       scheduledAt?: Date | null;
     };
+    const decodedFirst = decodeReelAltText(post.media[0]?.altText);
     byId.set(post.id, {
       id: post.id,
       type: post.type,
@@ -346,17 +348,18 @@ export async function serializePosts(
       location: post.location,
       aspectRatio: post.aspectRatio,
       audioName: post.audioName,
+      reelOverlay: decodedFirst.reelOverlay,
       hideLikeCount: post.hideLikeCount,
       disableComments: post.disableComments,
       createdAt: post.createdAt.toISOString(),
       author,
-      media: post.media.map((m) => ({
+      media: post.media.map((m, idx) => ({
         id: m.id,
         mediaUrl: m.mediaUrl,
         thumbnailUrl: m.thumbnailUrl,
         mediaType: m.mediaType,
         filterCss: m.filterCss,
-        altText: m.altText,
+        altText: idx === 0 ? decodedFirst.altText : m.altText,
         width: m.width,
         height: m.height,
         durationSec: m.durationSec,

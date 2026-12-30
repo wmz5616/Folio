@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useApp } from "@/context/AppContext";
 import { fmt } from "@/i18n";
 import { CloseIcon } from "@/components/icons/InstagramIcons";
@@ -235,6 +236,67 @@ export function HighlightViewerModal({
 
   const current = highlight.items[Math.min(index, highlight.items.length - 1)];
 
+  const dragStartRef = useRef<{ x: number; y: number } | null>(null);
+  const didSwipeRef = useRef(false);
+  const [dragOffsetX, setDragOffsetX] = useState(0);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const goPrev = () => setIndex((i) => (i > 0 ? i - 1 : 0));
+  const goNext = () => {
+    if (index + 1 < highlight.items.length) {
+      setIndex(index + 1);
+    } else {
+      onClose();
+    }
+  };
+
+  const handleSwipeStart = (clientX: number, clientY: number) => {
+    dragStartRef.current = { x: clientX, y: clientY };
+    didSwipeRef.current = false;
+    setIsDragging(true);
+  };
+
+  const handleSwipeMove = (clientX: number, clientY: number) => {
+    if (!dragStartRef.current) return;
+    const dx = clientX - dragStartRef.current.x;
+    const dy = clientY - dragStartRef.current.y;
+    if (Math.hypot(dx, dy) >= 12) {
+      didSwipeRef.current = true;
+    }
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      const damped =
+        (index === 0 && dx > 0) || (index === highlight.items.length - 1 && dx < 0)
+          ? dx * 0.35
+          : dx;
+      setDragOffsetX(damped);
+      setDragOffsetY(0);
+    } else if (dy > 0) {
+      setDragOffsetY(Math.min(180, dy * 0.7));
+      setDragOffsetX(0);
+    }
+  };
+
+  const handleSwipeEnd = () => {
+    if (!dragStartRef.current) return;
+    const dx = dragOffsetX;
+    const dy = dragOffsetY;
+    dragStartRef.current = null;
+    setIsDragging(false);
+    setDragOffsetX(0);
+    setDragOffsetY(0);
+
+    if (dy > 75) {
+      onClose();
+      return;
+    }
+    if (dx < -40) {
+      goNext();
+    } else if (dx > 40) {
+      goPrev();
+    }
+  };
+
   const handleDelete = async () => {
     if (deleting) return;
     setDeleting(true);
@@ -250,13 +312,40 @@ export function HighlightViewerModal({
     }
   };
 
-  return (
+  const viewerNode = (
     <div
-      className="fixed inset-0 z-[85] bg-black/95 flex items-center justify-center"
+      className="fixed inset-0 z-[95] bg-black/95 flex items-center justify-center select-none"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
+        onTouchStart={(e) => {
+          if (e.touches.length === 1) {
+            handleSwipeStart(e.touches[0].clientX, e.touches[0].clientY);
+          }
+        }}
+        onTouchMove={(e) => {
+          if (e.touches.length === 1) {
+            handleSwipeMove(e.touches[0].clientX, e.touches[0].clientY);
+          }
+        }}
+        onTouchEnd={handleSwipeEnd}
+        onTouchCancel={handleSwipeEnd}
+        onMouseDown={(e) => {
+          if (e.button === 0) handleSwipeStart(e.clientX, e.clientY);
+        }}
+        onMouseMove={(e) => {
+          if (dragStartRef.current) handleSwipeMove(e.clientX, e.clientY);
+        }}
+        onMouseUp={handleSwipeEnd}
+        onMouseLeave={() => {
+          if (dragStartRef.current) handleSwipeEnd();
+        }}
+        style={{
+          transform: `translate3d(${dragOffsetX}px, ${dragOffsetY}px, 0)`,
+          transition: isDragging ? "none" : "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+          touchAction: "none",
+        }}
         className="relative w-full h-full sm:w-[420px] sm:h-[86dvh] sm:rounded-[16px] overflow-hidden bg-black flex flex-col"
       >
         {/* Top Progress Bars */}
@@ -327,18 +416,18 @@ export function HighlightViewerModal({
           <button
             type="button"
             aria-label="Previous"
-            onClick={() => setIndex((i) => (i > 0 ? i - 1 : 0))}
+            onClick={() => {
+              if (didSwipeRef.current) return;
+              goPrev();
+            }}
             className="absolute inset-y-16 left-0 w-1/3 cursor-pointer"
           />
           <button
             type="button"
             aria-label="Next"
             onClick={() => {
-              if (index + 1 < highlight.items.length) {
-                setIndex(index + 1);
-              } else {
-                onClose();
-              }
+              if (didSwipeRef.current) return;
+              goNext();
             }}
             className="absolute inset-y-16 right-0 w-2/3 cursor-pointer"
           />
@@ -364,4 +453,6 @@ export function HighlightViewerModal({
       />
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(viewerNode, document.body) : viewerNode;
 }

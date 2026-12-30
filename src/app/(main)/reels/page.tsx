@@ -9,6 +9,10 @@ import { UserAvatar } from "@/components/common/UserAvatar";
 import { RichCaption } from "@/components/common/RichCaption";
 import { ReportModal } from "@/components/common/ReportModal";
 import {
+  SaveToCollectionModal,
+  checkHasCustomCollections,
+} from "@/components/common/SaveToCollectionModal";
+import {
   HeartIcon,
   CommentIcon,
   RepostIcon,
@@ -24,6 +28,11 @@ import {
 } from "@/components/icons/InstagramIcons";
 import { formatCount } from "@/lib/format";
 import { recordImpression } from "@/lib/telemetry-client";
+import { ReelsSubtitleOverlay } from "@/components/create/ReelsEditor";
+import {
+  startReelTrackLoop,
+  type SynthPlaybackHandle,
+} from "@/lib/reel-audio-synth";
 import type { PostDTO } from "@/types/instagram";
 
 function ReelItem({
@@ -70,6 +79,7 @@ function ReelItem({
   const [isBookmarked, setIsBookmarked] = useState(reel.isBookmarked);
   const [menuOpen, setMenuOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [collectionModalOpen, setCollectionModalOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const flashToast = (msg: string) => {
     setToastMsg(msg);
@@ -99,6 +109,27 @@ function ReelItem({
   const [showHeartBurst, setShowHeartBurst] = useState(false);
   const [heartBurstId, setHeartBurstId] = useState(0);
   const [likeAnimating, setLikeAnimating] = useState(false);
+  const [isActiveInView, setIsActiveInView] = useState(false);
+  const bgAudioHandleRef = useRef<SynthPlaybackHandle | null>(null);
+
+  useEffect(() => {
+    const trackKey = reel.reelOverlay?.audioTrackId || reel.audioName || "";
+    const shouldPlaySynth = isActiveInView && !muted && !paused && Boolean(trackKey);
+    if (shouldPlaySynth) {
+      if (!bgAudioHandleRef.current) {
+        bgAudioHandleRef.current = startReelTrackLoop(trackKey);
+      }
+    } else if (bgAudioHandleRef.current) {
+      bgAudioHandleRef.current.stop();
+      bgAudioHandleRef.current = null;
+    }
+    return () => {
+      if (bgAudioHandleRef.current) {
+        bgAudioHandleRef.current.stop();
+        bgAudioHandleRef.current = null;
+      }
+    };
+  }, [isActiveInView, muted, paused, reel.reelOverlay?.audioTrackId, reel.audioName]);
 
   useEffect(() => {
     return () => {
@@ -168,6 +199,7 @@ function ReelItem({
           const vid = videoRef.current;
           if (entry.isIntersecting && entry.intersectionRatio > 0.65) {
             isActiveRef.current = true;
+            setIsActiveInView(true);
             if (document.visibilityState === "visible" && visibleSinceRef.current === null) {
               visibleSinceRef.current = performance.now();
             }
@@ -177,6 +209,7 @@ function ReelItem({
             }
           } else {
             isActiveRef.current = false;
+            setIsActiveInView(false);
             if (tapTimerRef.current) {
               clearTimeout(tapTimerRef.current);
               tapTimerRef.current = null;
@@ -419,8 +452,15 @@ function ReelItem({
       return;
     }
     triggerHaptic(10);
-    setIsBookmarked((b) => !b);
-    await fetch(`/api/posts/${reel.id}/bookmark`, { method: "POST" });
+    const willSave = !isBookmarked;
+    setIsBookmarked(willSave);
+    const res = await fetch(`/api/posts/${reel.id}/bookmark`, { method: "POST" });
+    if (res.ok && willSave) {
+      const hasCustom = await checkHasCustomCollections();
+      if (hasCustom) {
+        setCollectionModalOpen(true);
+      }
+    }
   };
 
   const toggleFollow = async () => {
@@ -598,6 +638,15 @@ function ReelItem({
               style={{ touchAction: "pan-y" }}
               className="relative z-[1] w-full h-full object-cover cursor-pointer"
             />
+          )}
+
+          {reel.reelOverlay?.subtitleText && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-[132px] md:bottom-[86px] z-[12]">
+              <ReelsSubtitleOverlay
+                text={reel.reelOverlay.subtitleText}
+                subtitleStyle={reel.reelOverlay.subtitleStyle}
+              />
+            </div>
           )}
 
           {showHeartBurst && (
@@ -1037,6 +1086,16 @@ function ReelItem({
         targetUsername={reel.author.username}
         onClose={() => setReportOpen(false)}
         onReported={() => flashToast(t.feed.reportedNotice)}
+      />
+
+      <SaveToCollectionModal
+        open={collectionModalOpen}
+        postId={reel.id}
+        onClose={() => setCollectionModalOpen(false)}
+        onSaved={(colName) => {
+          setIsBookmarked(true);
+          flashToast(`已保存到「${colName === "All Posts" ? "所有帖子" : colName}」`);
+        }}
       />
 
       {toastMsg && (

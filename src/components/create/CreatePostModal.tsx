@@ -5,6 +5,7 @@ import { useApp } from "@/context/AppContext";
 import { uploadMedia } from "@/lib/upload-client";
 import { useModalEffect } from "@/hooks/useModalEffect";
 import { UserAvatar } from "@/components/common/UserAvatar";
+import { HiFiEmoji } from "@/components/common/HiFiEmoji";
 import { useMediaPermission } from "@/components/common/MediaPermissionModal";
 import { IgSwitch } from "@/components/settings/IgSwitch";
 import {
@@ -34,6 +35,9 @@ import {
   SettingsDownChevronIcon,
 } from "@/components/icons/SettingsIcons";
 import { IG_FILTERS } from "@/lib/format";
+import { trimAndMixReelVideo } from "@/lib/reel-processor";
+import { encodeReelAltText } from "@/lib/reel-overlay";
+import { findReelTrackByIdOrName } from "@/lib/reel-audio-synth";
 import {
   applyTorchConstraint,
   pickSupportedVideoMime,
@@ -89,6 +93,7 @@ export function CreatePostModal() {
     closeCreateModal,
     bumpFeedVersion,
     bumpStoryVersion,
+    subscribeRealtimeLiveSignal,
     t,
   } = useApp();
 
@@ -122,6 +127,14 @@ export function CreatePostModal() {
   const [liveTitleOpen, setLiveTitleOpen] = useState(false);
   const [liveLinkOpen, setLiveLinkOpen] = useState(false);
   const [liveNotice, setLiveNotice] = useState<string | null>(null);
+  const [liveRoomId, setLiveRoomId] = useState<string | null>(null);
+  const [liveViewerCount, setLiveViewerCount] = useState(0);
+  const [liveLikeCount, setLiveLikeCount] = useState(0);
+  const [liveComments, setLiveComments] = useState<
+    Array<{ id: string; username: string; text: string }>
+  >([]);
+  const [liveDurationSec, setLiveDurationSec] = useState(0);
+  const livePeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const [storyOverlays, setStoryOverlays] = useState<StoryOverlayState>(EMPTY_STORY_OVERLAYS);
   const [reelEditor, setReelEditor] = useState<ReelsEditorValue>({
     trimStart: 0,
@@ -273,10 +286,17 @@ export function CreatePostModal() {
           audio: true,
         });
       } catch {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: facing },
-          audio: false,
-        });
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: true,
+            audio: true,
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: true,
+            audio: false,
+          });
+        }
       }
       streamRef.current = stream;
       setCameraActive(true);
@@ -302,8 +322,159 @@ export function CreatePostModal() {
     }
   };
 
+  const stopLiveBroadcastPeers = () => {
+    livePeersRef.current.forEach((pc) => {
+      try {
+        pc.close();
+      } catch {
+        // ignore
+      }
+    });
+    livePeersRef.current.clear();
+  };
+
+  const handleEndLiveBroadcast = async () => {
+    const rid = liveRoomId;
+    stopLiveBroadcastPeers();
+    setLiveRoomId(null);
+    setLiveViewerCount(0);
+    setLiveLikeCount(0);
+    setLiveComments([]);
+    setLiveDurationSec(0);
+    if (rid) {
+      await fetch(`/api/live/${encodeURIComponent(rid)}`, {
+        method: "DELETE",
+      }).catch(() => {});
+      bumpStoryVersion();
+    }
+  };
+
+  const handleStartLiveBroadcast = async () => {
+    if (liveRoomId) {
+      await handleEndLiveBroadcast();
+      return;
+    }
+    if (!cameraActive) {
+      await startLiveCamera(cameraFacing);
+    }
+    try {
+      const res = await fetch("/api/live", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: liveTitle.trim(), audience: "public" }),
+      });
+      if (!res.ok) {
+        setLiveNotice("开播失败，请重试");
+        setTimeout(() => setLiveNotice(null), 2500);
+        return;
+      }
+      const data = await res.json();
+      if (data?.room?.id) {
+        setLiveRoomId(data.room.id);
+        setLiveViewerCount(0);
+        setLiveLikeCount(0);
+        setLiveComments([]);
+        setLiveDurationSec(0);
+        bumpStoryVersion();
+      }
+    } catch {
+      setLiveNotice("开播失败，请检查网络");
+      setTimeout(() => setLiveNotice(null), 2500);
+    }
+  };
+
+  // Live broadcast timer & 1-to-N WebRTC signaling for viewers
+  useEffect(() => {
+    if (!liveRoomId) return;
+    const timer = setInterval(() => setLiveDurationSec((s) => s + 1), 1000);
+    const unsub = subscribeRealtimeLiveSignal(async (payload) => {
+      if (payload.roomId !== liveRoomId) return;
+      const evt = payload.event as string;
+      if (evt === "viewer_join") {
+        if (typeof payload.viewerCount === "number") setLiveViewerCount(payload.viewerCount);
+        const viewerId = String(payload.viewerId || "");
+        if (viewerId && viewerId !== user?.id && streamRef.current && typeof RTCPeerConnection !== "undefined") {
+          const pc = new RTCPeerConnection({
+            iceServers: [
+              { urls: "stun:stun.l.google.com:19302" },
+              { urls: "stun:stun1.l.google.com:19302" },
+            ],
+          });
+          livePeersRef.current.set(viewerId, pc);
+          streamRef.current.getTracks().forEach((tr) => pc.addTrack(tr, streamRef.current!));
+          pc.onicecandidate = (e) => {
+            if (e.candidate) {
+              void fetch(`/api/live/${encodeURIComponent(liveRoomId)}`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  action: "rtc_ice",
+                  targetUserId: viewerId,
+                  candidate: e.candidate.toJSON(),
+                }),
+              }).catch(() => {});
+            }
+          };
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          await fetch(`/api/live/${encodeURIComponent(liveRoomId)}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "rtc_offer",
+              targetUserId: viewerId,
+              sdp: offer,
+            }),
+          }).catch(() => {});
+        }
+      } else if (evt === "viewer_leave") {
+        if (typeof payload.viewerCount === "number") setLiveViewerCount(payload.viewerCount);
+        const viewerId = String(payload.viewerId || "");
+        const pc = livePeersRef.current.get(viewerId);
+        if (pc) {
+          try {
+            pc.close();
+          } catch {
+            // ignore
+          }
+          livePeersRef.current.delete(viewerId);
+        }
+      } else if (evt === "rtc_answer" && payload.sdp) {
+        const viewerId = String(payload.fromUserId || "");
+        const pc = livePeersRef.current.get(viewerId);
+        if (pc) {
+          await pc
+            .setRemoteDescription(
+              new RTCSessionDescription(payload.sdp as RTCSessionDescriptionInit)
+            )
+            .catch(() => {});
+        }
+      } else if (evt === "rtc_ice" && payload.candidate) {
+        const viewerId = String(payload.fromUserId || "");
+        const pc = livePeersRef.current.get(viewerId);
+        if (pc) {
+          await pc
+            .addIceCandidate(new RTCIceCandidate(payload.candidate as RTCIceCandidateInit))
+            .catch(() => {});
+        }
+      } else if (evt === "comment" && payload.comment) {
+        const c = payload.comment as { id: string; username: string; text: string };
+        setLiveComments((prev) => [...prev.slice(-30), c]);
+      } else if (evt === "like") {
+        if (typeof payload.likeCount === "number") setLiveLikeCount(payload.likeCount);
+      }
+    });
+    return () => {
+      clearInterval(timer);
+      unsub();
+    };
+  }, [liveRoomId, user?.id, subscribeRealtimeLiveSignal]);
+
   useEffect(() => {
     if (!createModalOpen || step !== 1 || (mode !== "story" && mode !== "live")) {
+      if (liveRoomId) {
+        void handleEndLiveBroadcast();
+      }
       stopLiveCamera();
     }
     return () => {
@@ -821,14 +992,32 @@ export function CreatePostModal() {
           filesToUpload = [base.file];
         }
       } else {
+        const isReelCandidate =
+          mode === "reel" || (items.length === 1 && items[0]?.mediaType === "VIDEO");
         filesToUpload = await Promise.all(
-          items.map((it, idx) =>
-            mode === "post" && idx === previewIdx
-              ? cropImageToFile(it, aspectRatio, zoom, pan)
-              : mode === "post"
-              ? cropImageToFile(it, aspectRatio, 1, { x: 0, y: 0 })
-              : Promise.resolve(it.file)
-          )
+          items.map(async (it, idx) => {
+            if (isReelCandidate && idx === 0 && it.mediaType === "VIDEO") {
+              const origDur =
+                reelEditor.trimEnd > 0
+                  ? Math.max(reelEditor.trimEnd, reelEditor.durationSec)
+                  : reelEditor.durationSec;
+              return trimAndMixReelVideo({
+                sourceFile: it.file,
+                videoUrl: it.previewUrl,
+                trimStart: reelEditor.trimStart,
+                trimEnd: reelEditor.trimEnd,
+                originalDuration: origDur,
+                audioName: reelEditor.audioName,
+              });
+            }
+            if (mode === "post" && idx === previewIdx) {
+              return cropImageToFile(it, aspectRatio, zoom, pan);
+            }
+            if (mode === "post") {
+              return cropImageToFile(it, aspectRatio, 1, { x: 0, y: 0 });
+            }
+            return it.file;
+          })
         );
       }
 
@@ -882,12 +1071,17 @@ export function CreatePostModal() {
           }
         }
 
-        const effectiveCaption =
-          isReel && reelEditor.showSubtitleOverlay && reelEditor.subtitleText.trim()
-            ? caption.trim()
-              ? `${caption.trim()}\n${reelEditor.subtitleText.trim()}`
-              : reelEditor.subtitleText.trim()
-            : caption;
+        const matchedTrack = isReel ? findReelTrackByIdOrName(reelEditor.audioName) : null;
+        const encodedFirstAlt = isReel
+          ? encodeReelAltText(altText, {
+              subtitleText:
+                reelEditor.showSubtitleOverlay && reelEditor.subtitleText.trim()
+                  ? reelEditor.subtitleText.trim()
+                  : "",
+              subtitleStyle: reelEditor.subtitleStyle,
+              audioTrackId: matchedTrack?.id,
+            })
+          : altText || null;
 
         const trimmedDuration =
           isReel && reelEditor.durationSec > 0 ? reelEditor.durationSec : null;
@@ -910,7 +1104,7 @@ export function CreatePostModal() {
             type: files.length > 1 ? "CAROUSEL" : isReel ? "REEL" : "POST",
             status: targetStatus,
             scheduledAt: targetScheduledAt,
-            caption: effectiveCaption,
+            caption,
             location,
             aspectRatio: isReel ? "9:16" : aspectRatio,
             audioName:
@@ -926,7 +1120,7 @@ export function CreatePostModal() {
               thumbnailUrl: idx === 0 && uploadedCoverUrl ? uploadedCoverUrl : null,
               mediaType: f.mediaType,
               filterCss: combinedFilterCss === "none" ? null : combinedFilterCss,
-              altText: altText || (reelEditor.subtitleText.trim() || null),
+              altText: idx === 0 ? encodedFirstAlt : altText || null,
               durationSec: idx === 0 ? trimmedDuration : null,
             })),
           }),
@@ -1274,15 +1468,38 @@ export function CreatePostModal() {
                         </button>
                       )}
                     </div>
+                    {liveRoomId && (
+                      <div className="w-full max-w-[360px] flex items-center justify-between px-3 py-1.5 rounded-full bg-black/75 text-white text-[12px] font-semibold">
+                        <span className="flex items-center gap-1.5">
+                          <span className="px-1.5 py-0.5 rounded bg-[#FF0169] text-[10px] font-bold">LIVE</span>
+                          <span>
+                            {Math.floor(liveDurationSec / 60)}:
+                            {liveDurationSec % 60 < 10 ? `0${liveDurationSec % 60}` : liveDurationSec % 60}
+                          </span>
+                        </span>
+                        <span>👁 {liveViewerCount} · ❤️ {liveLikeCount}</span>
+                      </div>
+                    )}
+                    {liveRoomId && liveComments.length > 0 && (
+                      <div className="w-full max-w-[360px] max-h-[100px] overflow-y-auto space-y-1 text-left px-3 py-2 rounded-xl bg-black/55 text-white text-[12px]">
+                        {liveComments.map((c) => (
+                          <div key={c.id}>
+                            <span className="font-bold mr-1.5">{c.username}</span>
+                            <span>{c.text}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     <button
                       type="button"
-                      onClick={() => {
-                        setLiveNotice(t.createModal.liveNotConnected);
-                        setTimeout(() => setLiveNotice(null), 2600);
-                      }}
-                      className="h-[36px] px-6 rounded-full bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] text-white text-[14px] font-semibold transition-colors"
+                      onClick={() => void handleStartLiveBroadcast()}
+                      className={`h-[36px] px-6 rounded-full text-white text-[14px] font-semibold transition-colors ${
+                        liveRoomId
+                          ? "bg-[#ED4956] hover:bg-[#d93644]"
+                          : "bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)]"
+                      }`}
                     >
-                      {t.createModal.liveTitle}
+                      {liveRoomId ? "结束直播" : t.createModal.liveTitle}
                     </button>
                     {liveNotice && (
                       <p className="text-[12px] text-[var(--ig-secondary-text)]">{liveNotice}</p>
@@ -1369,7 +1586,7 @@ export function CreatePostModal() {
                       autoPlay
                       playsInline
                       muted
-                      className={`w-full h-full object-cover ${
+                      className={`absolute inset-0 w-full h-full object-cover ${
                         cameraActive ? "opacity-100" : "opacity-0 pointer-events-none"
                       } ${cameraFacing === "user" ? "-scale-x-100" : ""}`}
                     />
@@ -1379,7 +1596,7 @@ export function CreatePostModal() {
                         onClick={() =>
                           requestAccess("camera", () => startLiveCamera(cameraFacing))
                         }
-                        className="relative z-10 flex flex-col items-center gap-3 px-6 py-5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 active:scale-95 transition-transform"
+                        className="relative z-10 flex flex-col items-center gap-3 px-6 py-5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 active:scale-95 transition-transform max-w-[260px]"
                       >
                         <div className="w-14 h-14 rounded-full bg-white/15 flex items-center justify-center">
                           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
@@ -1387,9 +1604,16 @@ export function CreatePostModal() {
                             <path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14" />
                           </svg>
                         </div>
-                        <span className="text-[15px] font-semibold text-white">
-                          {t.createModal.tapToEnableCamera}
+                        <span className="text-[15px] font-semibold text-white whitespace-nowrap">
+                          {liveRoomId && cameraError
+                            ? "未检测到摄像头"
+                            : t.createModal.tapToEnableCamera}
                         </span>
+                        {cameraError && (
+                          <span className="text-[12px] text-white/70 text-center leading-relaxed">
+                            {cameraError}
+                          </span>
+                        )}
                       </button>
                     )}
                   </div>
@@ -1399,6 +1623,9 @@ export function CreatePostModal() {
                     <button
                       type="button"
                       onClick={() => {
+                        if (liveRoomId) {
+                          void handleStartLiveBroadcast();
+                        }
                         stopLiveCamera();
                         closeCreateModal();
                       }}
@@ -1407,9 +1634,21 @@ export function CreatePostModal() {
                     >
                       <CloseIcon size={22} />
                     </button>
-                    <span className="text-[15px] font-semibold text-white drop-shadow">
-                      {t.createModal.liveTitle}
-                    </span>
+                    {liveRoomId ? (
+                      <div className="flex items-center gap-2">
+                        <span className="px-2 py-0.5 rounded bg-[#FF0169] text-white text-[11px] font-bold tracking-wider">
+                          LIVE
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-full bg-black/55 backdrop-blur-sm text-white text-[12px] font-semibold">
+                          👁 {liveViewerCount} · ❤️ {liveLikeCount} · {Math.floor(liveDurationSec / 60)}:
+                          {liveDurationSec % 60 < 10 ? `0${liveDurationSec % 60}` : liveDurationSec % 60}
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="text-[15px] font-semibold text-white drop-shadow">
+                        {t.createModal.liveTitle}
+                      </span>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -1426,62 +1665,64 @@ export function CreatePostModal() {
                     </button>
                   </div>
 
-                  {/* Left Quick Tools: Link | Title */}
+                  {/* Left Quick Tools: Link | Title (hidden once live) */}
                   <div className="relative z-20 flex-1 flex items-center pl-4 pointer-events-none">
-                    <div className="pointer-events-auto flex flex-col items-start gap-4">
-                      <button
-                        type="button"
-                        onClick={() => setLiveLinkOpen((v) => !v)}
-                        className="flex items-center gap-2 text-white active:opacity-70"
-                      >
-                        <span className="w-9 h-9 rounded-full bg-black/40 backdrop-blur-sm flex items-center justify-center">
-                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-                            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-                          </svg>
-                        </span>
-                        <span className="text-[13px] font-medium drop-shadow">
-                          {t.createModal.liveLinkLabel}
-                        </span>
-                      </button>
+                    {!liveRoomId && (
+                      <div className="pointer-events-auto flex flex-col items-start gap-4">
+                        <button
+                          type="button"
+                          onClick={() => setLiveLinkOpen((v) => !v)}
+                          className="flex items-center gap-2 text-white active:opacity-70"
+                        >
+                          <span className="w-9 h-9 rounded-full bg-black/40 backdrop-blur-sm flex items-center justify-center">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                            </svg>
+                          </span>
+                          <span className="text-[13px] font-medium drop-shadow">
+                            {t.createModal.liveLinkLabel}
+                          </span>
+                        </button>
 
-                      <button
-                        type="button"
-                        onClick={() => setLiveTitleOpen((v) => !v)}
-                        className="flex items-center gap-2 text-white active:opacity-70"
-                      >
-                        <span className="w-9 h-9 rounded-full bg-black/40 backdrop-blur-sm flex items-center justify-center">
-                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                            <line x1="17" y1="10" x2="3" y2="10" />
-                            <line x1="21" y1="6" x2="3" y2="6" />
-                            <line x1="21" y1="14" x2="3" y2="14" />
-                            <line x1="17" y1="18" x2="3" y2="18" />
-                          </svg>
-                        </span>
-                        <span className="text-[13px] font-medium drop-shadow">
-                          {t.createModal.liveTitleLabel}
-                        </span>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => setLiveTitleOpen((v) => !v)}
+                          className="flex items-center gap-2 text-white active:opacity-70"
+                        >
+                          <span className="w-9 h-9 rounded-full bg-black/40 backdrop-blur-sm flex items-center justify-center">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <line x1="17" y1="10" x2="3" y2="10" />
+                              <line x1="21" y1="6" x2="3" y2="6" />
+                              <line x1="21" y1="14" x2="3" y2="14" />
+                              <line x1="17" y1="18" x2="3" y2="18" />
+                            </svg>
+                          </span>
+                          <span className="text-[13px] font-medium drop-shadow">
+                            {t.createModal.liveTitleLabel}
+                          </span>
+                        </button>
 
-                      {liveTitleOpen && (
-                        <input
-                          type="text"
-                          value={liveTitle}
-                          onChange={(e) => setLiveTitle(e.target.value)}
-                          placeholder={t.createModal.liveTitleLabel}
-                          className="w-[210px] h-9 px-3 rounded-xl bg-black/65 backdrop-blur-md border border-white/20 text-[13px] text-white placeholder:text-white/55 outline-none"
-                        />
-                      )}
-                      {liveLinkOpen && (
-                        <input
-                          type="url"
-                          value={liveLink}
-                          onChange={(e) => setLiveLink(e.target.value)}
-                          placeholder="https://..."
-                          className="w-[210px] h-9 px-3 rounded-xl bg-black/65 backdrop-blur-md border border-white/20 text-[13px] text-white placeholder:text-white/55 outline-none"
-                        />
-                      )}
-                    </div>
+                        {liveTitleOpen && (
+                          <input
+                            type="text"
+                            value={liveTitle}
+                            onChange={(e) => setLiveTitle(e.target.value)}
+                            placeholder={t.createModal.liveTitleLabel}
+                            className="w-[210px] h-9 px-3 rounded-xl bg-black/65 backdrop-blur-md border border-white/20 text-[13px] text-white placeholder:text-white/55 outline-none"
+                          />
+                        )}
+                        {liveLinkOpen && (
+                          <input
+                            type="url"
+                            value={liveLink}
+                            onChange={(e) => setLiveLink(e.target.value)}
+                            placeholder="https://..."
+                            className="w-[210px] h-9 px-3 rounded-xl bg-black/65 backdrop-blur-md border border-white/20 text-[13px] text-white placeholder:text-white/55 outline-none"
+                          />
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Bottom Audience Pill + Broadcast Button + Mode Switcher */}
@@ -1492,52 +1733,74 @@ export function CreatePostModal() {
                       </div>
                     )}
 
-                    <div className="px-3.5 py-1.5 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-[12px] font-semibold text-white flex items-center gap-1.5">
-                      <span>👥</span>
-                      <span>{t.createModal.liveAudienceAll}</span>
-                    </div>
+                    {!liveRoomId && (
+                      <div className="px-3.5 py-1.5 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-[12px] font-semibold text-white flex items-center gap-1.5">
+                        <span>👥</span>
+                        <span>{t.createModal.liveAudienceAll}</span>
+                      </div>
+                    )}
+
+                    {liveRoomId && liveComments.length > 0 && (
+                      <div className="w-full max-h-[120px] overflow-y-auto space-y-1 px-3 py-2 rounded-xl bg-black/50 backdrop-blur-sm text-white text-[12px]">
+                        {liveComments.map((c) => (
+                          <div key={c.id}>
+                            <span className="font-bold mr-1.5">{c.username}</span>
+                            <span>{c.text}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
 
                     <button
                       type="button"
-                      onClick={() => {
-                        setLiveNotice(t.createModal.liveNotConnected);
-                        setTimeout(() => setLiveNotice(null), 2600);
-                      }}
+                      onClick={() => void handleStartLiveBroadcast()}
                       aria-label={t.createModal.liveTitle}
-                      className="w-[76px] h-[76px] rounded-full border-[4px] border-white flex items-center justify-center p-1 active:scale-95 transition-transform"
+                      className={`w-[76px] h-[76px] rounded-full border-[4px] flex items-center justify-center p-1 active:scale-95 transition-transform ${
+                        liveRoomId ? "border-[#ED4956]" : "border-white"
+                      }`}
                     >
-                      <span className="w-full h-full rounded-full bg-white text-black flex items-center justify-center">
-                        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                          <circle cx="12" cy="12" r="2" />
-                          <path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14" />
-                        </svg>
-                      </span>
+                      {liveRoomId ? (
+                        <span className="w-7 h-7 rounded-[6px] bg-[#ED4956] block" />
+                      ) : (
+                        <span className="w-full h-full rounded-full bg-white text-black flex items-center justify-center">
+                          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                            <circle cx="12" cy="12" r="2" />
+                            <path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14" />
+                          </svg>
+                        </span>
+                      )}
                     </button>
 
                     <div className="w-full flex items-center justify-between gap-2">
                       <span className="w-10 h-10 shrink-0" />
-                      <div className="inline-flex items-center p-1 rounded-full bg-black/65 backdrop-blur-md border border-white/15">
-                        {(["post", "story", "reel", "live"] as const).map((m) => (
-                          <button
-                            key={m}
-                            type="button"
-                            onClick={() => setMode(m)}
-                            className={`px-3 py-1.5 rounded-full text-[11px] font-semibold tracking-wide transition-colors whitespace-nowrap ${
-                              mode === m
-                                ? "bg-white text-black"
-                                : "text-white/75 hover:text-white"
-                            }`}
-                          >
-                            {m === "post"
-                              ? t.createModal.postShort
-                              : m === "story"
-                              ? t.createModal.storyShort
-                              : m === "reel"
-                              ? t.createModal.reelShort
-                              : t.createModal.liveShort}
-                          </button>
-                        ))}
-                      </div>
+                      {!liveRoomId ? (
+                        <div className="inline-flex items-center p-1 rounded-full bg-black/65 backdrop-blur-md border border-white/15">
+                          {(["post", "story", "reel", "live"] as const).map((m) => (
+                            <button
+                              key={m}
+                              type="button"
+                              onClick={() => setMode(m)}
+                              className={`px-3 py-1.5 rounded-full text-[11px] font-semibold tracking-wide transition-colors whitespace-nowrap ${
+                                mode === m
+                                  ? "bg-white text-black"
+                                  : "text-white/75 hover:text-white"
+                              }`}
+                            >
+                              {m === "post"
+                                ? t.createModal.postShort
+                                : m === "story"
+                                ? t.createModal.storyShort
+                                : m === "reel"
+                                ? t.createModal.reelShort
+                                : t.createModal.liveShort}
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-[12px] text-white/65">
+                          {liveTitle || t.createModal.liveTitle}
+                        </span>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -1568,7 +1831,7 @@ export function CreatePostModal() {
                       autoPlay
                       playsInline
                       muted
-                      className={`w-full h-full object-cover ${
+                      className={`absolute inset-0 w-full h-full object-cover ${
                         cameraActive ? "opacity-100" : "opacity-0 pointer-events-none"
                       } ${cameraFacing === "user" ? "-scale-x-100" : ""}`}
                     />
@@ -1588,7 +1851,7 @@ export function CreatePostModal() {
                             <circle cx="12" cy="13" r="4" />
                           </svg>
                         </div>
-                        <span className="text-[15px] font-semibold text-white">
+                        <span className="text-[15px] font-semibold text-white whitespace-nowrap">
                           {t.createModal.tapToEnableCamera}
                         </span>
                         {cameraError && (
@@ -2782,9 +3045,9 @@ export function CreatePostModal() {
                               key={em}
                               type="button"
                               onClick={() => setCaption((c) => `${c}${em}`)}
-                              className="w-8 h-8 rounded-md hover:bg-[var(--ig-hover-bg)] text-[18px] flex items-center justify-center"
+                              className="w-8 h-8 rounded-md hover:bg-[var(--ig-hover-bg)] flex items-center justify-center active:scale-95 transition-transform"
                             >
-                              {em}
+                              <HiFiEmoji emoji={em} size={22} />
                             </button>
                           ))}
                         </div>

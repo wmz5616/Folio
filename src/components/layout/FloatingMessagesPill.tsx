@@ -18,10 +18,16 @@ import {
   ImageUploadIcon,
 } from "@/components/icons/InstagramIcons";
 import { UserAvatar } from "@/components/common/UserAvatar";
+import { EmojiText } from "@/components/common/HiFiEmoji";
+import {
+  HiFiEmojiInput,
+  type HiFiEmojiInputHandle,
+} from "@/components/common/HiFiEmojiInput";
 import { NewMessageModal } from "@/components/direct/NewMessageModal";
 import { ChatPickerPopover, type ChatPickerTab } from "@/components/direct/ChatPickerPopover";
 import { StickerArtwork } from "@/components/direct/StickerArtwork";
 import { formatRelativeTime } from "@/lib/format";
+import { formatCallRecordPreview } from "@/lib/call-record";
 import type { ConversationDTO, MessageDTO } from "@/types/instagram";
 
 export function FloatingMessagesPill() {
@@ -42,7 +48,7 @@ export function FloatingMessagesPill() {
   const [sendError, setSendError] = useState<string | null>(null);
 
   const endRef = useRef<HTMLDivElement>(null);
-  const miniInputRef = useRef<HTMLInputElement>(null);
+  const miniInputRef = useRef<HiFiEmojiInputHandle>(null);
   const miniFileRef = useRef<HTMLInputElement>(null);
   const miniPickerRef = useRef<HTMLDivElement>(null);
   const isComposingRef = useRef(false);
@@ -68,14 +74,17 @@ export function FloatingMessagesPill() {
   const isHidden = pathname.startsWith("/direct") || !user;
 
   const fetchConversations = async () => {
+    if (typeof window !== "undefined" && window.innerWidth < 768) return;
     try {
       const r = await fetch("/api/conversations", { cache: "no-store" });
       if (!r.ok) return;
       const data = await r.json();
       const list = (data.conversations || []) as ConversationDTO[];
+      const reqList = (data.requests || []) as ConversationDTO[];
       setConversations(list);
-      const totalUnread = list.reduce((sum, c) => sum + c.unreadCount, 0);
-      setUnreadMessages(totalUnread);
+      const primaryUnread = list.reduce((sum, c) => sum + c.unreadCount, 0);
+      const requestUnread = reqList.reduce((sum, c) => sum + Math.max(c.unreadCount, 1), 0);
+      setUnreadMessages(primaryUnread + requestUnread);
     } catch {
       // ignore
     }
@@ -362,7 +371,14 @@ export function FloatingMessagesPill() {
                                 : "bg-[var(--ig-message-other)] text-[var(--ig-primary-text)]"
                               }`}
                           >
-                            {m.content || (m.messageType === "POST_SHARE" ? t.direct.sharedPost : "")}
+                            <EmojiText
+                              text={
+                                formatCallRecordPreview(m.content, isMine, locale) ||
+                                m.content ||
+                                (m.messageType === "POST_SHARE" ? t.direct.sharedPost : "")
+                              }
+                              size={16}
+                            />
                           </div>
                         )}
                       </div>
@@ -384,11 +400,17 @@ export function FloatingMessagesPill() {
                   tab={pickerTab}
                   onTabChange={setPickerTab}
                   onSelectEmoji={(em) => {
-                    setDraft((prev) => prev + em);
-                    miniInputRef.current?.focus();
+                    if (miniInputRef.current) {
+                      miniInputRef.current.insertEmoji(em);
+                    } else {
+                      setDraft((prev) => prev + em);
+                    }
                   }}
                   onSelectSticker={(stickerId) =>
                     sendMiniMessage({ stickerId, messageType: "STICKER" })
+                  }
+                  onSelectGif={(gifUrl) =>
+                    sendMiniMessage({ mediaUrl: gifUrl, messageType: "IMAGE" })
                   }
                   onClose={() => setPickerOpen(false)}
                   compact
@@ -418,19 +440,19 @@ export function FloatingMessagesPill() {
                     >
                       <EmojiIcon size={18} />
                     </button>
-                    <input
+                    <HiFiEmojiInput
                       ref={miniInputRef}
-                      type="text"
                       value={draft}
-                      onCompositionStart={() => {
-                        isComposingRef.current = true;
+                      onChange={setDraft}
+                      onSubmit={() => {
+                        if (draft.trim()) {
+                          sendMiniMessage({ content: draft.trim(), messageType: "TEXT" });
+                        }
                       }}
-                      onCompositionEnd={() => {
-                        isComposingRef.current = false;
-                      }}
-                      onChange={(e) => setDraft(e.target.value)}
                       placeholder={t.direct.messagePlaceholder}
-                      className="flex-1 min-w-0 bg-transparent text-[13px] outline-none placeholder:text-[var(--ig-secondary-text)]"
+                      emojiSize={18}
+                      className="text-[13px] text-[var(--ig-primary-text)]"
+                      placeholderClassName="text-[13px]"
                     />
                     {draft.trim() ? (
                       <button
@@ -521,8 +543,15 @@ export function FloatingMessagesPill() {
                     const peer = conv.otherUsers[0];
                     if (!peer) return null;
                     const isMyLast = conv.lastMessage?.senderId === user.id;
+                    const callPrev = formatCallRecordPreview(
+                      conv.lastMessage?.content,
+                      isMyLast,
+                      locale
+                    );
                     const rawPreview =
-                      conv.lastMessage?.messageType === "IMAGE"
+                      callPrev
+                        ? callPrev
+                        : conv.lastMessage?.messageType === "IMAGE"
                         ? t.direct.sentPhoto
                         : conv.lastMessage?.messageType === "STICKER"
                           ? t.direct.sentSticker
@@ -548,7 +577,12 @@ export function FloatingMessagesPill() {
                         className="w-full px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-[var(--ig-hover-bg)] text-left transition-colors"
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          <UserAvatar src={peer.avatarUrl} alt={peer.username} size={50} />
+                          <div className="relative shrink-0">
+                            <UserAvatar src={peer.avatarUrl} alt={peer.username} size={50} />
+                            {!conv.isGroup && peer.isOnline && (
+                              <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#1cd14f] border-2 border-[var(--ig-elevated-bg)]" />
+                            )}
+                          </div>
                           <div className="min-w-0">
                             <div className="flex items-center gap-1 text-[14px] leading-[18px] font-semibold truncate">
                               <span className="truncate">{title}</span>
@@ -557,7 +591,9 @@ export function FloatingMessagesPill() {
                               )}
                             </div>
                             <div className="flex items-center gap-1 text-[13px] text-[var(--ig-secondary-text)] truncate mt-0.5">
-                              <span className="truncate">{preview}</span>
+                              <span className="truncate">
+                                <EmojiText text={preview} size={15} />
+                              </span>
                               <span className="shrink-0">
                                 · {formatRelativeTime(conv.updatedAt, locale)}
                               </span>

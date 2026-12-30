@@ -147,7 +147,7 @@ export function isSafeMediaUrl(url: string | null | undefined, allowEmpty = fals
   const trimmed = url.trim();
   if (!trimmed) return allowEmpty;
   if (trimmed.length > 500) return false;
-  if (trimmed.startsWith("/uploads/")) {
+  if (trimmed.startsWith("/uploads/") || trimmed.startsWith("/gifs/")) {
     return !trimmed.includes("..") && !trimmed.includes("\\") && !/[\r\n\0]/.test(trimmed);
   }
   try {

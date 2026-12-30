@@ -114,6 +114,7 @@ function ProfileContent() {
   const [activeCollectionName, setActiveCollectionName] = useState<string | null>(null);
   const [newCollectionName, setNewCollectionName] = useState("");
   const [creatingCollection, setCreatingCollection] = useState(false);
+  const [showNewCollectionForm, setShowNewCollectionForm] = useState(false);
 
   const loadCollections = async () => {
     try {
@@ -426,9 +427,9 @@ function ProfileContent() {
             <button
               type="button"
               onClick={() => setSwitcherOpen(true)}
-              className="flex items-center gap-1 font-bold text-[20px] leading-[24px] max-w-[65%] min-w-0 active:opacity-65"
+              className="flex items-center gap-1 font-bold text-[20px] leading-[28px] flex-1 min-w-0 mr-2 outline-none active:opacity-65"
             >
-              <span className="truncate leading-[24px]">{profile.username}</span>
+              <span className="truncate leading-[28px] py-0.5 pl-1 -ml-1">{profile.username}</span>
               <ChevronDownIcon size={13} className="shrink-0" />
             </button>
             <div className="flex items-center gap-3 shrink-0">
@@ -1085,10 +1086,31 @@ function ProfileContent() {
       <div className="max-w-[1060px] mx-auto">
         {tab === "saved" && profile.isSelf && !activeCollectionName ? (
           <div className="px-4 py-4 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[13px] text-[var(--ig-secondary-text)]">
-                仅自己可见的收藏夹分组
-              </span>
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-1.5 text-[12.5px] text-[var(--ig-secondary-text)]">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="opacity-75 shrink-0">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+                <span>{locale.startsWith("zh") ? "仅自己可见" : "Only you can see what you've saved"}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowNewCollectionForm((v) => !v)}
+                className="inline-flex items-center gap-1 text-[13.5px] font-semibold text-[var(--ig-link-text)] hover:text-[var(--ig-link-hover)] active:opacity-70 transition-opacity shrink-0"
+              >
+                <span className="text-[16px] leading-none">{showNewCollectionForm ? "×" : "+"}</span>
+                <span>
+                  {showNewCollectionForm
+                    ? t.feed.cancel
+                    : locale.startsWith("zh")
+                    ? "新建收藏夹"
+                    : "New collection"}
+                </span>
+              </button>
+            </div>
+
+            {showNewCollectionForm && (
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
@@ -1103,6 +1125,7 @@ function ProfileContent() {
                     });
                     if (res.ok) {
                       setNewCollectionName("");
+                      setShowNewCollectionForm(false);
                       await loadCollections();
                       flashProfileToast(`已创建收藏夹「${name}」`);
                     }
@@ -1110,94 +1133,109 @@ function ProfileContent() {
                     setCreatingCollection(false);
                   }
                 }}
-                className="flex items-center gap-2"
+                className="flex items-center gap-2 p-2 rounded-[14px] bg-[var(--ig-secondary-bg)] border border-[var(--ig-separator)]/70"
               >
                 <input
                   type="text"
+                  autoFocus
                   maxLength={60}
                   value={newCollectionName}
                   onChange={(e) => setNewCollectionName(e.target.value)}
-                  placeholder="新建收藏夹..."
-                  className="h-[34px] px-3 rounded-[8px] border border-[var(--ig-separator)] bg-transparent text-[13px] outline-none focus:border-[var(--ig-primary-text)]"
+                  placeholder={locale.startsWith("zh") ? "输入收藏夹名称..." : "Collection name..."}
+                  className="flex-1 min-w-0 h-[36px] px-3 rounded-[10px] bg-[var(--ig-primary-bg)] text-[13.5px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none"
                 />
                 <button
                   type="submit"
                   disabled={!newCollectionName.trim() || creatingCollection}
-                  className="h-[34px] px-3 rounded-[8px] bg-[var(--ig-primary-button)] text-white text-[13px] font-semibold disabled:opacity-40"
+                  className="h-[36px] px-4 rounded-[10px] bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] text-white text-[13px] font-semibold disabled:opacity-40 shrink-0 transition-colors"
                 >
-                  + 新建
+                  {locale.startsWith("zh") ? "创建" : "Create"}
                 </button>
               </form>
-            </div>
+            )}
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-              {collections.map((col) => (
-                <div
-                  key={col.name}
-                  className="group relative rounded-[12px] overflow-hidden border border-[var(--ig-separator)] bg-[var(--ig-secondary-bg)] cursor-pointer"
-                  onClick={() => setActiveCollectionName(col.name)}
-                >
-                  <div className="aspect-square grid grid-cols-2 grid-rows-2 gap-[2px] bg-[var(--ig-primary-bg)]">
-                    {[0, 1, 2, 3].map((i) => (
-                      <div key={i} className="bg-[var(--ig-secondary-bg)] overflow-hidden">
-                        {col.covers[i] && (
-                          <img
-                            src={col.covers[i]}
-                            alt=""
-                            className="w-full h-full object-cover"
-                          />
-                        )}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5 sm:gap-4">
+              {collections.map((col) => {
+                const hasCovers = col.covers.some(Boolean);
+                return (
+                  <div
+                    key={col.name}
+                    className="group relative rounded-[14px] overflow-hidden border border-[var(--ig-separator)]/80 bg-[var(--ig-primary-bg)] cursor-pointer hover:border-[var(--ig-secondary-text)]/50 transition-all active:scale-[0.99]"
+                    onClick={() => setActiveCollectionName(col.name)}
+                  >
+                    {hasCovers ? (
+                      <div className="aspect-square grid grid-cols-2 grid-rows-2 gap-[1.5px] bg-[var(--ig-primary-bg)]">
+                        {[0, 1, 2, 3].map((i) => (
+                          <div key={i} className="bg-[var(--ig-secondary-bg)] overflow-hidden">
+                            {col.covers[i] && (
+                              <img
+                                src={col.covers[i]}
+                                alt=""
+                                className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                              />
+                            )}
+                          </div>
+                        ))}
                       </div>
-                    ))}
-                  </div>
-                  <div className="p-2.5 flex items-center justify-between gap-2 bg-[var(--ig-primary-bg)]">
-                    <div className="min-w-0">
-                      <div className="text-[14px] font-semibold truncate">
-                        {col.isDefault ? "所有帖子" : col.name}
+                    ) : (
+                      <div className="aspect-square bg-[var(--ig-secondary-bg)]/80 flex flex-col items-center justify-center gap-2 text-[var(--ig-secondary-text)]">
+                        <div className="w-12 h-12 rounded-full border border-[var(--ig-separator)] bg-[var(--ig-primary-bg)]/80 flex items-center justify-center">
+                          <BookmarkIcon size={22} />
+                        </div>
                       </div>
-                      <div className="text-[12px] text-[var(--ig-secondary-text)]">
-                        {col.count} 篇帖子
-                      </div>
-                    </div>
-                    {!col.isDefault && (
-                      <button
-                        type="button"
-                        onClick={async (e) => {
-                          e.stopPropagation();
-                          const res = await fetch(
-                            `/api/collections?name=${encodeURIComponent(col.name)}`,
-                            { method: "DELETE" }
-                          );
-                          if (res.ok) {
-                            await loadCollections();
-                            flashProfileToast(`已删除收藏夹「${col.name}」`);
-                          }
-                        }}
-                        className="text-[12px] text-[var(--ig-destructive)] hover:underline shrink-0"
-                      >
-                        删除
-                      </button>
                     )}
+                    <div className="px-3 py-2.5 flex items-center justify-between gap-2 bg-[var(--ig-primary-bg)] border-t border-[var(--ig-separator)]/50">
+                      <div className="min-w-0">
+                        <div className="text-[14px] font-semibold leading-[19px] text-[var(--ig-primary-text)] truncate">
+                          {col.isDefault ? "所有帖子" : col.name}
+                        </div>
+                        <div className="text-[12px] text-[var(--ig-secondary-text)] mt-0.5">
+                          {col.count} {locale.startsWith("zh") ? "篇帖子" : "posts"}
+                        </div>
+                      </div>
+                      {!col.isDefault && (
+                        <button
+                          type="button"
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            const res = await fetch(
+                              `/api/collections?name=${encodeURIComponent(col.name)}`,
+                              { method: "DELETE" }
+                            );
+                            if (res.ok) {
+                              await loadCollections();
+                              flashProfileToast(`已删除收藏夹「${col.name}」`);
+                            }
+                          }}
+                          className="px-2 py-1 rounded-[8px] text-[12px] font-medium text-[var(--ig-destructive)] hover:bg-[var(--ig-destructive)]/10 shrink-0 transition-colors"
+                        >
+                          {t.feed.delete}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         ) : (
         <>
         {tab === "saved" && activeCollectionName && (
-          <div className="px-4 py-3 flex items-center justify-between border-b border-[var(--ig-separator)]/50">
+          <div className="h-[48px] px-4 grid grid-cols-[1fr_auto_1fr] items-center border-b border-[var(--ig-separator)]/60">
             <button
               type="button"
               onClick={() => setActiveCollectionName(null)}
-              className="text-[14px] font-semibold text-[var(--ig-link-text)]"
+              className="justify-self-start inline-flex items-center gap-1 text-[14px] font-semibold text-[var(--ig-primary-text)] hover:opacity-70 active:opacity-50 transition-opacity"
             >
-              ← 返回收藏夹
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="15 18 9 12 15 6" />
+              </svg>
+              <span>{locale.startsWith("zh") ? "收藏夹" : "Saved"}</span>
             </button>
-            <span className="text-[14px] font-bold">
+            <span className="text-[15px] font-bold text-[var(--ig-primary-text)] truncate max-w-[180px] text-center">
               {activeCollectionName === "All Posts" ? "所有帖子" : activeCollectionName}
             </span>
-            <span className="w-16" />
+            <span />
           </div>
         )}
         {(tab === "saved" && activeCollectionName

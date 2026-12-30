@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useApp } from "@/context/AppContext";
 import { useEdgeSwipeBack } from "@/hooks/useMobileGestures";
 import { Sidebar } from "./Sidebar";
+import { SearchDrawer } from "./SearchDrawer";
 import { NotificationsDrawer } from "./NotificationsDrawer";
 import { MobileNav } from "./MobileNav";
 import { RouteTransitionWrapper } from "./RouteTransitionWrapper";
@@ -13,6 +14,7 @@ import { FloatingMessagesPill } from "./FloatingMessagesPill";
 import { CreatePostModal } from "@/components/create/CreatePostModal";
 import { PostDetailModal } from "@/components/post/PostDetailModal";
 import { SharePostModal } from "@/components/post/SharePostModal";
+import { IncomingCallManager } from "@/components/direct/IncomingCallManager";
 
 interface CapacitorListenerHandle {
   remove?: () => Promise<void> | void;
@@ -193,6 +195,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-[100dvh] bg-[var(--ig-primary-bg)] text-[var(--ig-primary-text)]">
       <Sidebar />
+      <SearchDrawer />
       <NotificationsDrawer />
       <MobileNav />
 
@@ -268,6 +271,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <CreatePostModal />
       <PostDetailModal postId={activePostModalId} onClose={closePostModal} />
       <SharePostModal post={sharePostTarget} onClose={closeShareModal} />
+      <IncomingCallManager />
     </div>
   );
 }

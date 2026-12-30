@@ -7,12 +7,15 @@ import { triggerHaptic } from "@/hooks/useMobileGestures";
 import { UserAvatar } from "@/components/common/UserAvatar";
 import { ChevronLeftIcon, ChevronRightIcon } from "@/components/icons/InstagramIcons";
 import { StoryViewer } from "./StoryViewer";
+import { LiveViewerModal, type LiveRoomSummary } from "@/components/live/LiveViewerModal";
 import type { StoryGroupDTO } from "@/types/instagram";
 
 export function StoriesBar() {
   const router = useRouter();
   const { user, openCreateModal, storyVersion, t } = useApp();
   const [groups, setGroups] = useState<StoryGroupDTO[]>([]);
+  const [liveRooms, setLiveRooms] = useState<LiveRoomSummary[]>([]);
+  const [activeLiveRoom, setActiveLiveRoom] = useState<LiveRoomSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -21,10 +24,17 @@ export function StoriesBar() {
 
   const loadStories = useCallback(async () => {
     try {
-      const res = await fetch("/api/stories", { cache: "no-store" });
-      if (res.ok) {
-        const data = await res.json();
+      const [storyRes, liveRes] = await Promise.all([
+        fetch("/api/stories", { cache: "no-store" }),
+        fetch("/api/live", { cache: "no-store" }),
+      ]);
+      if (storyRes.ok) {
+        const data = await storyRes.json();
         setGroups(data.groups || []);
+      }
+      if (liveRes.ok) {
+        const lData = await liveRes.json();
+        setLiveRooms(lData.rooms || []);
       }
     } finally {
       setLoading(false);
@@ -109,6 +119,34 @@ export function StoriesBar() {
           </button>
         )}
 
+        {liveRooms.map((room) => (
+          <button
+            key={room.id}
+            type="button"
+            onClick={() => {
+              triggerHaptic(8);
+              if (!user) {
+                router.push("/login");
+                return;
+              }
+              setActiveLiveRoom(room);
+            }}
+            className="flex flex-col items-center gap-1.5 w-[90px] shrink-0 active:scale-95 transition-transform"
+          >
+            <div className="relative p-[3px] rounded-full bg-gradient-to-tr from-[#feda75] via-[#FF0169] to-[#D300C5]">
+              <div className="p-[2px] rounded-full bg-[var(--ig-primary-bg)]">
+                <UserAvatar src={room.host.avatarUrl} alt={room.host.username} size={74} />
+              </div>
+              <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 px-2 py-[1px] rounded bg-[#FF0169] text-white text-[10px] font-extrabold tracking-wider border-2 border-[var(--ig-primary-bg)]">
+                LIVE
+              </span>
+            </div>
+            <span className="text-[13px] leading-[18px] text-[var(--ig-primary-text)] font-medium truncate w-full text-center">
+              {room.host.username}
+            </span>
+          </button>
+        ))}
+
         {groups.map((group, idx) => {
           const isMe = user?.id === group.user.id;
           return (
@@ -182,6 +220,16 @@ export function StoriesBar() {
           initialGroupIndex={viewerIndex}
           onClose={() => setViewerIndex(null)}
           onStoryUpdated={loadStories}
+        />
+      )}
+
+      {activeLiveRoom && (
+        <LiveViewerModal
+          room={activeLiveRoom}
+          onClose={() => {
+            setActiveLiveRoom(null);
+            void loadStories();
+          }}
         />
       )}
     </div>

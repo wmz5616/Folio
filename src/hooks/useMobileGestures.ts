@@ -27,8 +27,13 @@ export function usePullToRefresh(onRefresh: () => Promise<void> | void) {
   const pendingDistanceRef = useRef(0);
   const currentDistanceRef = useRef(0);
 
-  const THRESHOLD = 68;
+  const THRESHOLD = 56;
   const MAX_PULL = 110;
+
+  const getScrollTop = () =>
+    typeof window !== "undefined"
+      ? window.scrollY || document.documentElement.scrollTop || 0
+      : 0;
 
   const cancelScheduledUpdate = useCallback(() => {
     if (rafRef.current !== null) {
@@ -65,7 +70,7 @@ export function usePullToRefresh(onRefresh: () => Promise<void> | void) {
 
   const onTouchStart = useCallback(
     (e: React.TouchEvent) => {
-      if (refreshing || window.scrollY > 2) return;
+      if (refreshing || getScrollTop() > 4) return;
       startYRef.current = e.touches[0].clientY;
       pullingRef.current = true;
     },
@@ -82,7 +87,7 @@ export function usePullToRefresh(onRefresh: () => Promise<void> | void) {
         }
         return;
       }
-      if (window.scrollY > 2) {
+      if (getScrollTop() > 4) {
         pullingRef.current = false;
         setPullDistanceImmediate(0);
         return;

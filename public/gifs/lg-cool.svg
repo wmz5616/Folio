@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160" width="240" height="160">
+  <defs>
+    <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f2027"/>
+      <stop offset="100%" stop-color="#2c5364"/>
+    </linearGradient>
+    <style>
+      @keyframes a{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+      .em{transform-origin:120px 68px;animation:a 1.15s ease-in-out infinite}
+    </style>
+  </defs>
+  <rect width="240" height="160" rx="18" fill="url(#g)"/>
+  <circle cx="34" cy="28" r="22" fill="rgba(255,255,255,0.14)"/>
+  <circle cx="212" cy="134" r="30" fill="rgba(255,255,255,0.12)"/>
+  <g class="em">
+    <text x="120" y="84" text-anchor="middle" font-size="56">😎</text>
+  </g>
+  <rect x="44" y="114" width="152" height="28" rx="14" fill="rgba(0,0,0,0.34)"/>
+  <text x="120" y="133" text-anchor="middle" fill="#ffffff" font-family="system-ui,-apple-system,sans-serif" font-weight="800" font-size="14" letter-spacing="1">TOO COOL</text>
+</svg>

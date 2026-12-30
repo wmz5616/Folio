@@ -3,6 +3,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "@/context/AppContext";
 import { IgSwitch } from "@/components/settings/IgSwitch";
+import {
+  startReelTrackLoop,
+  type SynthPlaybackHandle,
+} from "@/lib/reel-audio-synth";
 
 export interface ReelsEditorValue {
   trimStart: number;
@@ -617,11 +621,50 @@ export function ReelsEditor({
     seekPreviewVideo(clamped);
   };
 
+  const previewAudioHandleRef = useRef<SynthPlaybackHandle | null>(null);
+  const [playingTrackId, setPlayingTrackId] = useState<string | null>(null);
+
+  const stopTrackPreview = useCallback(() => {
+    if (previewAudioHandleRef.current) {
+      previewAudioHandleRef.current.stop();
+      previewAudioHandleRef.current = null;
+    }
+    setPlayingTrackId(null);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (previewAudioHandleRef.current) {
+        previewAudioHandleRef.current.stop();
+        previewAudioHandleRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleToggleTrackPreview = (trackId: string) => {
+    if (trackId === "original") {
+      stopTrackPreview();
+      return;
+    }
+    if (playingTrackId === trackId) {
+      stopTrackPreview();
+      return;
+    }
+    stopTrackPreview();
+    const handle = startReelTrackLoop(trackId);
+    if (handle) {
+      previewAudioHandleRef.current = handle;
+      setPlayingTrackId(trackId);
+    }
+  };
+
   const handleSelectPresetAudio = (track: { id: string; title: string; artist: string }) => {
     if (track.id === "original") {
+      stopTrackPreview();
       commitChange({ audioName: labels.audioOriginal });
     } else {
       commitChange({ audioName: `${track.title} · ${track.artist}` });
+      handleToggleTrackPreview(track.id);
     }
   };
 
@@ -1148,11 +1191,18 @@ export function ReelsEditor({
                           : "bg-[var(--ig-elevated-bg)] text-[var(--ig-secondary-text)] border border-[var(--ig-subtle-border)]"
                       }`}
                     >
-                      <svg viewBox="0 0 24 24" className="w-[14px] h-[14px]" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M9 18V5l12-2v13" />
-                        <circle cx="6" cy="18" r="2.8" />
-                        <circle cx="18" cy="16" r="2.8" />
-                      </svg>
+                      {playingTrackId === track.id ? (
+                        <svg viewBox="0 0 24 24" className="w-[14px] h-[14px]" fill="currentColor">
+                          <rect x="6" y="5" width="4" height="14" rx="1" />
+                          <rect x="14" y="5" width="4" height="14" rx="1" />
+                        </svg>
+                      ) : (
+                        <svg viewBox="0 0 24 24" className="w-[14px] h-[14px]" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M9 18V5l12-2v13" />
+                          <circle cx="6" cy="18" r="2.8" />
+                          <circle cx="18" cy="16" r="2.8" />
+                        </svg>
+                      )}
                     </span>
                     <div className="flex flex-col min-w-0 flex-1">
                       <span className="text-[12.5px] font-semibold truncate leading-[1.25]">

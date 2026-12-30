@@ -400,13 +400,36 @@ export function MediaCarousel({
     }
   };
 
+  const lastClickTapRef = useRef<{ x: number; y: number; time: number } | null>(null);
+
   const handleDoubleClick = (e: React.MouseEvent) => {
     if (didDragRef.current) return;
     if (Date.now() - lastTouchEndTimeRef.current <= 600) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest("button, a")) return;
+    lastClickTapRef.current = null;
     clearVideoTapTimer();
     onDoubleTap?.();
+  };
+
+  const handleContainerClick = (e: React.MouseEvent) => {
+    if (didDragRef.current) return;
+    if (Date.now() - lastTouchEndTimeRef.current <= 600) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest("button, a")) return;
+    const now = Date.now();
+    const prev = lastClickTapRef.current;
+    if (
+      prev &&
+      now - prev.time <= 320 &&
+      Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 48
+    ) {
+      lastClickTapRef.current = null;
+      clearVideoTapTimer();
+      onDoubleTap?.();
+      return;
+    }
+    lastClickTapRef.current = { x: e.clientX, y: e.clientY, time: now };
   };
 
   return (
@@ -418,6 +441,7 @@ export function MediaCarousel({
       onTouchCancel={handleTouchCancel}
       onMouseDown={handleMouseDown}
       onWheel={handleWheel}
+      onClick={handleContainerClick}
       onDoubleClick={handleDoubleClick}
       className={`group/carousel relative w-full h-full overflow-hidden bg-black select-none ${
         canSwipe ? (isDragging ? "cursor-grabbing" : "cursor-grab") : ""

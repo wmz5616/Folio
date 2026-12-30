@@ -320,7 +320,7 @@ export const zhCN: Messages = {
     moveToHidden: "移至隐藏的陌生消息",
     chatBtn: "聊天",
     suggested: "推荐",
-    unsend: "收回",
+    unsend: "撤回",
     deleteChat: "删除聊天",
     youPrefix: "你：",
     sentSticker: "发送了一张贴图",

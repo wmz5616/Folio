@@ -8,6 +8,7 @@ import {
   InstagramLogoIcon,
   HomeIcon,
   SearchIcon,
+  ExploreIcon,
   ReelsIcon,
   MessengerIcon,
   HeartIcon,
@@ -179,17 +180,37 @@ export function Sidebar() {
             </span>
           </Link>
 
+          <button
+            type="button"
+            title={t.nav.search}
+            onClick={() => toggleDrawer("search")}
+            className={`${navItemBase} ${
+              activeDrawer === "search" ? "bg-[var(--ig-hover-bg)]" : ""
+            }`}
+          >
+            <span className="shrink-0 transition-transform duration-150 group-hover:scale-105">
+              <SearchIcon size={24} active={activeDrawer === "search"} />
+            </span>
+            <span
+              className={`${labelVisClass} ${
+                activeDrawer === "search" ? "font-bold" : "font-normal"
+              }`}
+            >
+              {t.nav.search}
+            </span>
+          </button>
+
           <Link
             href="/explore"
-            title={t.nav.search}
+            title={t.nav.explore}
             onClick={() => setActiveDrawer(null)}
             className={navItemBase}
           >
             <span className="shrink-0 transition-transform duration-150 group-hover:scale-105">
-              <SearchIcon size={24} active={isSearchExplore} />
+              <ExploreIcon size={24} active={isSearchExplore} />
             </span>
             <span className={`${labelVisClass} ${isSearchExplore ? "font-bold" : "font-normal"}`}>
-              {t.nav.search}
+              {t.nav.explore}
             </span>
           </Link>
 

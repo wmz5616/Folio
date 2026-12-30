@@ -10,6 +10,7 @@ import {
   type StickerCategoryId,
 } from "@/lib/chat-assets";
 import { SearchIcon, CloseIcon } from "@/components/icons/InstagramIcons";
+import { HiFiEmoji } from "@/components/common/HiFiEmoji";
 import { StickerArtwork } from "./StickerArtwork";
 
 const RECENT_EMOJIS_KEY = "ig-recent-emojis";
@@ -17,20 +18,13 @@ const RECENT_STICKERS_KEY = "ig-recent-stickers";
 
 export type ChatPickerTab = "emoji" | "sticker" | "gif";
 
-const CURATED_GIFS: Array<{ id: string; label: string; keywords: string; url: string }> = [
-  { id: "party", label: "Party", keywords: "party celebrate happy dance 庆祝 开心", url: "https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/giphy.gif" },
-  { id: "heart", label: "Love", keywords: "love heart cute 爱心 喜欢", url: "https://media.giphy.com/media/26BRv0ThflsHCqDrG/giphy.gif" },
-  { id: "laugh", label: "LOL", keywords: "laugh funny lol haha 哈哈 搞笑", url: "https://media.giphy.com/media/10JhviFuU2gWD6/giphy.gif" },
-  { id: "clap", label: "Clap", keywords: "clap bravo applause 鼓掌 厉害", url: "https://media.giphy.com/media/l3q2XhfQ8oCkm1Ts4/giphy.gif" },
-  { id: "wow", label: "Wow", keywords: "wow omg surprised 震惊 哇", url: "https://media.giphy.com/media/5VKbvrjxpVJCM/giphy.gif" },
-  { id: "fire", label: "Fire", keywords: "fire lit cool hot 火 酷", url: "https://media.giphy.com/media/3o72FfM5HJydzafgUE/giphy.gif" },
-  { id: "cat", label: "Cat", keywords: "cat cute meow 猫 可爱", url: "https://media.giphy.com/media/JIX9t2j0ZTN9S/giphy.gif" },
-  { id: "thumbs", label: "OK", keywords: "ok thumbs up yes nice 好 棒", url: "https://media.giphy.com/media/111ebonMs90YLu/giphy.gif" },
-  { id: "wave", label: "Hi", keywords: "hi hello wave hey 你好 嗨", url: "https://media.giphy.com/media/xT9IgG50Fb7Mi0prBC/giphy.gif" },
-  { id: "cry", label: "Cry", keywords: "cry sad tears 哭 难过", url: "https://media.giphy.com/media/OPU6wzx8JrHna/giphy.gif" },
-  { id: "cheers", label: "Cheers", keywords: "cheers drink toast 干杯", url: "https://media.giphy.com/media/g9582DNuQppxC/giphy.gif" },
-  { id: "sleepy", label: "Goodnight", keywords: "sleep night tired 晚安 困", url: "https://media.giphy.com/media/mkhMTALnrYRLnuoe5P/giphy.gif" },
-];
+interface GifSearchItem {
+  id: string;
+  label: string;
+  url: string;
+  previewUrl: string;
+  source: "tenor" | "local";
+}
 
 interface ChatPickerPopoverProps {
   open: boolean;
@@ -59,6 +53,37 @@ export function ChatPickerPopover({
   const [stickerCategory, setStickerCategory] = useState<StickerCategoryId>("all");
   const [recentEmojis, setRecentEmojis] = useState<string[]>([]);
   const [recentStickers, setRecentStickers] = useState<string[]>([]);
+  const [gifItems, setGifItems] = useState<GifSearchItem[]>([]);
+  const [gifLoading, setGifLoading] = useState(false);
+  const [brokenGifIds, setBrokenGifIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (!open || tab !== "gif") return;
+    let cancelled = false;
+    setGifLoading(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/gifs/search?q=${encodeURIComponent(query.trim())}`,
+          { cache: "no-store" }
+        );
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        if (!cancelled && Array.isArray(data.items)) {
+          setGifItems(data.items);
+          setBrokenGifIds({});
+        }
+      } catch {
+        // ignore
+      } finally {
+        if (!cancelled) setGifLoading(false);
+      }
+    }, query.trim() ? 220 : 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, tab, query]);
 
   useEffect(() => {
     if (!open) {
@@ -132,12 +157,10 @@ export function ChatPickerPopover({
     });
   }, [q, stickerCategory]);
 
-  const filteredGifs = useMemo(() => {
-    if (!q) return CURATED_GIFS;
-    return CURATED_GIFS.filter(
-      (g) => g.label.toLowerCase().includes(q) || g.keywords.toLowerCase().includes(q)
-    );
-  }, [q]);
+  const visibleGifs = useMemo(
+    () => gifItems.filter((g) => !brokenGifIds[g.id]),
+    [gifItems, brokenGifIds]
+  );
 
   if (!open) return null;
 
@@ -155,8 +178,8 @@ export function ChatPickerPopover({
       aria-label={tab === "emoji" ? t.direct.emojiTab : t.direct.stickerTab}
       className={`absolute ${
         compact
-          ? "bottom-[54px] left-2 right-2 h-[310px]"
-          : "bottom-[64px] inset-x-3 md:inset-x-auto md:left-5 md:w-[348px] h-[360px]"
+          ? "bottom-[54px] left-2 right-2 h-[min(310px,46dvh)]"
+          : "bottom-[64px] inset-x-2 sm:inset-x-3 md:inset-x-auto md:left-5 md:w-[348px] h-[min(360px,48dvh)]"
       } rounded-[18px] bg-[var(--ig-menu-bg)] border border-[var(--ig-subtle-border)] flex flex-col overflow-hidden z-30`}
       style={{ boxShadow: "var(--ig-shadow)" }}
     >
@@ -257,15 +280,15 @@ export function ChatPickerPopover({
                 <div className="text-[11px] font-semibold text-[var(--ig-secondary-text)] px-1 mb-1">
                   {t.direct.recentUsed}
                 </div>
-                <div className="grid grid-cols-8 gap-0.5">
+                <div className="grid grid-cols-7 sm:grid-cols-8 gap-0.5">
                   {recentEmojis.map((em) => (
                     <button
                       key={`rec-${em}`}
                       type="button"
                       onClick={() => recordRecentEmoji(em)}
-                      className="h-9 rounded-[8px] hover:bg-[var(--ig-hover-bg)] active:scale-90 text-[20px] flex items-center justify-center transition-transform"
+                      className="h-9 rounded-[8px] hover:bg-[var(--ig-hover-bg)] active:scale-90 flex items-center justify-center transition-transform"
                     >
-                      {em}
+                      <HiFiEmoji emoji={em} size={23} />
                     </button>
                   ))}
                 </div>
@@ -277,15 +300,15 @@ export function ChatPickerPopover({
                 {t.explore.noResults}
               </div>
             ) : (
-              <div className="grid grid-cols-8 gap-0.5">
+              <div className="grid grid-cols-7 sm:grid-cols-8 gap-0.5">
                 {filteredEmojis.map((item) => (
                   <button
                     key={`${item.category}-${item.char}`}
                     type="button"
                     onClick={() => recordRecentEmoji(item.char)}
-                    className="h-9 rounded-[8px] hover:bg-[var(--ig-hover-bg)] active:scale-90 text-[20px] flex items-center justify-center transition-transform"
+                    className="h-9 rounded-[8px] hover:bg-[var(--ig-hover-bg)] active:scale-90 flex items-center justify-center transition-transform"
                   >
-                    {item.char}
+                    <HiFiEmoji emoji={item.char} size={23} />
                   </button>
                 ))}
               </div>
@@ -302,13 +325,13 @@ export function ChatPickerPopover({
                     key={cat.id}
                     type="button"
                     onClick={() => setEmojiCategory(cat.id)}
-                    className={`h-[30px] rounded-[8px] text-[16px] flex items-center justify-center transition-colors ${
+                    className={`h-[30px] rounded-[8px] flex items-center justify-center transition-colors ${
                       active
                         ? "bg-[var(--ig-secondary-bg)]"
                         : "opacity-60 hover:opacity-100 hover:bg-[var(--ig-hover-bg)]"
                     }`}
                   >
-                    {cat.icon}
+                    <HiFiEmoji emoji={cat.icon} size={18} />
                   </button>
                 );
               })}
@@ -317,13 +340,19 @@ export function ChatPickerPopover({
         </>
       ) : tab === "gif" ? (
         <div className="flex-1 overflow-y-auto px-2.5 py-1.5">
-          {filteredGifs.length === 0 ? (
+          {gifLoading && visibleGifs.length === 0 ? (
+            <div className="grid grid-cols-2 gap-2 pb-2">
+              {[1, 2, 3, 4, 5, 6].map((i) => (
+                <div key={i} className="aspect-[4/3] rounded-[12px] ig-skeleton" />
+              ))}
+            </div>
+          ) : visibleGifs.length === 0 ? (
             <div className="py-12 text-center text-[13px] text-[var(--ig-secondary-text)]">
               {t.explore.noResults}
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-2 pb-2">
-              {filteredGifs.map((g) => (
+              {visibleGifs.map((g) => (
                 <button
                   key={g.id}
                   type="button"
@@ -334,14 +363,19 @@ export function ChatPickerPopover({
                   className="relative aspect-[4/3] rounded-[12px] overflow-hidden bg-[var(--ig-secondary-bg)] hover:opacity-90 active:scale-95 transition-transform"
                 >
                   <img
-                    src={g.url}
+                    src={g.previewUrl || g.url}
                     alt={g.label}
                     loading="lazy"
+                    onError={() =>
+                      setBrokenGifIds((prev) => ({ ...prev, [g.id]: true }))
+                    }
                     className="w-full h-full object-cover"
                   />
-                  <span className="absolute bottom-1 left-1.5 px-1.5 py-0.5 rounded bg-black/55 text-white text-[10px] font-semibold">
-                    {g.label}
-                  </span>
+                  {g.source === "tenor" && (
+                    <span className="absolute bottom-1 left-1.5 px-1.5 py-0.5 rounded bg-black/55 text-white text-[10px] font-semibold max-w-[85%] truncate">
+                      {g.label}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>

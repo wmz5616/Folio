@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useApp } from "@/context/AppContext";
@@ -11,7 +12,10 @@ import { RichCaption } from "@/components/common/RichCaption";
 import { MediaCarousel } from "@/components/common/MediaCarousel";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { ReportModal } from "@/components/common/ReportModal";
-import { SaveToCollectionModal } from "@/components/common/SaveToCollectionModal";
+import {
+  SaveToCollectionModal,
+  checkHasCustomCollections,
+} from "@/components/common/SaveToCollectionModal";
 import {
   HeartIcon,
   CommentIcon,
@@ -32,7 +36,7 @@ interface FeedPostCardProps {
 
 export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
   const router = useRouter();
-  const { user, openPostModal, openShareModal, bumpFeedVersion, t, locale } = useApp();
+  const { user, refreshMe, openPostModal, openShareModal, bumpFeedVersion, t, locale } = useApp();
 
   const [isLiked, setIsLiked] = useState(post.isLiked);
   const [likeCount, setLikeCount] = useState(post.likeCount);
@@ -143,18 +147,11 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
 
   useEffect(() => {
     if (!optionsOpen) return;
-    const onOutside = (e: PointerEvent) => {
-      if (optionsRef.current && !optionsRef.current.contains(e.target as Node)) {
-        setOptionsOpen(false);
-      }
-    };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOptionsOpen(false);
     };
-    document.addEventListener("pointerdown", onOutside);
     document.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("pointerdown", onOutside);
       document.removeEventListener("keydown", onKey);
     };
   }, [optionsOpen]);
@@ -170,6 +167,12 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
   };
 
   const isAuthor = user?.id === post.author.id;
+
+  const openCommentsEntry = () => {
+    const isMobileViewport =
+      typeof window !== "undefined" && window.innerWidth < 768;
+    openPostModal(post.id, { commentsOnly: isMobileViewport });
+  };
 
   const requireLogin = () => {
     if (!user) {
@@ -240,11 +243,18 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
   const toggleBookmark = async () => {
     if (requireLogin()) return;
     triggerHaptic(10);
-    setIsBookmarked((b) => !b);
+    const willSave = !isBookmarked;
+    setIsBookmarked(willSave);
     const res = await fetch(`/api/posts/${post.id}/bookmark`, { method: "POST" });
     if (res.ok) {
       const data = await res.json();
       setIsBookmarked(data.isBookmarked);
+      if (data.isBookmarked && willSave) {
+        const hasCustom = await checkHasCustomCollections();
+        if (hasCustom) {
+          setCollectionModalOpen(true);
+        }
+      }
     }
   };
 
@@ -311,12 +321,45 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
 
   const firstLiker = post.likedByPreview?.[0];
 
-  const handleToggleFavorite = async () => {
+  const favoriteIds = Array.isArray(user?.settingsJson?.favoriteAuthorIds)
+    ? (user?.settingsJson?.favoriteAuthorIds as string[])
+    : [];
+  const [isFavoriteAuthor, setIsFavoriteAuthor] = useState(
+    favoriteIds.includes(post.author.id)
+  );
+
+  useEffect(() => {
+    const ids = Array.isArray(user?.settingsJson?.favoriteAuthorIds)
+      ? (user?.settingsJson?.favoriteAuthorIds as string[])
+      : [];
+    setIsFavoriteAuthor(ids.includes(post.author.id));
+  }, [user?.settingsJson?.favoriteAuthorIds, post.author.id]);
+
+  const handleToggleFavoriteAuthor = async () => {
     if (requireLogin()) return;
-    const nextState = !isBookmarked;
-    await toggleBookmark();
     setOptionsOpen(false);
-    flashNotice(nextState ? t.feed.addedToFavorites : t.feed.removedFromFavorites);
+    const curIds = Array.isArray(user?.settingsJson?.favoriteAuthorIds)
+      ? (user?.settingsJson?.favoriteAuthorIds as string[])
+      : [];
+    const nextIsFav = !isFavoriteAuthor;
+    const nextIds = nextIsFav
+      ? Array.from(new Set([...curIds, post.author.id]))
+      : curIds.filter((id) => id !== post.author.id);
+    setIsFavoriteAuthor(nextIsFav);
+    flashNotice(
+      nextIsFav ? t.feed.addedToFavorites : t.feed.removedFromFavorites
+    );
+    await fetch("/api/users/me", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        settingsJson: {
+          ...(user?.settingsJson || {}),
+          favoriteAuthorIds: nextIds,
+        },
+      }),
+    }).catch(() => {});
+    void refreshMe();
   };
 
   const handleHideAuthor = async () => {
@@ -524,17 +567,19 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
             <EllipsisIcon size={24} />
           </button>
 
-          {optionsOpen && (
-            <div
-              className="fixed inset-0 z-[75] bg-black/65 flex items-end md:items-center justify-center p-0 md:p-4 ig-backdrop-in"
-              onClick={() => setOptionsOpen(false)}
-            >
+          {optionsOpen &&
+            typeof document !== "undefined" &&
+            createPortal(
               <div
-                role="menu"
-                onClick={(e) => e.stopPropagation()}
-                className="w-full md:w-[400px] rounded-t-[20px] md:rounded-[16px] bg-[var(--ig-menu-bg)] overflow-hidden divide-y divide-[var(--ig-separator)]/60 text-center safe-pb ig-sheet-up md:ig-modal-in"
-                style={{ boxShadow: "0 12px 36px rgba(0, 0, 0, 0.45)" }}
+                className="fixed inset-0 z-[95] bg-black/65 flex items-end md:items-center justify-center p-0 md:p-4"
+                onClick={() => setOptionsOpen(false)}
               >
+                <div
+                  role="menu"
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full md:w-[400px] max-h-[85vh] overflow-y-auto rounded-t-[20px] md:rounded-[16px] bg-[var(--ig-menu-bg)] divide-y divide-[var(--ig-separator)]/60 text-center safe-pb"
+                  style={{ boxShadow: "0 12px 36px rgba(0, 0, 0, 0.45)" }}
+                >
                 <div className="md:hidden flex justify-center pt-2.5 pb-1.5 !border-0">
                   <span className="w-10 h-1 rounded-full bg-[var(--ig-secondary-text)]/40" />
                 </div>
@@ -637,13 +682,10 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
                     <button
                       type="button"
                       role="menuitem"
-                      onClick={() => {
-                        setOptionsOpen(false);
-                        if (!requireLogin()) setCollectionModalOpen(true);
-                      }}
+                      onClick={handleToggleFavoriteAuthor}
                       className="flex items-center justify-center w-full h-[48px] px-4 text-[14px] text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
                     >
-                      {t.feed.addToFavorites}
+                      {isFavoriteAuthor ? t.feed.removeFromFavorites : t.feed.addToFavorites}
                     </button>
                   </>
                 )}
@@ -708,8 +750,9 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
                   {t.feed.cancel}
                 </button>
               </div>
-            </div>
-          )}
+            </div>,
+              document.body
+            )}
         </div>
       </div>
 
@@ -820,7 +863,7 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
           {!post.disableComments && (
             <button
               type="button"
-              onClick={() => openPostModal(post.id)}
+              onClick={openCommentsEntry}
               className="flex items-center gap-1.5 hover:opacity-70 active:scale-90 transition-transform"
             >
               <CommentIcon size={24} />
@@ -931,7 +974,7 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
           {post.commentCount > 0 && (
             <button
               type="button"
-              onClick={() => openPostModal(post.id)}
+              onClick={openCommentsEntry}
               className="block text-[14px] text-[var(--ig-secondary-text)] hover:opacity-75"
             >
               {fmt(t.feed.viewAllComments, { count: formatCount(post.commentCount, locale) })}
@@ -939,7 +982,7 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
           )}
           <button
             type="button"
-            onClick={() => openPostModal(post.id)}
+            onClick={openCommentsEntry}
             className="block text-[14px] text-[var(--ig-secondary-text)]/85 hover:text-[var(--ig-secondary-text)]"
           >
             {t.postModal.addComment}

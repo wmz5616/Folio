@@ -23,7 +23,7 @@ export function RouteTransitionWrapper({
 }) {
   const pathname = usePathname();
   const prevPathRef = useRef(pathname);
-  const [navDir, setNavDir] = useState<"forward" | "back" | "tab">("tab");
+  const [animClass, setAnimClass] = useState<string>("");
 
   useEffect(() => {
     const prev = prevPathRef.current;
@@ -36,20 +36,26 @@ export function RouteTransitionWrapper({
         : nextDepth < prevDepth
         ? "back"
         : "tab";
-    setNavDir(dir);
     document.documentElement.dataset.navDir = dir;
     prevPathRef.current = pathname;
+
+    setAnimClass(
+      dir === "forward"
+        ? "ig-route-forward"
+        : dir === "back"
+        ? "ig-route-back"
+        : "ig-route-tab"
+    );
+    // Guarantee class clears after transition so NO persistent containing block ever traps position:fixed children
+    const timer = setTimeout(() => setAnimClass(""), 260);
+    return () => clearTimeout(timer);
   }, [pathname]);
 
-  const animClass =
-    navDir === "forward"
-      ? "ig-route-forward"
-      : navDir === "back"
-      ? "ig-route-back"
-      : "ig-route-tab";
-
   return (
-    <div key={pathname} className={animClass}>
+    <div
+      className={animClass || undefined}
+      onAnimationEnd={() => setAnimClass("")}
+    >
       {children}
     </div>
   );

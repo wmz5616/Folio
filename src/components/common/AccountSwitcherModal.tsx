@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import { useApp } from "@/context/AppContext";
 import { useModalEffect } from "@/hooks/useModalEffect";
 import { UserAvatar } from "@/components/common/UserAvatar";
@@ -17,26 +18,66 @@ interface AccountSwitcherModalProps {
   onClose: () => void;
 }
 
+const ACCOUNTS_STORAGE_KEY = "folio-saved-accounts";
 let cachedAccounts: UserSummary[] | null = null;
 
+function readStoredAccounts(): UserSummary[] | null {
+  if (cachedAccounts && cachedAccounts.length > 0) return cachedAccounts;
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(ACCOUNTS_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      cachedAccounts = parsed as UserSummary[];
+      return cachedAccounts;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 export function AccountSwitcherModal({ open, onClose }: AccountSwitcherModalProps) {
+  const router = useRouter();
+  const pathname = usePathname();
   const { user, switchAccount, t } = useApp();
-  const [accounts, setAccounts] = useState<UserSummary[]>(cachedAccounts || []);
+  const [accounts, setAccounts] = useState<UserSummary[]>(() => {
+    const stored = readStoredAccounts();
+    if (stored) return stored;
+    return user ? [user] : [];
+  });
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (!open) return;
-    if (!cachedAccounts) setLoading(true);
+    const stored = readStoredAccounts();
+    if (stored && stored.length > 0) {
+      setAccounts(stored);
+      setLoading(false);
+    } else if (user) {
+      setAccounts((prev) => (prev.length > 0 ? prev : [user]));
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     fetch("/api/auth/switch", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        const list = data?.accounts || [];
-        cachedAccounts = list;
-        setAccounts(list);
+        const list = (data?.accounts || []) as UserSummary[];
+        if (list.length > 0) {
+          cachedAccounts = list;
+          setAccounts(list);
+          try {
+            window.sessionStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(list));
+          } catch {
+            // ignore
+          }
+        }
       })
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, [open]);
+  }, [open, user]);
 
   useModalEffect(open, onClose);
 
@@ -93,7 +134,19 @@ export function AccountSwitcherModal({ open, onClose }: AccountSwitcherModalProp
                     type="button"
                     onClick={async () => {
                       if (!isCurrent) {
+                        const prevUsername = user?.username;
                         await switchAccount(acc.username);
+                        const wasOnProfile =
+                          Boolean(prevUsername && pathname === `/${prevUsername}`) ||
+                          (pathname !== "/" &&
+                            !pathname.startsWith("/direct") &&
+                            !pathname.startsWith("/explore") &&
+                            !pathname.startsWith("/reels") &&
+                            !pathname.startsWith("/settings") &&
+                            !pathname.startsWith("/notifications"));
+                        if (wasOnProfile) {
+                          router.replace(`/${encodeURIComponent(acc.username)}`);
+                        }
                       }
                       onClose();
                     }}

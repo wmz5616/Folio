@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
+import { getUserPresence, touchUserPresence } from "@/lib/presence";
 import {
   getBidirectionalBlockedIds,
   handlePrismaRouteError,
@@ -41,6 +42,7 @@ export async function GET() {
                       avatarUrl: true,
                       isVerified: true,
                       settingsJson: true,
+                      updatedAt: true,
                     },
                   },
                 },
@@ -68,22 +70,7 @@ export async function GET() {
     ]);
 
     const settings = (me?.settingsJson || {}) as UserSettingsData;
-    // Touch current user's lastActiveAt (throttled to 60s)
-    const nowMs = Date.now();
-    const prevActiveMs = settings.lastActiveAt ? new Date(settings.lastActiveAt).getTime() : 0;
-    if (!prevActiveMs || nowMs - prevActiveMs > 60_000) {
-      prisma.user
-        .update({
-          where: { id: userId },
-          data: {
-            settingsJson: {
-              ...settings,
-              lastActiveAt: new Date(nowMs).toISOString(),
-            } as Prisma.InputJsonValue,
-          },
-        })
-        .catch(() => {});
-    }
+    void touchUserPresence(userId, settings);
     const followingSet = new Set(followingRows.map((f) => f.followingId));
     const acceptedSet = new Set<string>(
       Array.isArray(settings.acceptedConversationIds) ? settings.acceptedConversationIds : []
@@ -121,20 +108,15 @@ export async function GET() {
 
         const otherParticipants = conv.participants.filter((p) => p.userId !== userId);
         const otherUsers = otherParticipants.map((p) => {
-          const pSettings = (p.user.settingsJson || {}) as UserSettingsData;
-          const lastActiveAt =
-            typeof pSettings.lastActiveAt === "string" ? pSettings.lastActiveAt : null;
-          const isOnline = Boolean(
-            lastActiveAt && nowMs - new Date(lastActiveAt).getTime() < 5 * 60_000
-          );
+          const presence = getUserPresence(p.user.id, p.user.settingsJson, p.user.updatedAt);
           return {
             id: p.user.id,
             username: p.user.username,
             fullName: p.user.fullName,
             avatarUrl: p.user.avatarUrl,
             isVerified: p.user.isVerified,
-            isOnline,
-            lastActiveAt,
+            isOnline: presence.isOnline,
+            lastActiveAt: presence.lastActiveAt,
           };
         });
         const peerLastReadAt =

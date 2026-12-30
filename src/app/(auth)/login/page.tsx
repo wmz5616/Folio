@@ -32,13 +32,13 @@ export default function LoginPage() {
   const { refreshMe, t, locale } = useApp();
 
   const [savedAccounts, setSavedAccounts] = useState<UserSummary[]>([]);
+  const [accountsLoading, setAccountsLoading] = useState(true);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [mode, setMode] = useState<"saved" | "form">("form");
   const [manageOpen, setManageOpen] = useState(false);
 
   useModalEffect(manageOpen, () => setManageOpen(false));
 
-  const [isDesktop, setIsDesktop] = useState(false);
   const [showcase, setShowcase] = useState<{
     cards: string[];
     badgeAvatar: string;
@@ -55,28 +55,40 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    const mq = window.matchMedia("(min-width: 1024px)");
-    setIsDesktop(mq.matches);
-    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
+    try {
+      const cachedRaw = sessionStorage.getItem("folio-saved-accounts");
+      if (cachedRaw) {
+        const cached = JSON.parse(cachedRaw) as UserSummary[];
+        if (Array.isArray(cached) && cached.length > 0) {
+          setSavedAccounts(cached);
+          setMode("saved");
+          setAccountsLoading(false);
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
 
-  useEffect(() => {
     fetch("/api/auth/switch", { cache: "no-store" })
       .then((r) => r.json())
       .then((data) => {
         const list: UserSummary[] = data.accounts || [];
         setSavedAccounts(list);
+        try {
+          sessionStorage.setItem("folio-saved-accounts", JSON.stringify(list));
+        } catch {
+          // ignore
+        }
         if (list.length > 0) {
           setMode("saved");
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setAccountsLoading(false));
   }, []);
 
   useEffect(() => {
-    if (!isDesktop) return;
+    if (typeof window !== "undefined" && window.innerWidth < 1024) return;
     let cancelled = false;
     let prevParam = "";
     try {
@@ -117,7 +129,7 @@ export default function LoginPage() {
     return () => {
       cancelled = true;
     };
-  }, [isDesktop]);
+  }, []);
 
   const activeAccount = savedAccounts[selectedIndex] || savedAccounts[0] || null;
 
@@ -182,9 +194,8 @@ export default function LoginPage() {
     <div className="min-h-[100dvh] safe-pt safe-pb bg-[var(--ig-primary-bg)] text-[var(--ig-primary-text)] flex flex-col">
       {/* Official 2026 Split-Screen Main Area */}
       <div className="flex-1 flex flex-col lg:flex-row">
-        {/* Left Brand & Fanned Stories Showcase (Desktop lg+ only) */}
-        {isDesktop && (
-        <section className="flex flex-1 flex-col relative bg-[var(--ig-primary-bg)] px-10 xl:px-16 py-10 overflow-hidden select-none">
+        {/* Left Brand & Fanned Stories Showcase (Desktop lg+ only, pure CSS so SSR never shifts!) */}
+        <section className="hidden lg:flex flex-1 flex-col relative bg-[var(--ig-primary-bg)] px-10 xl:px-16 py-10 overflow-hidden select-none">
           {/* Top-left Official 2026 Gradient Camera Glyph */}
           <div className="shrink-0">
             <InstagramGradientIcon size={54} />
@@ -316,7 +327,6 @@ export default function LoginPage() {
             </div>
           </div>
         </section>
-        )}
 
         {/* Right Auth Panel (Official 2026 Elevated Surface) */}
         <section className="flex-1 lg:flex-none lg:w-[460px] xl:w-[560px] shrink-0 lg:border-l border-[var(--ig-separator)] bg-[var(--ig-primary-bg)] lg:bg-[var(--ig-elevated-bg)]/55 flex flex-col items-center justify-between lg:justify-center px-5 sm:px-12 pt-4 pb-6 lg:py-12 relative">
@@ -325,7 +335,14 @@ export default function LoginPage() {
             <LanguageSelect variant="sheet" />
           </div>
 
-          {mode === "saved" && activeAccount ? (
+          {accountsLoading ? (
+            <div className="w-full max-w-[380px] flex-1 lg:flex-none flex flex-col items-center justify-center gap-5">
+              <div className="w-[164px] h-[164px] rounded-full ig-skeleton" />
+              <div className="w-32 h-5 rounded ig-skeleton" />
+              <div className="w-full h-[44px] rounded-full ig-skeleton mt-2" />
+              <div className="w-full h-[44px] rounded-full ig-skeleton" />
+            </div>
+          ) : mode === "saved" && activeAccount ? (
             <div className="w-full max-w-[380px] flex-1 lg:flex-none flex flex-col items-center justify-center">
               {/* Mobile Brand Glyph */}
               <div className="lg:hidden mb-8">

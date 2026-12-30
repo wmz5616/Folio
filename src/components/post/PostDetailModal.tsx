@@ -7,11 +7,19 @@ import { useApp } from "@/context/AppContext";
 import { triggerHaptic } from "@/hooks/useMobileGestures";
 import { fmt } from "@/i18n";
 import { UserAvatar } from "@/components/common/UserAvatar";
+import { HiFiEmoji } from "@/components/common/HiFiEmoji";
+import {
+  HiFiEmojiInput,
+  type HiFiEmojiInputHandle,
+} from "@/components/common/HiFiEmojiInput";
 import { RichCaption } from "@/components/common/RichCaption";
 import { MediaCarousel } from "@/components/common/MediaCarousel";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { ReportModal } from "@/components/common/ReportModal";
-import { SaveToCollectionModal } from "@/components/common/SaveToCollectionModal";
+import {
+  SaveToCollectionModal,
+  checkHasCustomCollections,
+} from "@/components/common/SaveToCollectionModal";
 import { SettingsBackChevronIcon } from "@/components/icons/SettingsIcons";
 import {
   CloseIcon,
@@ -35,7 +43,7 @@ interface PostDetailModalProps {
 export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
   const router = useRouter();
   const pathname = usePathname();
-  const { user, isIOS, postModalCommentsOnly, openShareModal, bumpFeedVersion, t, locale } = useApp();
+  const { user, refreshMe, isIOS, postModalCommentsOnly, openShareModal, bumpFeedVersion, t, locale } = useApp();
   const [post, setPost] = useState<PostDTO | null>(null);
   const [comments, setComments] = useState<CommentDTO[]>([]);
   const [loading, setLoading] = useState(false);
@@ -173,8 +181,8 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
       );
     }
   };
-  const commentInputRef = useRef<HTMLInputElement>(null);
-  const mobileCommentInputRef = useRef<HTMLInputElement>(null);
+  const commentInputRef = useRef<HiFiEmojiInputHandle>(null);
+  const mobileCommentInputRef = useRef<HiFiEmojiInputHandle>(null);
   const prevPathRef = useRef(pathname);
   const heartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const likeAnimTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -370,8 +378,15 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
   const toggleBookmark = async () => {
     if (!user || !post) return;
     triggerHaptic(12);
-    setPost({ ...post, isBookmarked: !post.isBookmarked });
-    await fetch(`/api/posts/${post.id}/bookmark`, { method: "POST" });
+    const willSave = !post.isBookmarked;
+    setPost({ ...post, isBookmarked: willSave });
+    const res = await fetch(`/api/posts/${post.id}/bookmark`, { method: "POST" });
+    if (res.ok && willSave) {
+      const hasCustom = await checkHasCustomCollections();
+      if (hasCustom) {
+        setCollectionModalOpen(true);
+      }
+    }
   };
 
   const toggleCommentLike = async (commentId: string, parentId: string | null) => {
@@ -1338,9 +1353,9 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
                               setCommentText((prev) => `${prev}${em}`);
                               commentInputRef.current?.focus();
                             }}
-                            className="w-8 h-8 rounded-full hover:bg-[var(--ig-hover-bg)] text-[19px] flex items-center justify-center transition-transform active:scale-90"
+                            className="w-8 h-8 rounded-full hover:bg-[var(--ig-hover-bg)] flex items-center justify-center transition-transform active:scale-90"
                           >
-                            {em}
+                            <HiFiEmoji emoji={em} size={22} />
                           </button>
                         ))}
                       </div>
@@ -1372,14 +1387,21 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
                           </button>
                         </div>
                       )}
-                      <input
+                      <HiFiEmojiInput
                         ref={commentInputRef}
-                        type="text"
-                        name="modal-comment"
                         value={commentText}
-                        onChange={(e) => setCommentText(e.target.value)}
+                        onChange={setCommentText}
+                        onSubmit={() => {
+                          if (commentText.trim() && !submitting) {
+                            void submitComment({
+                              preventDefault: () => {},
+                            } as React.FormEvent);
+                          }
+                        }}
                         placeholder={t.postModal.addComment}
-                        className="w-full bg-transparent text-sm outline-none"
+                        emojiSize={19}
+                        className="text-sm py-1 text-[var(--ig-primary-text)]"
+                        placeholderClassName="text-sm"
                       />
                     </div>
                     <button
@@ -1420,13 +1442,37 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
             </button>
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
                 setPostMenuOpen(false);
-                setCollectionModalOpen(true);
+                if (!user || !post) return;
+                const curIds = Array.isArray(user.settingsJson?.favoriteAuthorIds)
+                  ? (user.settingsJson.favoriteAuthorIds as string[])
+                  : [];
+                const alreadyFav = curIds.includes(post.author.id);
+                const nextIds = alreadyFav
+                  ? curIds.filter((id) => id !== post.author.id)
+                  : Array.from(new Set([...curIds, post.author.id]));
+                flashCommentToast(
+                  alreadyFav ? t.feed.removedFromFavorites : t.feed.addedToFavorites
+                );
+                await fetch("/api/users/me", {
+                  method: "PATCH",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    settingsJson: {
+                      ...(user.settingsJson || {}),
+                      favoriteAuthorIds: nextIds,
+                    },
+                  }),
+                }).catch(() => {});
+                void refreshMe();
               }}
               className="w-full h-[48px] text-[14px] text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)]"
             >
-              {t.feed.addToFavorites}
+              {Array.isArray(user?.settingsJson?.favoriteAuthorIds) &&
+              (user.settingsJson.favoriteAuthorIds as string[]).includes(post.author.id)
+                ? t.feed.removeFromFavorites
+                : t.feed.addToFavorites}
             </button>
             <button
               type="button"
@@ -1862,9 +1908,9 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
                         setCommentText((prev) => prev + em);
                         mobileCommentInputRef.current?.focus();
                       }}
-                      className="text-[20px] leading-none p-1 active:scale-125 transition-transform"
+                      className="p-1 active:scale-125 transition-transform flex items-center justify-center"
                     >
-                      {em}
+                      <HiFiEmoji emoji={em} size={24} />
                     </button>
                   ))}
                 </div>
@@ -1883,13 +1929,21 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
                   )}
                   <div className="flex items-center gap-3">
                     <UserAvatar src={user?.avatarUrl || ""} alt={user?.username || ""} size={32} />
-                    <input
+                    <HiFiEmojiInput
                       ref={mobileCommentInputRef}
-                      type="text"
                       value={commentText}
-                      onChange={(e) => setCommentText(e.target.value)}
+                      onChange={setCommentText}
+                      onSubmit={() => {
+                        if (commentText.trim() && !submitting) {
+                          void submitComment({
+                            preventDefault: () => {},
+                          } as React.FormEvent);
+                        }
+                      }}
                       placeholder={t.postModal.addComment}
-                      className="flex-1 bg-transparent text-[14px] py-1.5 outline-none placeholder:text-[var(--ig-secondary-text)]"
+                      emojiSize={19}
+                      className="text-[14px] py-1.5 text-[var(--ig-primary-text)]"
+                      placeholderClassName="text-[14px]"
                     />
                     {commentText.trim().length > 0 && (
                       <button
