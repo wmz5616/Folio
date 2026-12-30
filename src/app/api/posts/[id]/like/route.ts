@@ -3,6 +3,7 @@ import { NotificationType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
 import { emitRealtimeEvent } from "@/lib/realtime";
+import { evaluateNotificationDelivery } from "@/lib/settings-enforcer";
 import { canAccessUserContent, handlePrismaRouteError } from "@/lib/security";
 
 export async function POST(
@@ -42,29 +43,34 @@ export async function POST(
       isLiked = true;
 
       if (post.authorId !== userId) {
-        const existingNotif = await prisma.notification.findFirst({
-          where: {
-            recipientId: post.authorId,
-            actorId: userId,
-            type: NotificationType.LIKE,
-            postId,
-          },
-          select: { id: true },
-        });
-        if (!existingNotif) {
-          const notif = await prisma.notification.create({
-            data: {
+        const delivery = await evaluateNotificationDelivery(post.authorId, "LIKE");
+        if (delivery.createRecord) {
+          const existingNotif = await prisma.notification.findFirst({
+            where: {
               recipientId: post.authorId,
               actorId: userId,
               type: NotificationType.LIKE,
               postId,
             },
+            select: { id: true },
           });
-          emitRealtimeEvent({
-            type: "notification",
-            recipientId: post.authorId,
-            payload: { id: notif.id, type: "LIKE", postId },
-          });
+          if (!existingNotif) {
+            const notif = await prisma.notification.create({
+              data: {
+                recipientId: post.authorId,
+                actorId: userId,
+                type: NotificationType.LIKE,
+                postId,
+              },
+            });
+            if (delivery.emitRealtime) {
+              emitRealtimeEvent({
+                type: "notification",
+                recipientId: post.authorId,
+                payload: { id: notif.id, type: "LIKE", postId },
+              });
+            }
+          }
         }
       }
     }

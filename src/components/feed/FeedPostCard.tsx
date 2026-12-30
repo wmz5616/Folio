@@ -10,9 +10,12 @@ import { UserAvatar } from "@/components/common/UserAvatar";
 import { RichCaption } from "@/components/common/RichCaption";
 import { MediaCarousel } from "@/components/common/MediaCarousel";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
+import { ReportModal } from "@/components/common/ReportModal";
+import { SaveToCollectionModal } from "@/components/common/SaveToCollectionModal";
 import {
   HeartIcon,
   CommentIcon,
+  RepostIcon,
   ShareIcon,
   BookmarkIcon,
   EllipsisIcon,
@@ -33,6 +36,8 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
 
   const [isLiked, setIsLiked] = useState(post.isLiked);
   const [likeCount, setLikeCount] = useState(post.likeCount);
+  const [isReposted, setIsReposted] = useState(Boolean(post.isReposted));
+  const [repostCount, setRepostCount] = useState(post.repostCount ?? 0);
   const [isBookmarked, setIsBookmarked] = useState(post.isBookmarked);
   const [isPinned, setIsPinned] = useState(Boolean(post.isPinned));
   const authorIsRequested = Boolean(
@@ -50,8 +55,10 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
   const [heartBurstId, setHeartBurstId] = useState(0);
   const [likeAnimating, setLikeAnimating] = useState(false);
   const [captionExpanded, setCaptionExpanded] = useState(false);
+  const [showTagsOverlay, setShowTagsOverlay] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [collectionModalOpen, setCollectionModalOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<"delete" | "edit" | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [noticeText, setNoticeText] = useState<string | null>(null);
@@ -211,6 +218,25 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
     }
   };
 
+  const toggleRepost = async () => {
+    if (requireLogin()) return;
+    triggerHaptic(12);
+    const prevReposted = isReposted;
+    const prevCount = repostCount;
+    const nextReposted = !prevReposted;
+    setIsReposted(nextReposted);
+    setRepostCount(Math.max(0, prevCount + (nextReposted ? 1 : -1)));
+    const res = await fetch(`/api/posts/${post.id}/repost`, { method: "POST" });
+    if (res.ok) {
+      const data = await res.json();
+      setIsReposted(Boolean(data.isReposted));
+      setRepostCount(Number(data.repostCount ?? 0));
+    } else {
+      setIsReposted(prevReposted);
+      setRepostCount(prevCount);
+    }
+  };
+
   const toggleBookmark = async () => {
     if (requireLogin()) return;
     triggerHaptic(10);
@@ -293,6 +319,30 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
     flashNotice(nextState ? t.feed.addedToFavorites : t.feed.removedFromFavorites);
   };
 
+  const handleHideAuthor = async () => {
+    if (requireLogin() || feedbackPending) return;
+    setOptionsOpen(false);
+    setFeedbackPending(true);
+    setHiddenByFeedback(true);
+    setShowUndoToast(true);
+    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+    undoTimerRef.current = setTimeout(() => {
+      undoTimerRef.current = null;
+      setShowUndoToast(false);
+      onDeleted?.(post.id);
+    }, 4500);
+    await fetch("/api/feedback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        postId: post.id,
+        authorId: post.author.id,
+        type: "SEE_LESS_AUTHOR",
+      }),
+    }).catch(() => {});
+    setFeedbackPending(false);
+  };
+
   const handleNotInterested = async () => {
     if (requireLogin() || feedbackPending) return;
     setOptionsOpen(false);
@@ -371,17 +421,41 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
       {/* Header */}
       <div className="flex items-center justify-between py-2.5 px-3 md:px-1">
         <div className="flex items-center gap-3 min-w-0">
-          <Link href={`/${encodeURIComponent(post.author.username)}`}>
-            <UserAvatar
-              src={post.author.avatarUrl}
-              alt={post.author.username}
-              size={32}
-              hasStory={post.author.hasActiveStory}
-              hasUnreadStory={post.author.hasUnreadStory}
-            />
-          </Link>
+          {post.collaborators && post.collaborators.length > 0 ? (
+            <div className="flex items-center -space-x-2 shrink-0">
+              <Link href={`/${encodeURIComponent(post.author.username)}`}>
+                <UserAvatar
+                  src={post.author.avatarUrl}
+                  alt={post.author.username}
+                  size={30}
+                  hasStory={post.author.hasActiveStory}
+                  hasUnreadStory={post.author.hasUnreadStory}
+                />
+              </Link>
+              <Link
+                href={`/${encodeURIComponent(post.collaborators[0].username)}`}
+                className="rounded-full ring-2 ring-[var(--ig-primary-bg)]"
+              >
+                <UserAvatar
+                  src={post.collaborators[0].avatarUrl}
+                  alt={post.collaborators[0].username}
+                  size={26}
+                />
+              </Link>
+            </div>
+          ) : (
+            <Link href={`/${encodeURIComponent(post.author.username)}`}>
+              <UserAvatar
+                src={post.author.avatarUrl}
+                alt={post.author.username}
+                size={32}
+                hasStory={post.author.hasActiveStory}
+                hasUnreadStory={post.author.hasUnreadStory}
+              />
+            </Link>
+          )}
           <div className="min-w-0">
-            <div className="flex items-center gap-1 text-[15px] leading-[18px]">
+            <div className="flex items-center gap-1 text-[15px] leading-[18px] flex-wrap">
               <Link
                 href={`/${encodeURIComponent(post.author.username)}`}
                 className="font-semibold hover:opacity-70 truncate"
@@ -390,6 +464,25 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
               </Link>
               {post.author.isVerified && (
                 <VerifiedBadgeIcon size={14} className="shrink-0" />
+              )}
+              {post.collaborators && post.collaborators.length > 0 && (
+                <>
+                  <span className="text-[var(--ig-secondary-text)] text-[13px]">&amp;</span>
+                  <Link
+                    href={`/${encodeURIComponent(post.collaborators[0].username)}`}
+                    className="font-semibold hover:opacity-70 truncate"
+                  >
+                    {post.collaborators[0].username}
+                  </Link>
+                  {post.collaborators[0].isVerified && (
+                    <VerifiedBadgeIcon size={14} className="shrink-0" />
+                  )}
+                  {post.collaborators.length > 1 && (
+                    <span className="text-[13px] text-[var(--ig-secondary-text)]">
+                      +{post.collaborators.length - 1}
+                    </span>
+                  )}
+                </>
               )}
               <span className="text-[var(--ig-secondary-text)] mx-0.5">•</span>
               <span className="text-[var(--ig-secondary-text)] shrink-0">
@@ -432,18 +525,17 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
           </button>
 
           {optionsOpen && (
-            <>
-              {/* Mobile Backdrop */}
-              <div
-                className="md:hidden fixed inset-0 z-[70] bg-black/60"
-                onClick={() => setOptionsOpen(false)}
-              />
+            <div
+              className="fixed inset-0 z-[75] bg-black/65 flex items-end md:items-center justify-center p-0 md:p-4 ig-backdrop-in"
+              onClick={() => setOptionsOpen(false)}
+            >
               <div
                 role="menu"
-                className="fixed md:absolute inset-x-0 bottom-0 md:inset-x-auto md:bottom-auto md:right-0 md:top-[36px] z-[75] md:z-40 w-full md:w-[282px] rounded-t-[20px] md:rounded-[16px] bg-[var(--ig-menu-bg)] p-2 pb-6 md:pb-2 text-left safe-pb"
-                style={{ boxShadow: "0 4px 20px rgba(0, 0, 0, 0.4)" }}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full md:w-[400px] rounded-t-[20px] md:rounded-[16px] bg-[var(--ig-menu-bg)] overflow-hidden divide-y divide-[var(--ig-separator)]/60 text-center safe-pb ig-sheet-up md:ig-modal-in"
+                style={{ boxShadow: "0 12px 36px rgba(0, 0, 0, 0.45)" }}
               >
-                <div className="md:hidden flex justify-center pt-1 pb-2">
+                <div className="md:hidden flex justify-center pt-2.5 pb-1.5 !border-0">
                   <span className="w-10 h-1 rounded-full bg-[var(--ig-secondary-text)]/40" />
                 </div>
                 {isAuthor ? (
@@ -461,14 +553,12 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
                           const nextPinned = Boolean(data.isPinned);
                           setIsPinned(nextPinned);
                           bumpFeedVersion();
-                          setNoticeText(
+                          flashNotice(
                             nextPinned ? t.profile.pinnedToast : t.profile.unpinnedToast
                           );
-                          if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
-                          noticeTimerRef.current = setTimeout(() => setNoticeText(null), 2000);
                         }
                       }}
-                      className="flex items-center w-full h-[50px] px-4 rounded-[8px] text-[15px] leading-[18px] font-medium text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
+                      className="flex items-center justify-center w-full h-[48px] px-4 text-[14px] font-medium text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
                     >
                       {isPinned ? t.profile.unpinFromProfile : t.profile.pinToProfile}
                     </button>
@@ -479,7 +569,7 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
                         setOptionsOpen(false);
                         setConfirmAction("edit");
                       }}
-                      className="flex items-center w-full h-[50px] px-4 rounded-[8px] text-[15px] leading-[18px] font-medium text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
+                      className="flex items-center justify-center w-full h-[48px] px-4 text-[14px] font-medium text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
                     >
                       {t.auth.editPost}
                     </button>
@@ -490,7 +580,7 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
                         setOptionsOpen(false);
                         setConfirmAction("delete");
                       }}
-                      className="flex items-center w-full h-[50px] px-4 rounded-[8px] text-[15px] leading-[18px] font-semibold text-[var(--ig-destructive)] hover:bg-[var(--ig-hover-bg)] transition-colors"
+                      className="flex items-center justify-center w-full h-[48px] px-4 text-[14px] font-bold text-[var(--ig-destructive)] hover:bg-[var(--ig-hover-bg)] transition-colors"
                     >
                       {t.feed.delete}
                     </button>
@@ -504,7 +594,7 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
                         setOptionsOpen(false);
                         setReportOpen(true);
                       }}
-                      className="flex items-center w-full h-[50px] px-4 rounded-[8px] text-[15px] leading-[18px] font-semibold text-[var(--ig-destructive)] hover:bg-[var(--ig-hover-bg)] transition-colors"
+                      className="flex items-center justify-center w-full h-[48px] px-4 text-[14px] font-bold text-[var(--ig-destructive)] hover:bg-[var(--ig-hover-bg)] transition-colors"
                     >
                       {t.feed.report}
                     </button>
@@ -512,9 +602,17 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
                       type="button"
                       role="menuitem"
                       onClick={handleNotInterested}
-                      className="flex items-center w-full h-[50px] px-4 rounded-[8px] text-[15px] leading-[18px] text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
+                      className="flex items-center justify-center w-full h-[48px] px-4 text-[14px] text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
                     >
                       {t.feed.notInterested}
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleHideAuthor}
+                      className="flex items-center justify-center w-full h-[48px] px-4 text-[14px] text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
+                    >
+                      {locale.startsWith("zh") ? "隐藏此作者内容" : "Hide posts from this account"}
                     </button>
                     <button
                       type="button"
@@ -523,8 +621,8 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
                         toggleFollow();
                         setOptionsOpen(false);
                       }}
-                      className={`flex items-center w-full h-[50px] px-4 rounded-[8px] text-[15px] leading-[18px] hover:bg-[var(--ig-hover-bg)] transition-colors ${isFollowing
-                          ? "font-semibold text-[var(--ig-destructive)]"
+                      className={`flex items-center justify-center w-full h-[48px] px-4 text-[14px] hover:bg-[var(--ig-hover-bg)] transition-colors ${isFollowing
+                          ? "font-bold text-[var(--ig-destructive)]"
                           : isRequested
                             ? "font-semibold text-[var(--ig-secondary-text)]"
                             : "text-[var(--ig-primary-text)]"
@@ -539,10 +637,13 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
                     <button
                       type="button"
                       role="menuitem"
-                      onClick={handleToggleFavorite}
-                      className="flex items-center w-full h-[50px] px-4 rounded-[8px] text-[15px] leading-[18px] text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
+                      onClick={() => {
+                        setOptionsOpen(false);
+                        if (!requireLogin()) setCollectionModalOpen(true);
+                      }}
+                      className="flex items-center justify-center w-full h-[48px] px-4 text-[14px] text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
                     >
-                      {isBookmarked ? t.feed.removeFromFavorites : t.feed.addToFavorites}
+                      {t.feed.addToFavorites}
                     </button>
                   </>
                 )}
@@ -551,7 +652,7 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
                   href={`/${encodeURIComponent(post.author.username)}`}
                   onClick={() => setOptionsOpen(false)}
                   role="menuitem"
-                  className="flex items-center w-full h-[50px] px-4 rounded-[8px] text-[15px] leading-[18px] text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
+                  className="flex items-center justify-center w-full h-[48px] px-4 text-[14px] text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
                 >
                   {t.feed.aboutAccount}
                 </Link>
@@ -563,7 +664,7 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
                     setOptionsOpen(false);
                     openPostModal(post.id);
                   }}
-                  className="flex items-center w-full h-[50px] px-4 rounded-[8px] text-[15px] leading-[18px] text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
+                  className="flex items-center justify-center w-full h-[48px] px-4 text-[14px] text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
                 >
                   {t.feed.goToPost}
                 </button>
@@ -575,7 +676,7 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
                     setOptionsOpen(false);
                     if (!requireLogin()) openShareModal(post);
                   }}
-                  className="flex items-center w-full h-[50px] px-4 rounded-[8px] text-[15px] leading-[18px] text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
+                  className="flex items-center justify-center w-full h-[48px] px-4 text-[14px] text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
                 >
                   {t.feed.shareTo}
                 </button>
@@ -584,7 +685,7 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
                   type="button"
                   role="menuitem"
                   onClick={handleCopyLink}
-                  className="flex items-center w-full h-[50px] px-4 rounded-[8px] text-[15px] leading-[18px] text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
+                  className="flex items-center justify-center w-full h-[48px] px-4 text-[14px] text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
                 >
                   {t.feed.copyLink}
                 </button>
@@ -593,12 +694,21 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
                   type="button"
                   role="menuitem"
                   onClick={handleCopyEmbed}
-                  className="hidden md:flex items-center w-full h-[50px] px-4 rounded-[8px] text-[15px] leading-[18px] text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
+                  className="hidden md:flex items-center justify-center w-full h-[48px] px-4 text-[14px] text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
                 >
                   {t.feed.embed}
                 </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => setOptionsOpen(false)}
+                  className="flex items-center justify-center w-full h-[48px] px-4 text-[14px] text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
+                >
+                  {t.feed.cancel}
+                </button>
               </div>
-            </>
+            </div>
           )}
         </div>
       </div>
@@ -634,6 +744,39 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
                 />
               </div>
             </div>
+          )}
+
+          {post.taggedUsers && post.taggedUsers.length > 0 && (
+            <>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowTagsOverlay((s) => !s);
+                }}
+                aria-label={t.profile.tabTagged}
+                className="absolute bottom-3 left-3 z-20 w-7 h-7 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-black/85 active:scale-95 transition-transform"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M12 12c2.7 0 5-2.3 5-5s-2.3-5-5-5-5 2.3-5 5 2.3 5 5 5zm0 2c-3.3 0-10 1.7-10 5v3h20v-3c0-3.3-6.7-5-10-5z" />
+                </svg>
+              </button>
+              {showTagsOverlay &&
+                post.taggedUsers.map((tu) => (
+                  <Link
+                    key={tu.id}
+                    href={`/${encodeURIComponent(tu.username)}`}
+                    onClick={(e) => e.stopPropagation()}
+                    style={{
+                      left: `${Math.min(85, Math.max(15, tu.x ?? 50))}%`,
+                      top: `${Math.min(85, Math.max(15, tu.y ?? 50))}%`,
+                    }}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 z-20 px-2.5 py-1 rounded-[6px] bg-black/80 text-white text-[12px] font-semibold shadow-md hover:bg-black whitespace-nowrap"
+                  >
+                    @{tu.username}
+                  </Link>
+                ))}
+            </>
           )}
         </MediaCarousel>
       </div>
@@ -686,6 +829,20 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
               </span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={toggleRepost}
+            aria-label="Repost"
+            className={`flex items-center gap-1.5 hover:opacity-70 active:scale-90 transition-transform ${
+              isReposted ? "text-[#00ba7c]" : ""
+            }`}
+          >
+            <RepostIcon size={24} active={isReposted} />
+            <span className="text-[14px] leading-[18px] font-semibold">
+              {formatCount(repostCount, locale)}
+            </span>
+          </button>
 
           <button
             type="button"
@@ -790,41 +947,25 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
         </div>
       )}
 
-      {reportOpen && (
-        <div
-          className="fixed inset-0 z-[85] bg-black/60 flex items-end md:items-center justify-center p-0 md:p-4"
-          onClick={() => setReportOpen(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full md:max-w-[360px] rounded-t-[20px] md:rounded-[16px] bg-[var(--ig-elevated-bg)] text-[var(--ig-primary-text)] overflow-hidden shadow-2xl safe-pb divide-y divide-[var(--ig-separator)]"
-          >
-            <div className="py-3.5 px-4 text-center font-semibold text-[15px]">
-              {t.feed.reportTitle}
-            </div>
-            {[t.feed.reportSpam, t.feed.reportInappropriate, t.feed.reportFraud].map((reason) => (
-              <button
-                key={reason}
-                type="button"
-                onClick={() => {
-                  setReportOpen(false);
-                  flashNotice(t.feed.reportedNotice);
-                }}
-                className="w-full h-[48px] px-4 text-[14px] text-left hover:bg-[var(--ig-hover-bg)] transition-colors"
-              >
-                {reason}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => setReportOpen(false)}
-              className="w-full h-[48px] text-[14px] text-[var(--ig-secondary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
-            >
-              {t.feed.cancel}
-            </button>
-          </div>
-        </div>
-      )}
+      <ReportModal
+        open={reportOpen}
+        targetType="POST"
+        targetId={post.id}
+        targetUserId={post.author.id}
+        targetUsername={post.author.username}
+        onClose={() => setReportOpen(false)}
+        onReported={() => flashNotice(t.feed.reportedNotice)}
+      />
+
+      <SaveToCollectionModal
+        open={collectionModalOpen}
+        postId={post.id}
+        onClose={() => setCollectionModalOpen(false)}
+        onSaved={(colName) => {
+          setIsBookmarked(true);
+          flashNotice(`已保存到「${colName === "All Posts" ? "所有帖子" : colName}」`);
+        }}
+      />
 
       {noticeText && (
         <div className="fixed bottom-[calc(84px+env(safe-area-inset-bottom,0px))] md:bottom-6 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-[10px] bg-[var(--ig-menu-bg)] text-[var(--ig-primary-text)] text-[14px] font-medium shadow-lg border border-[var(--ig-subtle-border)]">

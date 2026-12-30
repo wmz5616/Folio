@@ -23,6 +23,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Image as ExpoImage } from "expo-image";
 import { Video, ResizeMode } from "expo-av";
 import * as Haptics from "expo-haptics";
+import { Ionicons } from "@expo/vector-icons";
 import Svg, { Path, Circle, Rect, Line } from "react-native-svg";
 import { apiFetch, resolveMediaUrl } from "@/lib/api";
 import { getLocalCache, setLocalCache } from "@/lib/cache";
@@ -53,8 +54,10 @@ interface PostItem {
   createdAt?: string;
   likeCount: number;
   commentCount: number;
+  repostCount?: number;
   shareCount?: number;
   isLiked: boolean;
+  isReposted?: boolean;
   isBookmarked: boolean;
   author: {
     id: string;
@@ -386,6 +389,7 @@ function FeedPostRow({
   isVisible,
   currentUserId,
   onToggleLike,
+  onToggleRepost,
   onToggleBookmark,
   onToggleFollow,
   onOpenShare,
@@ -395,6 +399,7 @@ function FeedPostRow({
   isVisible: boolean;
   currentUserId?: string;
   onToggleLike: (id: string, forceLike?: boolean) => void;
+  onToggleRepost: (id: string) => void;
   onToggleBookmark: (id: string) => void;
   onToggleFollow: (username: string) => void;
   onOpenShare: (post: PostItem) => void;
@@ -658,6 +663,24 @@ function FeedPostRow({
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.actionItem}
+            onPress={() => onToggleRepost(item.id)}
+          >
+            <Ionicons
+              name="repeat"
+              size={25}
+              color={item.isReposted ? "#00ba7c" : theme.text}
+            />
+            <Text
+              style={[
+                styles.actionCount,
+                { color: item.isReposted ? "#00ba7c" : theme.text },
+              ]}
+            >
+              {item.repostCount ?? 0}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.actionItem}
             onPress={() => onOpenShare(item)}
           >
             <ShareIcon size={24} color={theme.text} />
@@ -847,6 +870,51 @@ export default function HomeFeedScreen() {
         prev.map((p) =>
           p.id === postId
             ? { ...p, isLiked: snapshot.isLiked, likeCount: snapshot.likeCount }
+            : p
+        )
+      );
+    }
+  };
+
+  const toggleRepost = async (postId: string) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => { });
+    const snapshot = posts.find((p) => p.id === postId);
+    if (!snapshot) return;
+    const prevReposted = Boolean(snapshot.isReposted);
+    const prevCount = snapshot.repostCount ?? 0;
+    const nextReposted = !prevReposted;
+    setPosts((prev) =>
+      prev.map((p) =>
+        p.id === postId
+          ? {
+              ...p,
+              isReposted: nextReposted,
+              repostCount: Math.max(0, prevCount + (nextReposted ? 1 : -1)),
+            }
+          : p
+      )
+    );
+    const { ok, data } = await apiFetch<{ isReposted?: boolean; repostCount?: number }>(
+      `/api/posts/${postId}/repost`,
+      { method: "POST" }
+    );
+    if (ok && typeof data.isReposted === "boolean") {
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === postId
+            ? {
+                ...p,
+                isReposted: data.isReposted,
+                repostCount: Number(data.repostCount ?? 0),
+              }
+            : p
+        )
+      );
+    } else if (!ok) {
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === postId
+            ? { ...p, isReposted: prevReposted, repostCount: prevCount }
             : p
         )
       );
@@ -1127,6 +1195,7 @@ export default function HomeFeedScreen() {
             isVisible={visiblePostId === item.id}
             currentUserId={user?.id}
             onToggleLike={toggleLike}
+            onToggleRepost={toggleRepost}
             onToggleBookmark={toggleBookmark}
             onToggleFollow={toggleFollow}
             onOpenShare={(post) => setSharePost(post)}

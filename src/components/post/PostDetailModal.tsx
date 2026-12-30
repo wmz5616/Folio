@@ -10,11 +10,14 @@ import { UserAvatar } from "@/components/common/UserAvatar";
 import { RichCaption } from "@/components/common/RichCaption";
 import { MediaCarousel } from "@/components/common/MediaCarousel";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
+import { ReportModal } from "@/components/common/ReportModal";
+import { SaveToCollectionModal } from "@/components/common/SaveToCollectionModal";
 import { SettingsBackChevronIcon } from "@/components/icons/SettingsIcons";
 import {
   CloseIcon,
   HeartIcon,
   CommentIcon,
+  RepostIcon,
   ShareIcon,
   BookmarkIcon,
   VerifiedBadgeIcon,
@@ -61,8 +64,63 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [actionComment, setActionComment] = useState<{ comment: CommentDTO; parentId: string | null } | null>(null);
   const [confirmDeleteCommentId, setConfirmDeleteCommentId] = useState<string | null>(null);
-  const [translatedIds, setTranslatedIds] = useState<Record<string, boolean>>({});
+  const [reportCommentTarget, setReportCommentTarget] = useState<CommentDTO | null>(null);
+  const [postMenuOpen, setPostMenuOpen] = useState(false);
+  const [postReportOpen, setPostReportOpen] = useState(false);
+  const [collectionModalOpen, setCollectionModalOpen] = useState(false);
+  const [desktopEmojiOpen, setDesktopEmojiOpen] = useState(false);
+  const [commentSort, setCommentSort] = useState<"top" | "newest">("top");
+  const [translations, setTranslations] = useState<
+    Record<string, { text: string; show: boolean; loading?: boolean }>
+  >({});
   const [commentToast, setCommentToast] = useState<string | null>(null);
+
+  const handleToggleTranslateComment = async (commentId: string, originalText: string) => {
+    const existing = translations[commentId];
+    if (existing?.loading) return;
+    if (existing?.text) {
+      setTranslations((prev) => ({
+        ...prev,
+        [commentId]: { ...prev[commentId], show: !prev[commentId].show },
+      }));
+      return;
+    }
+    setTranslations((prev) => ({
+      ...prev,
+      [commentId]: { text: "", show: false, loading: true },
+    }));
+    try {
+      const res = await fetch("/api/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: originalText, targetLang: locale }),
+      });
+      if (!res.ok) {
+        setTranslations((prev) => {
+          const next = { ...prev };
+          delete next[commentId];
+          return next;
+        });
+        flashCommentToast(t.feed.loading);
+        return;
+      }
+      const data = await res.json();
+      setTranslations((prev) => ({
+        ...prev,
+        [commentId]: {
+          text: typeof data.translatedText === "string" ? data.translatedText : originalText,
+          show: true,
+          loading: false,
+        },
+      }));
+    } catch {
+      setTranslations((prev) => {
+        const next = { ...prev };
+        delete next[commentId];
+        return next;
+      });
+    }
+  };
   const [postPinned, setPostPinned] = useState(false);
 
   const handleTogglePinPost = async () => {
@@ -230,6 +288,45 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
     if (res.ok) {
       const data = await res.json();
       setPost((p) => (p ? { ...p, isLiked: data.isLiked, likeCount: data.likeCount } : null));
+    }
+  };
+
+  const toggleRepost = async () => {
+    if (!user) {
+      onClose();
+      router.push("/login");
+      return;
+    }
+    if (!post) return;
+    triggerHaptic(12);
+    const prevReposted = Boolean(post.isReposted);
+    const prevCount = post.repostCount ?? 0;
+    const nextReposted = !prevReposted;
+    setPost((p) =>
+      p
+        ? {
+            ...p,
+            isReposted: nextReposted,
+            repostCount: Math.max(0, prevCount + (nextReposted ? 1 : -1)),
+          }
+        : null
+    );
+    const res = await fetch(`/api/posts/${post.id}/repost`, { method: "POST" });
+    if (res.ok) {
+      const data = await res.json();
+      setPost((p) =>
+        p
+          ? {
+              ...p,
+              isReposted: Boolean(data.isReposted),
+              repostCount: Number(data.repostCount ?? 0),
+            }
+          : null
+      );
+    } else {
+      setPost((p) =>
+        p ? { ...p, isReposted: prevReposted, repostCount: prevCount } : null
+      );
     }
   };
 
@@ -579,7 +676,7 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
               ) : (
                 <button
                   type="button"
-                  onClick={() => openShareModal(post)}
+                  onClick={() => setPostMenuOpen(true)}
                   aria-label={t.feed.more}
                   className="p-1 text-[var(--ig-primary-text)] active:opacity-60"
                 >
@@ -660,10 +757,29 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
 
                 <button
                   type="button"
+                  onClick={toggleRepost}
+                  aria-label="Repost"
+                  className={`flex items-center gap-1.5 active:scale-90 transition-transform ${
+                    post.isReposted ? "text-[#00ba7c]" : ""
+                  }`}
+                >
+                  <RepostIcon size={24} active={Boolean(post.isReposted)} />
+                  <span className="text-[14px] font-semibold">
+                    {formatCount(post.repostCount ?? 0, locale)}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => openShareModal(post)}
-                  className="flex items-center active:opacity-60"
+                  className="flex items-center gap-1.5 active:opacity-60"
                 >
                   <ShareIcon size={24} />
+                  {(post.shareCount ?? 0) > 0 && (
+                    <span className="text-[14px] font-semibold">
+                      {formatCount(post.shareCount ?? 0, locale)}
+                    </span>
+                  )}
                 </button>
               </div>
 
@@ -895,7 +1011,12 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
                         </button>
                       </>
                     ) : (
-                      <button type="button" className="p-1 hover:opacity-65">
+                      <button
+                        type="button"
+                        onClick={() => setPostMenuOpen(true)}
+                        aria-label={t.feed.more}
+                        className="p-1 hover:opacity-65"
+                      >
                         <EllipsisIcon size={24} />
                       </button>
                     )}
@@ -932,12 +1053,51 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
                     </div>
                   )}
 
+                  {comments.length > 1 && (
+                    <div className="flex items-center justify-between pt-1 border-t border-[var(--ig-separator)]/40">
+                      <span className="text-[12px] text-[var(--ig-secondary-text)] font-medium">
+                        {locale.startsWith("zh") ? "评论排序" : "Sort by"}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {(["top", "newest"] as const).map((modeKey) => (
+                          <button
+                            key={modeKey}
+                            type="button"
+                            onClick={() => setCommentSort(modeKey)}
+                            className={`px-2.5 py-0.5 rounded-full text-[12px] font-semibold transition-colors ${
+                              commentSort === modeKey
+                                ? "bg-[var(--ig-primary-text)] text-[var(--ig-primary-bg)]"
+                                : "bg-[var(--ig-secondary-bg)] text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)]"
+                            }`}
+                          >
+                            {modeKey === "top"
+                              ? locale.startsWith("zh")
+                                ? "最热"
+                                : "Top"
+                              : locale.startsWith("zh")
+                              ? "最新"
+                              : "Newest"}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {comments.length === 0 ? (
                     <div className="text-center py-10 text-sm text-[var(--ig-secondary-text)]">
                       {t.postModal.noComments}
                     </div>
                   ) : (
-                    comments.map((c) => (
+                    [...comments]
+                      .sort((a, b) => {
+                        const pinDiff = Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned));
+                        if (pinDiff !== 0) return pinDiff;
+                        if (commentSort === "top") {
+                          return (b.likeCount - a.likeCount) || (new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+                        }
+                        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+                      })
+                      .map((c) => (
                       <div key={c.id} className="space-y-3">
                         <div className="flex items-start gap-3 group">
                           <Link
@@ -960,7 +1120,13 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
                                 <span>{c.author.username}</span>
                                 {c.author.isVerified && <VerifiedBadgeIcon size={13} />}
                               </Link>
-                              <RichCaption text={c.content} />
+                              <RichCaption
+                                text={
+                                  translations[c.id]?.show && translations[c.id]?.text
+                                    ? translations[c.id].text
+                                    : c.content
+                                }
+                              />
                             </div>
                             <div className="flex items-center gap-3 mt-1.5 text-xs text-[var(--ig-secondary-text)]">
                               <span>{formatRelativeTime(c.createdAt, locale)}</span>
@@ -983,15 +1149,25 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
                               >
                                 {t.postModal.reply}
                               </button>
-                              {(user?.id === c.author.id || user?.id === post.author.id) && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteComment(c.id)}
-                                  className="font-semibold text-[var(--ig-destructive)] hover:opacity-75"
-                                >
-                                  {t.postModal.delete}
-                                </button>
-                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleToggleTranslateComment(c.id, c.content)}
+                                className="font-semibold hover:text-[var(--ig-primary-text)]"
+                              >
+                                {translations[c.id]?.loading
+                                  ? t.feed.loading
+                                  : translations[c.id]?.show
+                                  ? t.commentActions.seeOriginal
+                                  : t.commentActions.seeTranslation}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setActionComment({ comment: c, parentId: null })}
+                                aria-label={t.feed.more}
+                                className="opacity-60 group-hover:opacity-100 hover:text-[var(--ig-primary-text)] px-1"
+                              >
+                                •••
+                              </button>
                             </div>
                           </div>
                           <button
@@ -1040,7 +1216,11 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
                                       >
                                         {r.author.username}
                                       </Link>
-                                      <span>{r.content}</span>
+                                      <span>
+                                        {translations[r.id]?.show && translations[r.id]?.text
+                                          ? translations[r.id].text
+                                          : r.content}
+                                      </span>
                                       <div className="flex items-center gap-3 mt-1 text-xs text-[var(--ig-secondary-text)]">
                                         <span>{formatRelativeTime(r.createdAt, locale)}</span>
                                         {r.likeCount > 0 && (
@@ -1052,6 +1232,17 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
                                               })}
                                           </span>
                                         )}
+                                        <button
+                                          type="button"
+                                          onClick={() => handleToggleTranslateComment(r.id, r.content)}
+                                          className="font-semibold hover:text-[var(--ig-primary-text)]"
+                                        >
+                                          {translations[r.id]?.loading
+                                            ? t.feed.loading
+                                            : translations[r.id]?.show
+                                            ? t.commentActions.seeOriginal
+                                            : t.commentActions.seeTranslation}
+                                        </button>
                                       </div>
                                     </div>
                                     <button
@@ -1093,6 +1284,19 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
                       </button>
                       <button
                         type="button"
+                        onClick={toggleRepost}
+                        aria-label="Repost"
+                        className={`flex items-center gap-1 hover:opacity-60 active:scale-90 transition-transform ${
+                          post.isReposted ? "text-[#00ba7c]" : ""
+                        }`}
+                      >
+                        <RepostIcon size={24} active={Boolean(post.isReposted)} />
+                        <span className="text-[13px] font-semibold">
+                          {formatCount(post.repostCount ?? 0, locale)}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           openShareModal(post);
@@ -1123,11 +1327,36 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
                 </div>
 
                 {!post.disableComments && (
-                  <form
-                    onSubmit={submitComment}
-                    className="border-t border-[var(--ig-separator)] px-4 py-3 flex items-center gap-3"
-                  >
-                    <EmojiIcon size={22} className="text-[var(--ig-secondary-text)] shrink-0" />
+                  <div>
+                    {desktopEmojiOpen && (
+                      <div className="border-t border-[var(--ig-separator)] px-4 py-2 flex items-center justify-between gap-1 bg-[var(--ig-primary-bg)]">
+                        {["❤️", "🙌", "🔥", "👏", "😢", "😍", "😮", "😂", "✨", "🫶"].map((em) => (
+                          <button
+                            key={em}
+                            type="button"
+                            onClick={() => {
+                              setCommentText((prev) => `${prev}${em}`);
+                              commentInputRef.current?.focus();
+                            }}
+                            className="w-8 h-8 rounded-full hover:bg-[var(--ig-hover-bg)] text-[19px] flex items-center justify-center transition-transform active:scale-90"
+                          >
+                            {em}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <form
+                      onSubmit={submitComment}
+                      className="border-t border-[var(--ig-separator)] px-4 py-3 flex items-center gap-3"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setDesktopEmojiOpen((o) => !o)}
+                        aria-label="Emoji"
+                        className="text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)] shrink-0 active:scale-90 transition-transform"
+                      >
+                        <EmojiIcon size={22} />
+                      </button>
                     <div className="flex-1 min-w-0">
                       {replyTarget && (
                         <div className="flex items-center justify-between text-xs text-[var(--ig-secondary-text)] mb-1">
@@ -1161,12 +1390,108 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
                       {t.postModal.post}
                     </button>
                   </form>
+                  </div>
                 )}
               </div>
             </>
           )}
         </div>
       </div>
+
+      {/* Post Options Modal (Desktop Centered / Mobile Sheet) */}
+      {postMenuOpen && post && (
+        <div
+          className="fixed inset-0 z-[80] bg-black/65 flex items-end md:items-center justify-center p-0 md:p-4"
+          onClick={() => setPostMenuOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full md:w-[400px] rounded-t-[20px] md:rounded-[16px] bg-[var(--ig-menu-bg)] overflow-hidden divide-y divide-[var(--ig-separator)]/60 text-center safe-pb"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setPostMenuOpen(false);
+                setPostReportOpen(true);
+              }}
+              className="w-full h-[48px] text-[14px] font-bold text-[var(--ig-destructive)] hover:bg-[var(--ig-hover-bg)]"
+            >
+              {t.feed.report}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPostMenuOpen(false);
+                setCollectionModalOpen(true);
+              }}
+              className="w-full h-[48px] text-[14px] text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)]"
+            >
+              {t.feed.addToFavorites}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPostMenuOpen(false);
+                openShareModal(post);
+              }}
+              className="w-full h-[48px] text-[14px] text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)]"
+            >
+              {t.feed.shareTo}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(`${window.location.origin}/p/${post.id}`);
+                setPostMenuOpen(false);
+                flashCommentToast(t.feed.linkCopied);
+              }}
+              className="w-full h-[48px] text-[14px] text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)]"
+            >
+              {t.feed.copyLink}
+            </button>
+            <Link
+              href={`/${encodeURIComponent(post.author.username)}`}
+              onClick={() => {
+                setPostMenuOpen(false);
+                onClose();
+              }}
+              className="flex items-center justify-center w-full h-[48px] text-[14px] text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)]"
+            >
+              {t.feed.aboutAccount}
+            </Link>
+            <button
+              type="button"
+              onClick={() => setPostMenuOpen(false)}
+              className="w-full h-[48px] text-[14px] text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)]"
+            >
+              {t.feed.cancel}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {post && (
+        <>
+          <ReportModal
+            open={postReportOpen}
+            targetType={post.type === "REEL" ? "REEL" : "POST"}
+            targetId={post.id}
+            targetUserId={post.author.id}
+            targetUsername={post.author.username}
+            onClose={() => setPostReportOpen(false)}
+            onReported={() => flashCommentToast(t.feed.reportedNotice)}
+          />
+          <SaveToCollectionModal
+            open={collectionModalOpen}
+            postId={post.id}
+            onClose={() => setCollectionModalOpen(false)}
+            onSaved={(colName) => {
+              setPost((p) => (p ? { ...p, isBookmarked: true } : null));
+              flashCommentToast(`已保存到「${colName === "All Posts" ? "所有帖子" : colName}」`);
+            }}
+          />
+        </>
+      )}
 
       {/* Responsive Edit Post Modal (Desktop Dialog + Mobile Sheet) */}
       {editOpen && post && (
@@ -1361,13 +1686,14 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
                           )}
                         </div>
                         <div className="break-words mt-0.5">
-                          <RichCaption text={c.content} />
+                          <RichCaption
+                            text={
+                              translations[c.id]?.show && translations[c.id]?.text
+                                ? translations[c.id].text
+                                : c.content
+                            }
+                          />
                         </div>
-                        {translatedIds[c.id] && (
-                          <div className="mt-1 text-[12px] text-[var(--ig-secondary-text)] italic">
-                            {t.commentActions.translatedHint}
-                          </div>
-                        )}
                         <div className="flex items-center gap-4 mt-1.5 text-[12px] text-[var(--ig-secondary-text)]">
                           {c.likeCount > 0 && (
                             <span className="font-semibold">
@@ -1386,6 +1712,17 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
                             className="font-semibold"
                           >
                             {t.postModal.reply}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleTranslateComment(c.id, c.content)}
+                            className="font-semibold"
+                          >
+                            {translations[c.id]?.loading
+                              ? t.feed.loading
+                              : translations[c.id]?.show
+                              ? t.commentActions.seeOriginal
+                              : t.commentActions.seeTranslation}
                           </button>
                           <button
                             type="button"
@@ -1451,13 +1788,14 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
                                     >
                                       {r.author.username}
                                     </Link>
-                                    <RichCaption text={r.content} />
+                                    <RichCaption
+                                      text={
+                                        translations[r.id]?.show && translations[r.id]?.text
+                                          ? translations[r.id].text
+                                          : r.content
+                                      }
+                                    />
                                   </div>
-                                  {translatedIds[r.id] && (
-                                    <div className="mt-1 text-[12px] text-[var(--ig-secondary-text)] italic">
-                                      {t.commentActions.translatedHint}
-                                    </div>
-                                  )}
                                   <div className="flex items-center gap-3.5 mt-1 text-[12px] text-[var(--ig-secondary-text)]">
                                     <span>{formatRelativeTime(r.createdAt, locale)}</span>
                                     {r.likeCount > 0 && (
@@ -1467,6 +1805,17 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
                                           : fmt(t.postModal.likeMany, { count: formatCount(r.likeCount, locale) })}
                                       </span>
                                     )}
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleTranslateComment(r.id, r.content)}
+                                      className="font-semibold"
+                                    >
+                                      {translations[r.id]?.loading
+                                        ? t.feed.loading
+                                        : translations[r.id]?.show
+                                        ? t.commentActions.seeOriginal
+                                        : t.commentActions.seeTranslation}
+                                    </button>
                                     <button
                                       type="button"
                                       onClick={() => {
@@ -1587,21 +1936,22 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
             <button
               type="button"
               onClick={() => {
-                const cid = actionComment.comment.id;
-                setTranslatedIds((prev) => ({ ...prev, [cid]: !prev[cid] }));
+                const target = actionComment.comment;
                 setActionComment(null);
+                void handleToggleTranslateComment(target.id, target.content);
               }}
               className="w-full h-[50px] text-[15px] font-medium hover:bg-[var(--ig-hover-bg)] transition-colors"
             >
-              {translatedIds[actionComment.comment.id]
+              {translations[actionComment.comment.id]?.show
                 ? t.commentActions.seeOriginal
                 : t.commentActions.seeTranslation}
             </button>
             <button
               type="button"
               onClick={() => {
+                const target = actionComment.comment;
                 setActionComment(null);
-                flashCommentToast(t.commentActions.reportedToast);
+                setReportCommentTarget(target);
               }}
               className="w-full h-[50px] text-[15px] font-medium text-[var(--ig-destructive)] hover:bg-[var(--ig-hover-bg)] transition-colors"
             >
@@ -1643,6 +1993,16 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
           setConfirmDeleteCommentId(null);
         }}
         onCancel={() => setConfirmDeleteCommentId(null)}
+      />
+
+      <ReportModal
+        open={Boolean(reportCommentTarget)}
+        targetType="COMMENT"
+        targetId={reportCommentTarget?.id || ""}
+        targetUserId={reportCommentTarget?.author.id}
+        targetUsername={reportCommentTarget?.author.username}
+        onClose={() => setReportCommentTarget(null)}
+        onReported={() => flashCommentToast(t.commentActions.reportedToast)}
       />
 
       {commentToast && (

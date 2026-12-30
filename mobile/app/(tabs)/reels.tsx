@@ -36,8 +36,10 @@ interface ReelItem {
   caption: string | null;
   likeCount: number;
   commentCount: number;
+  repostCount?: number;
   shareCount?: number;
   isLiked: boolean;
+  isReposted?: boolean;
   isBookmarked: boolean;
   author: {
     id: string;
@@ -189,6 +191,38 @@ export default function ReelsScreen() {
       })
     );
     await apiFetch(`/api/posts/${id}/like`, { method: "POST" });
+  };
+
+  const toggleRepost = async (id: string) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setReels((prev) =>
+      prev.map((r) => {
+        if (r.id !== id) return r;
+        const nextReposted = !r.isReposted;
+        return {
+          ...r,
+          isReposted: nextReposted,
+          repostCount: Math.max(0, (r.repostCount ?? 0) + (nextReposted ? 1 : -1)),
+        };
+      })
+    );
+    const { ok, data } = await apiFetch<{ isReposted?: boolean; repostCount?: number }>(
+      `/api/posts/${id}/repost`,
+      { method: "POST" }
+    );
+    if (ok && typeof data.isReposted === "boolean") {
+      setReels((prev) =>
+        prev.map((r) =>
+          r.id === id
+            ? {
+                ...r,
+                isReposted: data.isReposted,
+                repostCount: Number(data.repostCount ?? 0),
+              }
+            : r
+        )
+      );
+    }
   };
 
   const toggleBookmark = async (id: string) => {
@@ -474,7 +508,7 @@ export default function ReelsScreen() {
                 ) : null}
                 <TouchableOpacity
                   activeOpacity={0.8}
-                  onPress={() => router.push("/(tabs)/create")}
+                  onPress={() => router.push("/(tabs)/create?mode=reels")}
                   style={styles.muteBtn}
                 >
                   <Ionicons name="camera-outline" size={18} color="#ffffff" />
@@ -516,6 +550,21 @@ export default function ReelsScreen() {
               >
                 <Ionicons name="chatbubble-outline" size={28} color="#ffffff" />
                 <Text style={styles.countText}>{item.commentCount}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.iconBtn} onPress={() => toggleRepost(item.id)}>
+                <Ionicons
+                  name="repeat"
+                  size={29}
+                  color={item.isReposted ? "#00ba7c" : "#ffffff"}
+                />
+                <Text
+                  style={[
+                    styles.countText,
+                    item.isReposted ? { color: "#00ba7c" } : null,
+                  ]}
+                >
+                  {item.repostCount ?? 0}
+                </Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.iconBtn} onPress={() => toggleBookmark(item.id)}>
                 <Ionicons

@@ -9,6 +9,7 @@ import {
   handlePrismaRouteError,
   readJsonBody,
 } from "@/lib/security";
+import { isPostPubliclyVisible } from "@/lib/post-visibility";
 
 const patchPostSchema = z.object({
   caption: z.string().max(2200).optional(),
@@ -24,11 +25,14 @@ export async function GET(
   try {
     const { id } = await context.params;
     const currentUserId = await getCurrentUserId();
-    const raw = await prisma.post.findUnique({
+    const raw = (await prisma.post.findUnique({
       where: { id },
-      select: { id: true, authorId: true },
-    });
+      select: { id: true, authorId: true, status: true, scheduledAt: true } as never,
+    })) as { id: string; authorId: string; status?: string; scheduledAt?: Date | null } | null;
     if (!raw) {
+      return NextResponse.json({ error: "Post not found" }, { status: 404 });
+    }
+    if (raw.authorId !== currentUserId && !isPostPubliclyVisible(raw)) {
       return NextResponse.json({ error: "Post not found" }, { status: 404 });
     }
     const access = await canAccessUserContent(currentUserId, raw.authorId);

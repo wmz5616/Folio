@@ -47,7 +47,11 @@ interface PostDetail {
   location: string | null;
   createdAt?: string;
   likeCount: number;
+  commentCount?: number;
+  repostCount?: number;
+  shareCount?: number;
   isLiked: boolean;
+  isReposted?: boolean;
   isBookmarked: boolean;
   author: { id: string; username: string; avatarUrl: string; isVerified?: boolean };
   media: Array<{
@@ -107,6 +111,7 @@ export default function PostDetailScreen() {
   const { width: W } = useWindowDimensions();
   const [post, setPost] = useState<PostDetail | null>(null);
   const [comments, setComments] = useState<CommentRow[]>([]);
+  const [commentSort, setCommentSort] = useState<"top" | "newest">("top");
   const [refreshing, setRefreshing] = useState(false);
   const [draft, setDraft] = useState("");
   const [replyTarget, setReplyTarget] = useState<{ parentId: string; username: string } | null>(null);
@@ -168,17 +173,53 @@ export default function PostDetailScreen() {
   const toggleLike = async (forceLike = false) => {
     if (!post) return;
     if (forceLike && post.isLiked) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => { });
+    setPost((p) =>
+      p
+        ? {
+          ...p,
+          isLiked: !p.isLiked,
+          likeCount: Math.max(0, p.likeCount + (p.isLiked ? -1 : 1)),
+        }
+        : null
+    );
+    await apiFetch(`/api/posts/${post.id}/like`, { method: "POST" });
+  };
+
+  const toggleRepost = async () => {
+    if (!post) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    const prevReposted = Boolean(post.isReposted);
+    const prevCount = post.repostCount ?? 0;
+    const nextReposted = !prevReposted;
     setPost((p) =>
       p
         ? {
             ...p,
-            isLiked: !p.isLiked,
-            likeCount: Math.max(0, p.likeCount + (p.isLiked ? -1 : 1)),
+            isReposted: nextReposted,
+            repostCount: Math.max(0, prevCount + (nextReposted ? 1 : -1)),
           }
         : null
     );
-    await apiFetch(`/api/posts/${post.id}/like`, { method: "POST" });
+    const { ok, data } = await apiFetch<{ isReposted?: boolean; repostCount?: number }>(
+      `/api/posts/${post.id}/repost`,
+      { method: "POST" }
+    );
+    if (ok && typeof data.isReposted === "boolean") {
+      setPost((p) =>
+        p
+          ? {
+              ...p,
+              isReposted: data.isReposted,
+              repostCount: Number(data.repostCount ?? 0),
+            }
+          : null
+      );
+    } else if (!ok) {
+      setPost((p) =>
+        p ? { ...p, isReposted: prevReposted, repostCount: prevCount } : null
+      );
+    }
   };
 
   const handleMediaPress = (isVideo: boolean) => {
@@ -229,17 +270,17 @@ export default function PostDetailScreen() {
       }
     );
     if (ok && data.comment) {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => { });
       const created = data.comment;
       if (activeReply) {
         setComments((prev) =>
           prev.map((c) =>
             c.id === activeReply.parentId
               ? {
-                  ...c,
-                  replyCount: (c.replyCount ?? c.replies?.length ?? 0) + 1,
-                  replies: [...(c.replies || []), created],
-                }
+                ...c,
+                replyCount: (c.replyCount ?? c.replies?.length ?? 0) + 1,
+                replies: [...(c.replies || []), created],
+              }
               : c
           )
         );
@@ -254,7 +295,7 @@ export default function PostDetailScreen() {
   };
 
   const toggleCommentLike = async (commentId: string) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => { });
     const updateRow = (c: CommentRow): CommentRow => {
       if (c.id === commentId) {
         return {
@@ -299,17 +340,17 @@ export default function PostDetailScreen() {
             method: "DELETE",
           });
           if (ok) {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => { });
             setComments((prev) =>
               prev
                 .filter((c) => c.id !== commentId)
                 .map((c) =>
                   c.replies && c.replies.some((r) => r.id === commentId)
                     ? {
-                        ...c,
-                        replyCount: Math.max(0, (c.replyCount ?? c.replies.length) - 1),
-                        replies: c.replies.filter((r) => r.id !== commentId),
-                      }
+                      ...c,
+                      replyCount: Math.max(0, (c.replyCount ?? c.replies.length) - 1),
+                      replies: c.replies.filter((r) => r.id !== commentId),
+                    }
                     : c
                 )
             );
@@ -340,7 +381,7 @@ export default function PostDetailScreen() {
 
   const toggleBookmark = async () => {
     if (!post) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => { });
     setPost((p) => (p ? { ...p, isBookmarked: !p.isBookmarked } : null));
     await apiFetch(`/api/posts/${post.id}/bookmark`, { method: "POST" });
   };
@@ -358,7 +399,7 @@ export default function PostDetailScreen() {
             method: "DELETE",
           });
           if (ok) {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => { });
             router.back();
           } else {
             Alert.alert(t.errorTitle, data.error || t.actionFailed);
@@ -374,8 +415,50 @@ export default function PostDetailScreen() {
   const isCurrentSlideVideo = activeMedia?.mediaType === "VIDEO";
   const relTime = formatRelativeTime(post?.createdAt, locale);
 
-  const [translatedIds, setTranslatedIds] = useState<Record<string, boolean>>({});
+  const [translations, setTranslations] = useState<
+    Record<string, { text: string; show: boolean; loading?: boolean }>
+  >({});
   const QUICK_EMOJIS = ["❤️", "🙌", "🔥", "👏", "😢", "😍", "😮", "😂"];
+
+  const handleToggleTranslate = async (commentId: string, originalText: string) => {
+    const existing = translations[commentId];
+    if (existing?.loading) return;
+    if (existing?.text) {
+      setTranslations((prev) => ({
+        ...prev,
+        [commentId]: { ...prev[commentId], show: !prev[commentId].show },
+      }));
+      return;
+    }
+    setTranslations((prev) => ({
+      ...prev,
+      [commentId]: { text: "", show: false, loading: true },
+    }));
+    try {
+      const { ok, data } = await apiFetch<{ translatedText?: string }>("/api/translate", {
+        method: "POST",
+        body: JSON.stringify({ text: originalText, targetLang: locale }),
+      });
+      if (!ok || !data.translatedText) {
+        setTranslations((prev) => {
+          const next = { ...prev };
+          delete next[commentId];
+          return next;
+        });
+        return;
+      }
+      setTranslations((prev) => ({
+        ...prev,
+        [commentId]: { text: data.translatedText!, show: true, loading: false },
+      }));
+    } catch {
+      setTranslations((prev) => {
+        const next = { ...prev };
+        delete next[commentId];
+        return next;
+      });
+    }
+  };
 
   const togglePinComment = async (commentId: string) => {
     const { ok, data } = await apiFetch<{ isPinned?: boolean }>(
@@ -383,7 +466,7 @@ export default function PostDetailScreen() {
       { method: "PATCH" }
     );
     if (ok) {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => { });
       setComments((prev) =>
         prev
           .map((c) => (c.id === commentId ? { ...c, isPinned: Boolean(data.isPinned) } : c))
@@ -393,7 +476,7 @@ export default function PostDetailScreen() {
   };
 
   const openCommentActions = (comment: CommentRow, isReply: boolean) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => { });
     const isEn = locale === "en";
     const canDel = Boolean(user && (user.id === comment.author.id || isAuthor));
     const buttons: Array<{ text: string; style?: "cancel" | "destructive" | "default"; onPress?: () => void }> = [];
@@ -407,16 +490,42 @@ export default function PostDetailScreen() {
       });
     }
     buttons.push({
-      text: translatedIds[comment.id]
+      text: translations[comment.id]?.show
         ? isEn ? "See original" : "查看原文"
-        : isEn ? "Translate" : "翻译",
-      onPress: () =>
-        setTranslatedIds((prev) => ({ ...prev, [comment.id]: !prev[comment.id] })),
+        : isEn ? "See translation" : "查看翻译",
+      onPress: () => void handleToggleTranslate(comment.id, comment.content),
     });
     buttons.push({
       text: isEn ? "Report" : "举报",
-      onPress: () =>
-        Alert.alert(isEn ? "Reported" : "已举报", isEn ? "Thanks for letting us know." : "感谢反馈，我们已收到举报。"),
+      onPress: () => {
+        const submitReport = async (reason: string) => {
+          const { ok } = await apiFetch("/api/reports", {
+            method: "POST",
+            body: JSON.stringify({
+              targetType: "COMMENT",
+              targetId: comment.id,
+              reason,
+            }),
+          });
+          Alert.alert(
+            ok ? (isEn ? "Reported" : "已提交审核") : t.errorTitle,
+            ok
+              ? isEn
+                ? "Your report has been submitted for review."
+                : "我们已收到你的举报并提交审核。"
+              : t.actionFailed
+          );
+        };
+        Alert.alert(isEn ? "Report reason" : "选择举报原因", undefined, [
+          { text: isEn ? "Spam" : "垃圾信息或广告", onPress: () => void submitReport("SPAM") },
+          {
+            text: isEn ? "Inappropriate" : "不当或冒犯性内容",
+            onPress: () => void submitReport("INAPPROPRIATE"),
+          },
+          { text: isEn ? "Fraud" : "欺诈或误导信息", onPress: () => void submitReport("FRAUD") },
+          { text: t.cancel, style: "cancel" },
+        ]);
+      },
     });
     if (canDel) {
       buttons.push({
@@ -480,14 +589,14 @@ export default function PostDetailScreen() {
                 📌 {locale === "en" ? "Pinned " : "已置顶 "}
               </Text>
             ) : null}
-            <RichTokens text={comment.content} />
+            <RichTokens
+              text={
+                translations[comment.id]?.show && translations[comment.id]?.text
+                  ? translations[comment.id].text
+                  : comment.content
+              }
+            />
           </Text>
-
-          {translatedIds[comment.id] ? (
-            <Text style={{ color: theme.secondaryText, fontSize: 12, fontStyle: "italic", marginTop: 2 }}>
-              {locale === "en" ? "[Original text shown]" : "[已显示原文 / 自动翻译]"}
-            </Text>
-          ) : null}
 
           <View style={styles.commentMetaRow}>
             {comment.createdAt ? (
@@ -506,6 +615,22 @@ export default function PostDetailScreen() {
             >
               <Text style={[styles.metaActionText, { color: theme.secondaryText }]}>
                 {t.replyAction}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => void handleToggleTranslate(comment.id, comment.content)}
+              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            >
+              <Text style={[styles.metaActionText, { color: theme.secondaryText }]}>
+                {translations[comment.id]?.loading
+                  ? "..."
+                  : translations[comment.id]?.show
+                    ? locale === "en"
+                      ? "See original"
+                      : "查看原文"
+                    : locale === "en"
+                      ? "See translation"
+                      : "查看翻译"}
               </Text>
             </TouchableOpacity>
           </View>
@@ -542,20 +667,30 @@ export default function PostDetailScreen() {
           title: post?.author.username || t.posts,
           headerRight: post
             ? () => (
-                <TouchableOpacity
-                  onPress={() => setOptionsOpen(true)}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  accessibilityLabel={t.moreOptions}
-                >
-                  <Ionicons name="ellipsis-horizontal" size={22} color={theme.text} />
-                </TouchableOpacity>
-              )
+              <TouchableOpacity
+                onPress={() => setOptionsOpen(true)}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityLabel={t.moreOptions}
+              >
+                <Ionicons name="ellipsis-horizontal" size={22} color={theme.text} />
+              </TouchableOpacity>
+            )
             : undefined,
         }}
       />
 
       <FlatList
-        data={comments}
+        data={[...comments].sort((a, b) => {
+          const pinDiff = Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned));
+          if (pinDiff !== 0) return pinDiff;
+          if (commentSort === "top") {
+            return (
+              (b.likeCount - a.likeCount) ||
+              (new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
+            );
+          }
+          return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+        })}
         keyExtractor={(c) => c.id}
         refreshControl={
           <RefreshControl
@@ -731,6 +866,25 @@ export default function PostDetailScreen() {
                   <TouchableOpacity onPress={() => inputRef.current?.focus()}>
                     <Ionicons name="chatbubble-outline" size={24} color={theme.text} />
                   </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={toggleRepost}
+                    style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
+                  >
+                    <Ionicons
+                      name="repeat"
+                      size={25}
+                      color={post.isReposted ? "#00ba7c" : theme.text}
+                    />
+                    <Text
+                      style={{
+                        color: post.isReposted ? "#00ba7c" : theme.text,
+                        fontSize: 13,
+                        fontWeight: "600",
+                      }}
+                    >
+                      {post.repostCount ?? 0}
+                    </Text>
+                  </TouchableOpacity>
                   <TouchableOpacity onPress={() => setShareOpen(true)}>
                     <Ionicons name="paper-plane-outline" size={24} color={theme.text} />
                   </TouchableOpacity>
@@ -745,9 +899,44 @@ export default function PostDetailScreen() {
               </View>
 
               <View style={[styles.captionBox, { borderBottomColor: theme.border }]}>
-                <Text style={[styles.likesText, { color: theme.text }]}>
-                  {post.likeCount} {t.likes}
-                </Text>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
+                  <Text style={[styles.likesText, { color: theme.text }]}>
+                    {post.likeCount} {t.likes}
+                  </Text>
+                  {comments.length > 1 && (
+                    <View style={{ flexDirection: "row", gap: 6 }}>
+                      {(["top", "newest"] as const).map((k) => (
+                        <TouchableOpacity
+                          key={k}
+                          onPress={() => setCommentSort(k)}
+                          style={{
+                            paddingHorizontal: 10,
+                            paddingVertical: 3,
+                            borderRadius: 12,
+                            backgroundColor:
+                              commentSort === k ? theme.text : theme.secondaryBg,
+                          }}
+                        >
+                          <Text
+                            style={{
+                              color: commentSort === k ? theme.bg : theme.secondaryText,
+                              fontSize: 11,
+                              fontWeight: "700",
+                            }}
+                          >
+                            {k === "top"
+                              ? locale.startsWith("zh")
+                                ? "最热"
+                                : "Top"
+                              : locale.startsWith("zh")
+                              ? "最新"
+                              : "Newest"}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
+                </View>
                 {editing ? (
                   <View style={{ gap: 8, marginTop: 8 }}>
                     <TextInput

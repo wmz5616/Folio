@@ -45,6 +45,14 @@
           "photosPermission": "Allow Folio to access your photos to share posts."
         }
       ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Allow Folio to view your photo library.",
+          "savePhotosPermission": "Allow Folio to save photos.",
+          "isAccessMediaLocationEnabled": true
+        }
+      ],
       "expo-asset",
       "expo-font",
       [

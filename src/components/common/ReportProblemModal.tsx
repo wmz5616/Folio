@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useApp } from "@/context/AppContext";
 import { useModalEffect } from "@/hooks/useModalEffect";
 import { CloseIcon, ChevronLeftIcon } from "@/components/icons/InstagramIcons";
-import type { UserSettingsData } from "@/types/instagram";
 
 interface ReportProblemModalProps {
   open: boolean;
@@ -13,19 +12,21 @@ interface ReportProblemModalProps {
 }
 
 export function ReportProblemModal({ open, onClose }: ReportProblemModalProps) {
-  const { user, refreshMe, t } = useApp();
+  const { user, locale, t } = useApp();
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [includeDiagnostics, setIncludeDiagnostics] = useState(true);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
+  const [submittedTicketId, setSubmittedTicketId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
       setStep(1);
       setIncludeDiagnostics(true);
       setText("");
-      setSubmitted(false);
+      setSubmittedTicketId(null);
+      setErrorMsg(null);
     }
   }, [open]);
 
@@ -35,38 +36,45 @@ export function ReportProblemModal({ open, onClose }: ReportProblemModalProps) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!text.trim() || sending) return;
+    if (!user || !text.trim() || sending) return;
     setSending(true);
+    setErrorMsg(null);
     try {
-      if (user) {
-        const existing = ((user.settingsJson as UserSettingsData | null)?.supportTickets || []) as Array<{
-          id: string;
-          text: string;
-          createdAt: string;
-          status: string;
-        }>;
-        const payloadText = includeDiagnostics
-          ? `[diagnostics] ${text.trim()}`
-          : text.trim();
-        const nextTickets = [
-          {
-            id: `tkt_${Date.now()}`,
-            text: payloadText,
-            createdAt: new Date().toISOString(),
-            status: "received",
-          },
-          ...existing,
-        ].slice(0, 30);
+      const diagnostics = includeDiagnostics
+        ? {
+            pathname: typeof window !== "undefined" ? window.location.pathname : "",
+            viewport:
+              typeof window !== "undefined"
+                ? `${window.innerWidth}x${window.innerHeight}`
+                : "",
+            userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "",
+            locale,
+            capturedAt: new Date().toISOString(),
+          }
+        : undefined;
 
-        await fetch("/api/users/profile", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ settingsJson: { supportTickets: nextTickets } }),
-        });
-        await refreshMe();
+      const res = await fetch("/api/support/tickets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          category: "BUG",
+          description: text.trim(),
+          includeDiagnostics,
+          diagnostics,
+        }),
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        setErrorMsg(data?.error || t.reportModal.submitFailed);
+        return;
       }
-      setSubmitted(true);
+
+      const data = await res.json();
+      setSubmittedTicketId(data.ticket?.id || "submitted");
       setText("");
+    } catch {
+      setErrorMsg(t.reportModal.submitFailed);
     } finally {
       setSending(false);
     }
@@ -83,7 +91,7 @@ export function ReportProblemModal({ open, onClose }: ReportProblemModalProps) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="relative h-[56px] px-5 flex items-center justify-center">
-          {step === 1 || submitted ? (
+          {step === 1 || submittedTicketId ? (
             <button
               type="button"
               onClick={onClose}
@@ -204,37 +212,86 @@ export function ReportProblemModal({ open, onClose }: ReportProblemModalProps) {
               </button>
             </div>
           </div>
+        ) : !user ? (
+          <div className="px-6 pt-4 pb-6 text-center space-y-4">
+            <p className="text-[14px] leading-[20px] text-[var(--ig-secondary-text)]">
+              {t.reportModal.loginRequired}
+            </p>
+            <div className="space-y-2.5">
+              <Link
+                href="/login"
+                onClick={onClose}
+                className="w-full h-[44px] rounded-[12px] bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] text-white text-[15px] font-semibold flex items-center justify-center transition-colors"
+              >
+                {t.more.login}
+              </Link>
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-full py-1.5 text-[14px] font-semibold text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)]"
+              >
+                {t.feed.cancel}
+              </button>
+            </div>
+          </div>
         ) : (
           <form onSubmit={handleSubmit} className="px-6 pt-2 pb-6 space-y-4">
-            {submitted ? (
-              <div className="py-5 text-center space-y-4">
-                <p className="text-[15px] font-medium text-[var(--ig-primary-text)]">
+            {submittedTicketId ? (
+              <div className="py-4 text-center space-y-3">
+                <div className="w-12 h-12 mx-auto rounded-full bg-emerald-500/15 text-emerald-500 flex items-center justify-center">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                </div>
+                <p className="text-[15px] font-semibold text-[var(--ig-primary-text)]">
                   {t.settings.generic.reportSuccess}
                 </p>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="w-full h-[44px] rounded-[12px] bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] text-white text-[15px] font-semibold transition-colors"
-                >
-                  {t.settings.edit.done}
-                </button>
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--ig-secondary-bg)] text-[12px] font-medium text-[var(--ig-secondary-text)]">
+                  <span>
+                    {t.reportModal.ticketNumber}: #{submittedTicketId.slice(-6).toUpperCase()}
+                  </span>
+                  <span>·</span>
+                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                    {t.reportModal.ticketStatusOpen}
+                  </span>
+                </div>
+                <div className="pt-2 space-y-2.5">
+                  <Link
+                    href="/settings/help"
+                    onClick={onClose}
+                    className="w-full h-[42px] rounded-[12px] bg-[var(--ig-secondary-bg)] hover:bg-[var(--ig-highlight-hover)] text-[var(--ig-primary-text)] text-[14px] font-semibold flex items-center justify-center transition-colors"
+                  >
+                    {t.reportModal.viewInHelp}
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="w-full h-[44px] rounded-[12px] bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] text-white text-[15px] font-semibold transition-colors"
+                  >
+                    {t.settings.edit.done}
+                  </button>
+                </div>
               </div>
             ) : (
               <>
                 <textarea
                   rows={5}
                   required
+                  maxLength={2000}
                   value={text}
                   onChange={(e) => setText(e.target.value)}
                   placeholder={t.settings.generic.reportPlaceholder}
                   className="w-full p-3.5 rounded-[12px] border border-[var(--ig-elevated-separator)] bg-[var(--ig-primary-bg)] text-[14px] leading-[20px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] resize-none"
                 />
+                {errorMsg && (
+                  <p className="text-xs text-[var(--ig-destructive)]">{errorMsg}</p>
+                )}
                 <button
                   type="submit"
                   disabled={sending || !text.trim()}
                   className="w-full h-[44px] rounded-[12px] bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] disabled:opacity-40 text-white text-[15px] font-semibold transition-colors"
                 >
-                  {t.settings.generic.reportSubmit}
+                  {sending ? t.feed.loading : t.settings.generic.reportSubmit}
                 </button>
               </>
             )}

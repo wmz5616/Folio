@@ -34,6 +34,15 @@ interface FollowReq {
   requester: { id: string; username: string; fullName: string; avatarUrl: string };
 }
 
+interface PendingTagReq {
+  id: string;
+  postId: string;
+  role: "TAG" | "COLLABORATOR";
+  createdAt: string;
+  author: { id: string; username: string; fullName: string; avatarUrl: string };
+  thumbnailUrl?: string | null;
+}
+
 interface NotifActor {
   id?: string;
   username: string;
@@ -267,6 +276,7 @@ export default function NotificationsScreen() {
 
   const [filter, setFilter] = useState<NotifFilter>("all");
   const [requests, setRequests] = useState<FollowReq[]>([]);
+  const [pendingTags, setPendingTags] = useState<PendingTagReq[]>([]);
   const [requestsExpanded, setRequestsExpanded] = useState(true);
   const [notifications, setNotifications] = useState<NotifItem[]>([]);
   const [initialLoading, setInitialLoading] = useState(true);
@@ -276,9 +286,10 @@ export default function NotificationsScreen() {
   const load = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
     try {
-      const [nRes, rRes] = await Promise.all([
+      const [nRes, rRes, tRes] = await Promise.all([
         apiFetch<{ notifications?: NotifItem[] }>("/api/notifications"),
         apiFetch<{ requests?: FollowReq[] }>("/api/users/follow-requests"),
+        apiFetch<{ pending?: PendingTagReq[] }>("/api/tags/pending"),
       ]);
       if (nRes.ok && Array.isArray(nRes.data.notifications)) {
         setNotifications(nRes.data.notifications);
@@ -286,6 +297,9 @@ export default function NotificationsScreen() {
       }
       if (rRes.ok && Array.isArray(rRes.data.requests)) {
         setRequests(rRes.data.requests);
+      }
+      if (tRes.ok && Array.isArray(tRes.data.pending)) {
+        setPendingTags(tRes.data.pending);
       }
     } finally {
       setInitialLoading(false);
@@ -308,6 +322,24 @@ export default function NotificationsScreen() {
     );
     if (!ok) {
       setRequests((prev) => [reqItem, ...prev]);
+      Alert.alert(t.errorTitle, data.error || t.actionFailed);
+    }
+  };
+
+  const handlePendingTag = async (
+    item: PendingTagReq,
+    action: "approve" | "reject"
+  ) => {
+    setPendingTags((prev) => prev.filter((p) => p.id !== item.id));
+    const { ok, data } = await apiFetch<{ error?: string }>(
+      `/api/posts/${encodeURIComponent(item.postId)}/tags`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ action, role: item.role }),
+      }
+    );
+    if (!ok) {
+      setPendingTags((prev) => [item, ...prev]);
       Alert.alert(t.errorTitle, data.error || t.actionFailed);
     }
   };
@@ -479,6 +511,78 @@ export default function NotificationsScreen() {
           );
         })}
       </ScrollView>
+
+      {pendingTags.length > 0 && (
+        <View style={[styles.reqSection, { borderBottomColor: theme.border }]}>
+          <Text
+            style={[
+              styles.sectionTitle,
+              { color: theme.text, paddingHorizontal: 16, paddingVertical: 8 },
+            ]}
+          >
+            {locale.startsWith("zh")
+              ? `标记与协作审批 (${pendingTags.length})`
+              : `Tag & Collab Requests (${pendingTags.length})`}
+          </Text>
+          {pendingTags.map((item) => {
+            const uri = resolveMediaUrl(item.author.avatarUrl);
+            return (
+              <View key={item.id} style={styles.row}>
+                <TouchableOpacity
+                  style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}
+                  onPress={() => router.push(`/post/${item.postId}`)}
+                >
+                  {uri ? (
+                    <Image source={{ uri }} style={styles.avatar} />
+                  ) : (
+                    <View style={[styles.avatar, { backgroundColor: theme.secondaryBg }]} />
+                  )}
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: theme.text, fontSize: 13 }} numberOfLines={2}>
+                      <Text style={{ fontWeight: "700" }}>{item.author.username} </Text>
+                      {item.role === "COLLABORATOR"
+                        ? locale.startsWith("zh")
+                          ? "邀请你成为协作者"
+                          : "invited you to collaborate"
+                        : locale.startsWith("zh")
+                        ? "在帖子中标记了你"
+                        : "tagged you in a post"}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+                <View style={{ flexDirection: "row", gap: 6 }}>
+                  <TouchableOpacity
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 6,
+                      borderRadius: 8,
+                      backgroundColor: theme.primaryButton,
+                    }}
+                    onPress={() => void handlePendingTag(item, "approve")}
+                  >
+                    <Text style={{ color: "#ffffff", fontSize: 12, fontWeight: "700" }}>
+                      {t.confirm}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      borderRadius: 8,
+                      backgroundColor: theme.secondaryBg,
+                    }}
+                    onPress={() => void handlePendingTag(item, "reject")}
+                  >
+                    <Text style={{ color: theme.text, fontSize: 12, fontWeight: "600" }}>
+                      {t.cancel}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      )}
 
       {requests.length > 0 && (
         <View style={[styles.reqSection, { borderBottomColor: theme.border }]}>

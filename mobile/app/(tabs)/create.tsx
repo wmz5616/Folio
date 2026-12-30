@@ -13,7 +13,12 @@ import {
   useWindowDimensions,
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
-import { CameraView, useCameraPermissions } from "expo-camera";
+import * as MediaLibrary from "expo-media-library";
+import {
+  CameraView,
+  useCameraPermissions,
+  useMicrophonePermissions,
+} from "expo-camera";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -29,6 +34,7 @@ interface PickedAsset {
   uri: string;
   mimeType: string;
   isVideo: boolean;
+  assetId?: string;
 }
 
 interface FilterPreset {
@@ -159,6 +165,13 @@ const LOCAL_STRINGS: Record<
     filtersLabel: string;
     audioPlaceholder: string;
     storyBgLabel: string;
+    galleryPermDenied: string;
+    grantGalleryPerm: string;
+    openSystemPicker: string;
+    loadMorePhotos: string;
+    photoMode: string;
+    videoMode: string;
+    layoutMode: string;
   }
 > = {
   "zh-CN": {
@@ -176,6 +189,13 @@ const LOCAL_STRINGS: Record<
     filtersLabel: "滤镜",
     audioPlaceholder: "添加音频名称（例如：原声）...",
     storyBgLabel: "快拍背景渐变",
+    galleryPermDenied: "需要相册访问权限才能展示设备照片",
+    grantGalleryPerm: "允许访问相册",
+    openSystemPicker: "打开系统相册",
+    loadMorePhotos: "加载更多照片",
+    photoMode: "拍照",
+    videoMode: "录像",
+    layoutMode: "布局",
   },
   "zh-TW": {
     liveTab: "直播",
@@ -192,6 +212,13 @@ const LOCAL_STRINGS: Record<
     filtersLabel: "濾鏡",
     audioPlaceholder: "新增音訊名稱（例如：原聲）...",
     storyBgLabel: "限時動態背景漸層",
+    galleryPermDenied: "需要相簿存取權限才能顯示裝置照片",
+    grantGalleryPerm: "允許存取相簿",
+    openSystemPicker: "開啟系統相簿",
+    loadMorePhotos: "載入更多照片",
+    photoMode: "拍照",
+    videoMode: "錄影",
+    layoutMode: "版面",
   },
   en: {
     liveTab: "LIVE",
@@ -208,6 +235,13 @@ const LOCAL_STRINGS: Record<
     filtersLabel: "Filters",
     audioPlaceholder: "Add audio name (e.g. Original audio)...",
     storyBgLabel: "Story Background Gradient",
+    galleryPermDenied: "Allow photo library access to browse your device gallery",
+    grantGalleryPerm: "Allow Access",
+    openSystemPicker: "System Picker",
+    loadMorePhotos: "Load more",
+    photoMode: "Photo",
+    videoMode: "Video",
+    layoutMode: "Layout",
   },
   ja: {
     liveTab: "ライブ",
@@ -224,6 +258,13 @@ const LOCAL_STRINGS: Record<
     filtersLabel: "フィルター",
     audioPlaceholder: "音源名を追加（例：オリジナル音源）...",
     storyBgLabel: "ストーリーズ背景グラデーション",
+    galleryPermDenied: "端末の写真を表示するにはアクセス許可が必要です",
+    grantGalleryPerm: "アクセスを許可",
+    openSystemPicker: "写真を選択",
+    loadMorePhotos: "さらに読み込む",
+    photoMode: "写真",
+    videoMode: "動画",
+    layoutMode: "レイアウト",
   },
   ko: {
     liveTab: "라이브",
@@ -240,8 +281,22 @@ const LOCAL_STRINGS: Record<
     filtersLabel: "필터",
     audioPlaceholder: "오디오 이름 추가 (예: 원본 오디오)...",
     storyBgLabel: "스토리 배경 그라데이션",
+    galleryPermDenied: "기기 갤러리를 표시하려면 사진 접근 권한이 필요합니다",
+    grantGalleryPerm: "접근 허용",
+    openSystemPicker: "시스템 갤러리",
+    loadMorePhotos: "더 불러오기",
+    photoMode: "사진",
+    videoMode: "동영상",
+    layoutMode: "레이아웃",
   },
 };
+
+function formatDuration(sec: number): string {
+  const total = Math.max(0, Math.round(sec || 0));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${s < 10 ? "0" : ""}${s}`;
+}
 
 function parseCreateMode(raw: string | undefined): CreateMode {
   if (raw === "story" || raw === "reels" || raw === "live" || raw === "post") {
@@ -266,23 +321,56 @@ export default function CreatePostScreen() {
   const [aspectRatio, setAspectRatio] = useState<"1:1" | "4:5" | "16:9">("1:1");
   const [caption, setCaption] = useState("");
   const [location, setLocation] = useState("");
+  const [poiSuggestions, setPoiSuggestions] = useState<
+    Array<{ id: string; name: string; subtitle: string; fullLabel: string }>
+  >([]);
+  const [poiLoading, setPoiLoading] = useState(false);
+  const poiTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [tagInput, setTagInput] = useState("");
+  const [collabInput, setCollabInput] = useState("");
   const [audioName, setAudioName] = useState("");
   const [selectedFilterId, setSelectedFilterId] = useState("normal");
   const [selectedGradientId, setSelectedGradientId] = useState("none");
+  const [schedulePreset, setSchedulePreset] = useState<"now" | "1h" | "3h" | "24h">("now");
+  const [draftsOpen, setDraftsOpen] = useState(false);
+  const [draftsList, setDraftsList] = useState<
+    Array<{
+      id: string;
+      status?: "PUBLISHED" | "DRAFT" | "SCHEDULED";
+      scheduledAt?: string | null;
+      caption: string | null;
+      media: Array<{ mediaUrl: string; thumbnailUrl: string | null }>;
+    }>
+  >([]);
   const [submitting, setSubmitting] = useState(false);
 
   // Native camera modal state
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraFacing, setCameraFacing] = useState<"back" | "front">("back");
   const [cameraFlash, setCameraFlash] = useState<"off" | "on">("off");
+  const [cameraCaptureMode, setCameraCaptureMode] = useState<"picture" | "video">("picture");
+  const [cameraRecording, setCameraRecording] = useState(false);
+  const [cameraRecordSec, setCameraRecordSec] = useState(0);
+  const [cameraLayoutMode, setCameraLayoutMode] = useState(false);
+  const [cameraLayoutTarget, setCameraLayoutTarget] = useState<2 | 4>(4);
+  const [cameraLayoutShots, setCameraLayoutShots] = useState<PickedAsset[]>([]);
   const [capturing, setCapturing] = useState(false);
   const [camPerm, requestCamPerm] = useCameraPermissions();
+  const [micPerm, requestMicPerm] = useMicrophonePermissions();
   const cameraRef = useRef<CameraView>(null);
+  const recordIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Live preview state
   const [liveCameraEnabled, setLiveCameraEnabled] = useState(false);
   const [liveFacing, setLiveFacing] = useState<"front" | "back">("front");
   const [liveAudience, setLiveAudience] = useState<LiveAudience>("public");
+
+  // Device photo/video library state (expo-media-library)
+  const [deviceAssets, setDeviceAssets] = useState<MediaLibrary.Asset[]>([]);
+  const [galleryPerm, setGalleryPerm] = useState<"unknown" | "granted" | "denied">("unknown");
+  const [galleryCursor, setGalleryCursor] = useState<string | undefined>(undefined);
+  const [galleryHasMore, setGalleryHasMore] = useState(false);
+  const [loadingGallery, setLoadingGallery] = useState(false);
 
   useEffect(() => {
     if (initialModeParam) {
@@ -291,6 +379,125 @@ export default function CreatePostScreen() {
       setStep("select");
     }
   }, [initialModeParam]);
+
+  const resolveDeviceAsset = async (item: MediaLibrary.Asset): Promise<PickedAsset> => {
+    let uri = item.uri;
+    if (!uri.startsWith("file://")) {
+      try {
+        const info = await MediaLibrary.getAssetInfoAsync(item.id);
+        if (info?.localUri) {
+          uri = info.localUri;
+        }
+      } catch {
+        // fallback to asset uri
+      }
+    }
+    const isVideo = item.mediaType === MediaLibrary.MediaType.video;
+    return {
+      uri,
+      mimeType: isVideo ? "video/mp4" : "image/jpeg",
+      isVideo,
+      assetId: item.id,
+    };
+  };
+
+  const loadDeviceGallery = async (cursor?: string, autoSelectFirst = false) => {
+    if (loadingGallery) return;
+    setLoadingGallery(true);
+    try {
+      let perm = await MediaLibrary.getPermissionsAsync();
+      if (!perm.granted) {
+        perm = await MediaLibrary.requestPermissionsAsync();
+      }
+      if (!perm.granted) {
+        setGalleryPerm("denied");
+        return;
+      }
+      setGalleryPerm("granted");
+      const mediaTypes =
+        mode === "reels"
+          ? [MediaLibrary.MediaType.video, MediaLibrary.MediaType.photo]
+          : [MediaLibrary.MediaType.photo, MediaLibrary.MediaType.video];
+      const page = await MediaLibrary.getAssetsAsync({
+        first: 40,
+        after: cursor,
+        mediaType: mediaTypes,
+        sortBy: [MediaLibrary.SortBy.creationTime],
+      });
+      setDeviceAssets((prev) => {
+        if (!cursor) return page.assets;
+        const seen = new Set(prev.map((a) => a.id));
+        return [...prev, ...page.assets.filter((a) => !seen.has(a.id))];
+      });
+      setGalleryCursor(page.endCursor);
+      setGalleryHasMore(page.hasNextPage);
+      if (autoSelectFirst && !cursor && page.assets.length > 0) {
+        const firstResolved = await resolveDeviceAsset(page.assets[0]);
+        setAssets((prev) => {
+          if (prev.length > 0) return prev;
+          setActiveIndex(0);
+          return [firstResolved];
+        });
+      }
+    } catch {
+      // ignore on unsupported environments
+    } finally {
+      setLoadingGallery(false);
+    }
+  };
+
+  useEffect(() => {
+    if (mode !== "live") {
+      void loadDeviceGallery(undefined, true);
+    }
+    apiFetch<{ drafts?: typeof draftsList }>("/api/posts/drafts")
+      .then((res) => {
+        if (res.ok && Array.isArray(res.data.drafts)) {
+          setDraftsList(res.data.drafts);
+        }
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode]);
+
+  const handleToggleDeviceAsset = async (item: MediaLibrary.Asset) => {
+    const existingIdx = assets.findIndex(
+      (a) => a.assetId === item.id || a.uri === item.uri
+    );
+    if (mode === "post" && multiSelect) {
+      if (existingIdx >= 0) {
+        if (assets.length > 1) {
+          setAssets((prev) => {
+            const next = prev.filter((_, i) => i !== existingIdx);
+            setActiveIndex((cur) => Math.min(cur, Math.max(0, next.length - 1)));
+            return next;
+          });
+        } else {
+          setActiveIndex(0);
+        }
+        return;
+      }
+      if (assets.length >= 10) return;
+      const resolved = await resolveDeviceAsset(item);
+      setAssets((prev) => {
+        if (prev.some((a) => a.assetId === item.id || a.uri === resolved.uri)) {
+          return prev;
+        }
+        const next = [...prev, resolved].slice(0, 10);
+        setActiveIndex(next.length - 1);
+        return next;
+      });
+      return;
+    }
+
+    if (existingIdx >= 0) {
+      setActiveIndex(existingIdx);
+      return;
+    }
+    const resolved = await resolveDeviceAsset(item);
+    setAssets([resolved]);
+    setActiveIndex(0);
+  };
 
   const activeAsset = assets[activeIndex] ?? assets[0] ?? null;
   const activeFilter =
@@ -337,31 +544,6 @@ export default function CreatePostScreen() {
   };
 
   const takePhoto = async () => {
-    if (mode === "reels") {
-      const perm = await ImagePicker.requestCameraPermissionsAsync();
-      if (!perm.granted) {
-        Alert.alert(t.permissionTitle, t.cameraPermissionRequired);
-        return;
-      }
-      const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: ["videos", "images"],
-        allowsEditing: false,
-        quality: 0.88,
-      });
-      if (!result.canceled && result.assets[0]) {
-        const a = result.assets[0];
-        setAssets([
-          {
-            uri: a.uri,
-            mimeType: a.mimeType || (a.type === "video" ? "video/mp4" : "image/jpeg"),
-            isVideo: a.type === "video" || (a.mimeType?.startsWith("video/") ?? false),
-          },
-        ]);
-        setActiveIndex(0);
-      }
-      return;
-    }
-
     if (!camPerm?.granted) {
       const res = await requestCamPerm();
       if (!res.granted) {
@@ -369,6 +551,14 @@ export default function CreatePostScreen() {
         return;
       }
     }
+    if (mode === "reels" && !micPerm?.granted) {
+      await requestMicPerm();
+    }
+    setCameraCaptureMode(mode === "reels" ? "video" : "picture");
+    setCameraLayoutMode(false);
+    setCameraLayoutShots([]);
+    setCameraRecording(false);
+    setCameraRecordSec(0);
     setCameraOpen(true);
   };
 
@@ -404,8 +594,64 @@ export default function CreatePostScreen() {
       ? l.audiencePractice
       : l.audienceCloseFriends;
 
+  const clearRecordTimer = () => {
+    if (recordIntervalRef.current) {
+      clearInterval(recordIntervalRef.current);
+      recordIntervalRef.current = null;
+    }
+  };
+
+  const handleToggleRecordNative = async () => {
+    if (!cameraRef.current) return;
+    if (cameraRecording) {
+      clearRecordTimer();
+      try {
+        cameraRef.current.stopRecording();
+      } catch {
+        // ignore
+      }
+      return;
+    }
+    if (!micPerm?.granted) {
+      await requestMicPerm();
+    }
+    setCameraCaptureMode("video");
+    setCameraRecording(true);
+    setCameraRecordSec(0);
+    clearRecordTimer();
+    recordIntervalRef.current = setInterval(() => {
+      setCameraRecordSec((s) => s + 1);
+    }, 1000);
+    try {
+      const video = await cameraRef.current.recordAsync({ maxDuration: 60 });
+      if (video?.uri) {
+        const nextAsset: PickedAsset = {
+          uri: video.uri,
+          mimeType: "video/mp4",
+          isVideo: true,
+        };
+        setAssets([nextAsset]);
+        setActiveIndex(0);
+        setCameraOpen(false);
+        if (mode === "story" || mode === "reels") {
+          setStep("details");
+        }
+      }
+    } catch {
+      Alert.alert(t.errorTitle, t.cameraPermissionRequired);
+    } finally {
+      clearRecordTimer();
+      setCameraRecording(false);
+      setCameraRecordSec(0);
+    }
+  };
+
   const handleCaptureNative = async () => {
     if (!cameraRef.current || capturing) return;
+    if (cameraCaptureMode === "video") {
+      await handleToggleRecordNative();
+      return;
+    }
     setCapturing(true);
     try {
       const photo = await cameraRef.current.takePictureAsync({ quality: 0.88 });
@@ -415,6 +661,22 @@ export default function CreatePostScreen() {
           mimeType: "image/jpeg",
           isVideo: false,
         };
+        if (cameraLayoutMode) {
+          const nextShots = [...cameraLayoutShots, nextAsset];
+          if (nextShots.length >= cameraLayoutTarget) {
+            setAssets(nextShots);
+            setActiveIndex(0);
+            setCameraLayoutShots([]);
+            setCameraLayoutMode(false);
+            setCameraOpen(false);
+            if (mode === "story") {
+              setStep("details");
+            }
+          } else {
+            setCameraLayoutShots(nextShots);
+          }
+          return;
+        }
         setAssets((prev) => {
           if (mode === "post" && multiSelect) {
             const merged = [nextAsset, ...prev].slice(0, 10);
@@ -457,7 +719,7 @@ export default function CreatePostScreen() {
     }
   };
 
-  const handlePublish = async () => {
+  const handlePublish = async (saveAsDraft = false) => {
     if (assets.length === 0 || submitting) return;
     setSubmitting(true);
     try {
@@ -488,14 +750,50 @@ export default function CreatePostScreen() {
           activeFilter.filterCss && activeFilter.filterCss !== "none"
             ? activeFilter.filterCss
             : undefined;
+        const parsedTags = tagInput
+          .split(/[\s,]+/)
+          .map((s) => s.replace(/^@/, "").trim())
+          .filter(Boolean)
+          .slice(0, 20)
+          .map((username, idx) => ({
+            username,
+            x: 25 + ((idx * 17) % 55),
+            y: 30 + ((idx * 19) % 45),
+          }));
+        const parsedCollabs = collabInput
+          .split(/[\s,]+/)
+          .map((s) => s.replace(/^@/, "").trim())
+          .filter(Boolean)
+          .slice(0, 5);
+        const scheduleOffsetMs =
+          schedulePreset === "1h"
+            ? 3_600_000
+            : schedulePreset === "3h"
+            ? 3 * 3_600_000
+            : schedulePreset === "24h"
+            ? 24 * 3_600_000
+            : 0;
+        const targetStatus = saveAsDraft
+          ? "DRAFT"
+          : scheduleOffsetMs > 0
+          ? "SCHEDULED"
+          : "PUBLISHED";
+        const targetScheduledAt =
+          targetStatus === "SCHEDULED"
+            ? new Date(Date.now() + scheduleOffsetMs).toISOString()
+            : null;
         const { ok, data } = await apiFetch<{ error?: string }>("/api/posts", {
           method: "POST",
           body: JSON.stringify({
             type: postType,
+            status: targetStatus,
+            scheduledAt: targetScheduledAt,
             caption: caption.trim(),
             location: location.trim() || undefined,
             audioName: mode === "reels" && audioName.trim() ? audioName.trim() : undefined,
             aspectRatio: mode === "reels" ? "9:16" : aspectRatio,
+            taggedUsers: parsedTags,
+            collaboratorUsernames: parsedCollabs,
             media: uploadedList.map((u) => ({
               mediaUrl: u.url,
               mediaType: u.mediaType,
@@ -510,7 +808,11 @@ export default function CreatePostScreen() {
       setActiveIndex(0);
       setCaption("");
       setLocation("");
+      setPoiSuggestions([]);
+      setTagInput("");
+      setCollabInput("");
       setAudioName("");
+      setSchedulePreset("now");
       setSelectedFilterId("normal");
       setSelectedGradientId("none");
       setStep("select");
@@ -667,7 +969,7 @@ export default function CreatePostScreen() {
           <Text style={styles.topTitle}>{headerTitle}</Text>
           <TouchableOpacity
             disabled={assets.length === 0 || submitting}
-            onPress={handlePublish}
+            onPress={() => void handlePublish(false)}
             style={styles.nextBtn}
           >
             {submitting ? (
@@ -858,13 +1160,128 @@ export default function CreatePostScreen() {
           )}
 
           {mode !== "story" && (
-            <TextInput
-              style={styles.locationInput}
-              placeholder={t.locationPlaceholder}
-              placeholderTextColor="rgba(255,255,255,0.45)"
-              value={location}
-              onChangeText={setLocation}
-            />
+            <>
+              <View style={{ gap: 6 }}>
+                <View style={styles.iconInputWrap}>
+                  <Ionicons name="location-outline" size={18} color="rgba(255,255,255,0.65)" />
+                  <TextInput
+                    style={styles.iconInput}
+                    placeholder={t.locationPlaceholder}
+                    placeholderTextColor="rgba(255,255,255,0.45)"
+                    value={location}
+                    onFocus={() => {
+                      if (poiSuggestions.length === 0) {
+                        setPoiLoading(true);
+                        apiFetch<{ places?: typeof poiSuggestions }>(
+                          `/api/locations/search?q=${encodeURIComponent(location.trim())}&lang=${encodeURIComponent(locale)}`
+                        )
+                          .then((res) => {
+                            if (res.ok && Array.isArray(res.data.places)) {
+                              setPoiSuggestions(res.data.places);
+                            }
+                          })
+                          .finally(() => setPoiLoading(false));
+                      }
+                    }}
+                    onChangeText={(val) => {
+                      setLocation(val);
+                      if (poiTimerRef.current) clearTimeout(poiTimerRef.current);
+                      poiTimerRef.current = setTimeout(() => {
+                        setPoiLoading(true);
+                        apiFetch<{ places?: typeof poiSuggestions }>(
+                          `/api/locations/search?q=${encodeURIComponent(val.trim())}&lang=${encodeURIComponent(locale)}`
+                        )
+                          .then((res) => {
+                            if (res.ok && Array.isArray(res.data.places)) {
+                              setPoiSuggestions(res.data.places);
+                            }
+                          })
+                          .finally(() => setPoiLoading(false));
+                      }, 350);
+                    }}
+                  />
+                  {poiLoading ? (
+                    <ActivityIndicator size="small" color="rgba(255,255,255,0.65)" />
+                  ) : location ? (
+                    <TouchableOpacity
+                      onPress={() => {
+                        setLocation("");
+                        setPoiSuggestions([]);
+                      }}
+                    >
+                      <Ionicons name="close-circle" size={18} color="rgba(255,255,255,0.55)" />
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+
+                {poiSuggestions.length > 0 && (
+                  <View
+                    style={{
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: STUDIO_BORDER,
+                      backgroundColor: STUDIO_SURFACE,
+                      overflow: "hidden",
+                    }}
+                  >
+                    {poiSuggestions.slice(0, 5).map((place, idx) => (
+                      <TouchableOpacity
+                        key={place.id}
+                        onPress={() => {
+                          setLocation(place.fullLabel);
+                          setPoiSuggestions([]);
+                        }}
+                        style={{
+                          paddingHorizontal: 14,
+                          paddingVertical: 10,
+                          borderTopWidth: idx > 0 ? 1 : 0,
+                          borderTopColor: STUDIO_BORDER,
+                        }}
+                      >
+                        <Text
+                          style={{ color: "#ffffff", fontSize: 13, fontWeight: "600" }}
+                          numberOfLines={1}
+                        >
+                          {place.name}
+                        </Text>
+                        {place.subtitle ? (
+                          <Text
+                            style={{ color: "rgba(255,255,255,0.55)", fontSize: 11, marginTop: 2 }}
+                            numberOfLines={1}
+                          >
+                            {place.subtitle}
+                          </Text>
+                        ) : null}
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
+              </View>
+              <TextInput
+                style={styles.locationInput}
+                placeholder={
+                  locale.startsWith("zh")
+                    ? "标记用户（如 @karina @jennie）"
+                    : "Tag people (e.g. @karina @jennie)"
+                }
+                placeholderTextColor="rgba(255,255,255,0.45)"
+                value={tagInput}
+                onChangeText={setTagInput}
+                autoCapitalize="none"
+              />
+              <TextInput
+                style={styles.locationInput}
+                placeholder={
+                  locale.startsWith("zh")
+                    ? "邀请协作者（如 @wonyoung）"
+                    : "Invite collaborators (e.g. @wonyoung)"
+                }
+                placeholderTextColor="rgba(255,255,255,0.45)"
+                value={collabInput}
+                onChangeText={setCollabInput}
+                autoCapitalize="none"
+              />
+            </>
           )}
 
           {mode === "post" && (
@@ -884,20 +1301,71 @@ export default function CreatePostScreen() {
             </View>
           )}
 
+          {mode !== "story" && (
+            <View style={styles.sectionBlock}>
+              <Text style={styles.sectionLabel}>
+                {locale.startsWith("zh") ? "定时发布" : "Schedule"}
+              </Text>
+              <View style={styles.ratioRow}>
+                {(
+                  [
+                    { key: "now", label: locale.startsWith("zh") ? "立即" : "Now" },
+                    { key: "1h", label: "+1h" },
+                    { key: "3h", label: "+3h" },
+                    { key: "24h", label: "+24h" },
+                  ] as const
+                ).map((opt) => (
+                  <TouchableOpacity
+                    key={opt.key}
+                    onPress={() => setSchedulePreset(opt.key)}
+                    style={[
+                      styles.ratioPill,
+                      schedulePreset === opt.key && styles.ratioPillActive,
+                    ]}
+                  >
+                    <Text style={styles.ratioText}>{opt.label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+          )}
+
           <TouchableOpacity
             style={[
               styles.publishBtn,
               (assets.length === 0 || submitting) && styles.disabled,
             ]}
             disabled={assets.length === 0 || submitting}
-            onPress={handlePublish}
+            onPress={() => void handlePublish(false)}
           >
             {submitting ? (
               <ActivityIndicator color="#ffffff" />
             ) : (
-              <Text style={styles.publishBtnText}>{t.share}</Text>
+              <Text style={styles.publishBtnText}>
+                {mode !== "story" && schedulePreset !== "now"
+                  ? locale.startsWith("zh")
+                    ? `定时发布 (${schedulePreset})`
+                    : `Schedule (${schedulePreset})`
+                  : t.share}
+              </Text>
             )}
           </TouchableOpacity>
+
+          {mode !== "story" && (
+            <TouchableOpacity
+              style={[
+                styles.publishBtn,
+                { backgroundColor: STUDIO_SURFACE, borderWidth: 1, borderColor: STUDIO_BORDER },
+                (assets.length === 0 || submitting) && styles.disabled,
+              ]}
+              disabled={assets.length === 0 || submitting}
+              onPress={() => void handlePublish(true)}
+            >
+              <Text style={styles.publishBtnText}>
+                {locale.startsWith("zh") ? "存为草稿" : "Save as Draft"}
+              </Text>
+            </TouchableOpacity>
+          )}
         </ScrollView>
       </View>
     );
@@ -910,7 +1378,26 @@ export default function CreatePostScreen() {
         <TouchableOpacity style={styles.iconBtn} onPress={handleClose}>
           <Ionicons name="close" size={28} color="#ffffff" />
         </TouchableOpacity>
-        <Text style={styles.topTitle}>{headerTitle}</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <Text style={styles.topTitle}>{headerTitle}</Text>
+          {draftsList.length > 0 && (
+            <TouchableOpacity
+              onPress={() => setDraftsOpen(true)}
+              style={{
+                paddingHorizontal: 10,
+                paddingVertical: 4,
+                borderRadius: 12,
+                backgroundColor: "rgba(255,255,255,0.14)",
+              }}
+            >
+              <Text style={{ color: "#ffffff", fontSize: 12, fontWeight: "700" }}>
+                {locale.startsWith("zh")
+                  ? `草稿 (${draftsList.length})`
+                  : `Drafts (${draftsList.length})`}
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
         <TouchableOpacity
           disabled={assets.length === 0}
           onPress={() => setStep("details")}
@@ -927,23 +1414,162 @@ export default function CreatePostScreen() {
         </TouchableOpacity>
       </View>
 
+      {/* Drafts & Scheduled Posts Modal */}
+      <Modal
+        visible={draftsOpen}
+        animationType="slide"
+        onRequestClose={() => setDraftsOpen(false)}
+      >
+        <View style={[styles.screen, { paddingTop: insets.top + 8 }]}>
+          <View style={styles.topBar}>
+            <TouchableOpacity style={styles.iconBtn} onPress={() => setDraftsOpen(false)}>
+              <Ionicons name="close" size={26} color="#ffffff" />
+            </TouchableOpacity>
+            <Text style={styles.topTitle}>
+              {locale.startsWith("zh") ? "草稿箱与定时发布" : "Drafts & Scheduled"}
+            </Text>
+            <View style={{ width: 36 }} />
+          </View>
+          <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
+            {draftsList.map((d) => (
+              <View
+                key={d.id}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 12,
+                  padding: 12,
+                  borderRadius: 12,
+                  backgroundColor: STUDIO_SURFACE,
+                  borderWidth: 1,
+                  borderColor: STUDIO_BORDER,
+                }}
+              >
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={{ color: IG_BLUE, fontSize: 11, fontWeight: "700" }}>
+                    {d.status === "SCHEDULED" && d.scheduledAt
+                      ? `SCHEDULED · ${new Date(d.scheduledAt).toLocaleString()}`
+                      : "DRAFT"}
+                  </Text>
+                  <Text style={{ color: "#ffffff", fontSize: 14 }} numberOfLines={2}>
+                    {d.caption || "(No caption)"}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={async () => {
+                    const res = await apiFetch(`/api/posts/${d.id}/publish`, {
+                      method: "POST",
+                      body: JSON.stringify({}),
+                    });
+                    if (res.ok) {
+                      setDraftsList((prev) => prev.filter((x) => x.id !== d.id));
+                    }
+                  }}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 7,
+                    borderRadius: 8,
+                    backgroundColor: IG_BLUE,
+                  }}
+                >
+                  <Text style={{ color: "#ffffff", fontSize: 12, fontWeight: "700" }}>
+                    {locale.startsWith("zh") ? "发布" : "Publish"}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={async () => {
+                    const res = await apiFetch(`/api/posts/${d.id}`, {
+                      method: "DELETE",
+                    });
+                    if (res.ok) {
+                      setDraftsList((prev) => prev.filter((x) => x.id !== d.id));
+                    }
+                  }}
+                  style={{
+                    paddingHorizontal: 10,
+                    paddingVertical: 7,
+                    borderRadius: 8,
+                    backgroundColor: "rgba(237,73,86,0.2)",
+                  }}
+                >
+                  <Text style={{ color: "#ED4956", fontSize: 12, fontWeight: "700" }}>
+                    {t.deleteAction}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            ))}
+          </ScrollView>
+        </View>
+      </Modal>
+
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: Math.max(96, insets.bottom + 80) }}
       >
-        {/* Native Live Camera Modal */}
+        {/* Native Live Camera Modal (Photo / Video / Flash / Torch / Layout) */}
         <Modal
           visible={cameraOpen}
           animationType="slide"
-          onRequestClose={() => setCameraOpen(false)}
+          onRequestClose={() => {
+            if (cameraRecording) {
+              try {
+                cameraRef.current?.stopRecording();
+              } catch {
+                // ignore
+              }
+            }
+            clearRecordTimer();
+            setCameraOpen(false);
+          }}
         >
           <View style={{ flex: 1, backgroundColor: "#000000" }}>
             <CameraView
               ref={cameraRef}
               style={{ flex: 1 }}
               facing={cameraFacing}
+              mode={cameraCaptureMode}
               flash={cameraFlash}
+              enableTorch={cameraFlash === "on" && cameraCaptureMode === "video"}
             />
+
+            {/* Layout Mode Overlay Grid */}
+            {cameraLayoutMode && (
+              <View
+                pointerEvents="none"
+                style={{
+                  ...StyleSheet.absoluteFillObject,
+                  flexDirection: "row",
+                  flexWrap: "wrap",
+                }}
+              >
+                {Array.from({ length: cameraLayoutTarget }).map((_, idx) => {
+                  const shot = cameraLayoutShots[idx];
+                  const isCurrent = idx === cameraLayoutShots.length;
+                  return (
+                    <View
+                      key={idx}
+                      style={{
+                        width: cameraLayoutTarget === 4 ? "50%" : "100%",
+                        height: "50%",
+                        borderWidth: isCurrent ? 2 : 1,
+                        borderColor: isCurrent ? "#ffffff" : "rgba(255,255,255,0.35)",
+                        overflow: "hidden",
+                      }}
+                    >
+                      {shot && (
+                        <Image
+                          source={{ uri: shot.uri }}
+                          style={{ width: "100%", height: "100%" }}
+                          resizeMode="cover"
+                        />
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+
+            {/* Top Controls: Close | Recording Timer / Layout Pills | Flash */}
             <View
               style={{
                 position: "absolute",
@@ -956,7 +1582,17 @@ export default function CreatePostScreen() {
               }}
             >
               <TouchableOpacity
-                onPress={() => setCameraOpen(false)}
+                onPress={() => {
+                  if (cameraRecording) {
+                    try {
+                      cameraRef.current?.stopRecording();
+                    } catch {
+                      // ignore
+                    }
+                  }
+                  clearRecordTimer();
+                  setCameraOpen(false);
+                }}
                 style={{
                   width: 40,
                   height: 40,
@@ -968,6 +1604,79 @@ export default function CreatePostScreen() {
               >
                 <Ionicons name="close" size={24} color="#ffffff" />
               </TouchableOpacity>
+
+              {cameraRecording ? (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 6,
+                    paddingHorizontal: 12,
+                    paddingVertical: 5,
+                    borderRadius: 16,
+                    backgroundColor: "#ED4956",
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: 4,
+                      backgroundColor: "#ffffff",
+                    }}
+                  />
+                  <Text style={{ color: "#ffffff", fontSize: 13, fontWeight: "700" }}>
+                    {formatDuration(cameraRecordSec)}
+                  </Text>
+                </View>
+              ) : cameraLayoutMode ? (
+                <View style={{ flexDirection: "row", gap: 6 }}>
+                  {([2, 4] as const).map((cnt) => (
+                    <TouchableOpacity
+                      key={cnt}
+                      onPress={() => {
+                        setCameraLayoutTarget(cnt);
+                        setCameraLayoutShots([]);
+                      }}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 5,
+                        borderRadius: 14,
+                        backgroundColor:
+                          cameraLayoutTarget === cnt ? "#ffffff" : "rgba(0,0,0,0.55)",
+                      }}
+                    >
+                      <Text
+                        style={{
+                          color: cameraLayoutTarget === cnt ? "#000000" : "#ffffff",
+                          fontSize: 12,
+                          fontWeight: "700",
+                        }}
+                      >
+                        {cnt === 2 ? "1×2" : "2×2"}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                  {cameraLayoutShots.length > 0 && (
+                    <TouchableOpacity
+                      onPress={() => setCameraLayoutShots((prev) => prev.slice(0, -1))}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 5,
+                        borderRadius: 14,
+                        backgroundColor: "rgba(237,73,86,0.9)",
+                      }}
+                    >
+                      <Text style={{ color: "#ffffff", fontSize: 12, fontWeight: "700" }}>
+                        ↺ {cameraLayoutShots.length}/{cameraLayoutTarget}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              ) : (
+                <View />
+              )}
+
               <TouchableOpacity
                 onPress={() => setCameraFlash((f) => (f === "off" ? "on" : "off"))}
                 style={{
@@ -987,76 +1696,194 @@ export default function CreatePostScreen() {
               </TouchableOpacity>
             </View>
 
+            {/* Left Quick Tool: Layout Toggle */}
+            {!cameraRecording && (
+              <View
+                style={{
+                  position: "absolute",
+                  left: 16,
+                  top: "44%",
+                  gap: 14,
+                }}
+              >
+                <TouchableOpacity
+                  onPress={() => {
+                    const next = !cameraLayoutMode;
+                    setCameraLayoutMode(next);
+                    setCameraLayoutShots([]);
+                    if (next) setCameraCaptureMode("picture");
+                  }}
+                  style={{
+                    width: 42,
+                    height: 42,
+                    borderRadius: 21,
+                    backgroundColor: cameraLayoutMode
+                      ? "#ffffff"
+                      : "rgba(0,0,0,0.45)",
+                    justifyContent: "center",
+                    alignItems: "center",
+                  }}
+                >
+                  <Ionicons
+                    name="grid-outline"
+                    size={20}
+                    color={cameraLayoutMode ? "#000000" : "#ffffff"}
+                  />
+                </TouchableOpacity>
+              </View>
+            )}
+
+            {/* Bottom Controls: Photo/Video Pill + Gallery / Shutter / Flip */}
             <View
               style={{
                 position: "absolute",
-                bottom: Math.max(32, insets.bottom + 24),
+                bottom: Math.max(28, insets.bottom + 20),
                 left: 24,
                 right: 24,
-                flexDirection: "row",
-                justifyContent: "space-between",
-                alignItems: "center",
+                gap: 16,
               }}
             >
-              <TouchableOpacity
-                onPress={() => {
-                  setCameraOpen(false);
-                  void pickMedia();
-                }}
-                style={{
-                  width: 44,
-                  height: 44,
-                  borderRadius: 10,
-                  borderWidth: 2,
-                  borderColor: "rgba(255,255,255,0.8)",
-                  backgroundColor: "rgba(0,0,0,0.45)",
-                  justifyContent: "center",
-                  alignItems: "center",
-                }}
-              >
-                <Ionicons name="images-outline" size={22} color="#ffffff" />
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                disabled={capturing}
-                onPress={handleCaptureNative}
-                style={{
-                  width: 78,
-                  height: 78,
-                  borderRadius: 39,
-                  borderWidth: 4,
-                  borderColor: "#ffffff",
-                  padding: 5,
-                  justifyContent: "center",
-                  alignItems: "center",
-                }}
-              >
+              {!cameraRecording && (
                 <View
                   style={{
-                    width: "100%",
-                    height: "100%",
-                    borderRadius: 34,
-                    backgroundColor: "#ffffff",
-                    opacity: capturing ? 0.5 : 1,
+                    flexDirection: "row",
+                    justifyContent: "center",
+                    gap: 8,
                   }}
-                />
-              </TouchableOpacity>
+                >
+                  {(["picture", "video"] as const).map((m) => {
+                    const active = cameraCaptureMode === m && !cameraLayoutMode;
+                    return (
+                      <TouchableOpacity
+                        key={m}
+                        onPress={() => {
+                          setCameraLayoutMode(false);
+                          setCameraLayoutShots([]);
+                          setCameraCaptureMode(m);
+                        }}
+                        style={{
+                          paddingHorizontal: 14,
+                          paddingVertical: 5,
+                          borderRadius: 16,
+                          backgroundColor: active
+                            ? "#ffffff"
+                            : "rgba(0,0,0,0.5)",
+                        }}
+                      >
+                        <Text
+                          style={{
+                            color: active ? "#000000" : "#ffffff",
+                            fontSize: 12,
+                            fontWeight: "700",
+                          }}
+                        >
+                          {m === "picture" ? l.photoMode : l.videoMode}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
 
-              <TouchableOpacity
-                onPress={() =>
-                  setCameraFacing((f) => (f === "back" ? "front" : "back"))
-                }
+              <View
                 style={{
-                  width: 44,
-                  height: 44,
-                  borderRadius: 22,
-                  backgroundColor: "rgba(0,0,0,0.45)",
-                  justifyContent: "center",
+                  flexDirection: "row",
+                  justifyContent: "space-between",
                   alignItems: "center",
                 }}
               >
-                <Ionicons name="camera-reverse-outline" size={24} color="#ffffff" />
-              </TouchableOpacity>
+                <TouchableOpacity
+                  disabled={cameraRecording}
+                  onPress={() => {
+                    setCameraOpen(false);
+                    void pickMedia();
+                  }}
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 10,
+                    borderWidth: 2,
+                    borderColor: "rgba(255,255,255,0.8)",
+                    backgroundColor: "rgba(0,0,0,0.45)",
+                    justifyContent: "center",
+                    alignItems: "center",
+                    opacity: cameraRecording ? 0.4 : 1,
+                  }}
+                >
+                  <Ionicons name="images-outline" size={22} color="#ffffff" />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  disabled={capturing}
+                  onPress={handleCaptureNative}
+                  onLongPress={() => {
+                    if (!cameraRecording && !cameraLayoutMode) {
+                      void handleToggleRecordNative();
+                    }
+                  }}
+                  style={{
+                    width: 78,
+                    height: 78,
+                    borderRadius: 39,
+                    borderWidth: 4,
+                    borderColor:
+                      cameraCaptureMode === "video" || cameraRecording
+                        ? "#ED4956"
+                        : "#ffffff",
+                    padding: 5,
+                    justifyContent: "center",
+                    alignItems: "center",
+                  }}
+                >
+                  {cameraRecording ? (
+                    <View
+                      style={{
+                        width: 28,
+                        height: 28,
+                        borderRadius: 6,
+                        backgroundColor: "#ED4956",
+                      }}
+                    />
+                  ) : (
+                    <View
+                      style={{
+                        width: "100%",
+                        height: "100%",
+                        borderRadius: 34,
+                        backgroundColor:
+                          cameraCaptureMode === "video" ? "#ED4956" : "#ffffff",
+                        opacity: capturing ? 0.5 : 1,
+                        justifyContent: "center",
+                        alignItems: "center",
+                      }}
+                    >
+                      {cameraLayoutMode && (
+                        <Text style={{ color: "#000000", fontSize: 15, fontWeight: "800" }}>
+                          {cameraLayoutShots.length}/{cameraLayoutTarget}
+                        </Text>
+                      )}
+                    </View>
+                  )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  disabled={cameraRecording}
+                  onPress={() =>
+                    setCameraFacing((f) => (f === "back" ? "front" : "back"))
+                  }
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 22,
+                    backgroundColor: "rgba(0,0,0,0.45)",
+                    justifyContent: "center",
+                    alignItems: "center",
+                    opacity: cameraRecording ? 0.4 : 1,
+                  }}
+                >
+                  <Ionicons name="camera-reverse-outline" size={24} color="#ffffff" />
+                </TouchableOpacity>
+              </View>
             </View>
           </View>
         </Modal>
@@ -1145,7 +1972,7 @@ export default function CreatePostScreen() {
           </View>
         </View>
 
-        {/* 4-Column Media Grid: Dark Camera Tile First + Picked Photos/Videos */}
+        {/* 4-Column Media Grid: Camera Tile + Real Device Photo Library */}
         <View style={styles.grid}>
           <TouchableOpacity
             activeOpacity={0.8}
@@ -1158,47 +1985,129 @@ export default function CreatePostScreen() {
             <Ionicons name="camera-outline" size={30} color="#ffffff" />
           </TouchableOpacity>
 
-          {assets.map((item, idx) => {
-            const isSelected = idx === activeIndex;
+          {/* Newly captured / externally picked items not yet in deviceAssets */}
+          {assets
+            .map((item, idx) => ({ item, idx }))
+            .filter(
+              ({ item }) =>
+                !deviceAssets.some(
+                  (d) => d.id === item.assetId || d.uri === item.uri
+                )
+            )
+            .map(({ item, idx }) => {
+              const isSelected = idx === activeIndex;
+              return (
+                <TouchableOpacity
+                  key={`picked-${item.uri}-${idx}`}
+                  activeOpacity={0.85}
+                  onPress={() => setActiveIndex(idx)}
+                  style={[styles.mediaTile, { width: tileSize, height: tileSize }]}
+                >
+                  <Image source={{ uri: item.uri }} style={styles.tileImage} />
+                  {isSelected && <View style={styles.tileSelectedOverlay} />}
+                  {item.isVideo && (
+                    <View style={styles.tileVideoBadge}>
+                      <Ionicons name="videocam" size={12} color="#ffffff" />
+                    </View>
+                  )}
+                  <View
+                    style={[
+                      styles.tileIndexBadge,
+                      isSelected && styles.tileIndexBadgeActive,
+                    ]}
+                  >
+                    <Text style={styles.tileIndexText}>{idx + 1}</Text>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+
+          {/* Real Device Gallery Assets */}
+          {deviceAssets.map((item) => {
+            const selectedIdx = assets.findIndex(
+              (a) => a.assetId === item.id || a.uri === item.uri
+            );
+            const isPicked = selectedIdx >= 0;
+            const isFocused = isPicked && selectedIdx === activeIndex;
+            const isVideo = item.mediaType === MediaLibrary.MediaType.video;
             return (
               <TouchableOpacity
-                key={`${item.uri}-${idx}`}
+                key={item.id}
                 activeOpacity={0.85}
-                onPress={() => setActiveIndex(idx)}
+                onPress={() => void handleToggleDeviceAsset(item)}
                 style={[styles.mediaTile, { width: tileSize, height: tileSize }]}
               >
                 <Image source={{ uri: item.uri }} style={styles.tileImage} />
-                {isSelected && <View style={styles.tileSelectedOverlay} />}
-                {item.isVideo && (
-                  <View style={styles.tileVideoBadge}>
-                    <Ionicons name="videocam" size={12} color="#ffffff" />
+                {isFocused && <View style={styles.tileSelectedOverlay} />}
+                {isVideo && (
+                  <View style={styles.tileDurationBadge}>
+                    <Text style={styles.tileDurationText}>
+                      {formatDuration(item.duration)}
+                    </Text>
                   </View>
                 )}
-                <View
-                  style={[
-                    styles.tileIndexBadge,
-                    isSelected && styles.tileIndexBadgeActive,
-                  ]}
-                >
-                  <Text style={styles.tileIndexText}>{idx + 1}</Text>
-                </View>
+                {isPicked ? (
+                  <View
+                    style={[
+                      styles.tileIndexBadge,
+                      styles.tileIndexBadgeActive,
+                    ]}
+                  >
+                    <Text style={styles.tileIndexText}>{selectedIdx + 1}</Text>
+                  </View>
+                ) : multiSelect && mode === "post" ? (
+                  <View style={styles.tileUnselectedBadge} />
+                ) : null}
               </TouchableOpacity>
             );
           })}
 
-          {assets.length < 7 && (
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => pickMedia(multiSelect)}
-              style={[
-                styles.addMoreTile,
-                { width: tileSize, height: tileSize },
-              ]}
-            >
-              <Ionicons name="add" size={28} color="rgba(255,255,255,0.65)" />
-            </TouchableOpacity>
-          )}
+          {/* System picker fallback tile */}
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={() => pickMedia(multiSelect)}
+            style={[
+              styles.addMoreTile,
+              { width: tileSize, height: tileSize },
+            ]}
+          >
+            <Ionicons name="images-outline" size={24} color="rgba(255,255,255,0.7)" />
+          </TouchableOpacity>
         </View>
+
+        {galleryPerm === "denied" && (
+          <View style={styles.galleryPermCard}>
+            <Text style={styles.galleryPermText}>{l.galleryPermDenied}</Text>
+            <View style={styles.galleryPermActions}>
+              <TouchableOpacity
+                style={styles.galleryPermPrimaryBtn}
+                onPress={() => void loadDeviceGallery(undefined, true)}
+              >
+                <Text style={styles.galleryPermPrimaryText}>{l.grantGalleryPerm}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.galleryPermSecondaryBtn}
+                onPress={() => pickMedia(multiSelect)}
+              >
+                <Text style={styles.galleryPermSecondaryText}>{l.openSystemPicker}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
+        {galleryHasMore && galleryPerm === "granted" && (
+          <TouchableOpacity
+            style={styles.loadMoreBtn}
+            disabled={loadingGallery}
+            onPress={() => void loadDeviceGallery(galleryCursor, false)}
+          >
+            {loadingGallery ? (
+              <ActivityIndicator size="small" color="#ffffff" />
+            ) : (
+              <Text style={styles.loadMoreText}>{l.loadMorePhotos}</Text>
+            )}
+          </TouchableOpacity>
+        )}
       </ScrollView>
 
       {/* Floating Bottom Dark Pill Switcher: 帖子 | 快拍 | REELS | 直播 */}
@@ -1726,5 +2635,88 @@ const styles = StyleSheet.create({
   },
   disabled: {
     opacity: 0.45,
+  },
+  tileDurationBadge: {
+    position: "absolute",
+    bottom: 4,
+    right: 4,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 4,
+    backgroundColor: "rgba(0,0,0,0.65)",
+  },
+  tileDurationText: {
+    color: "#ffffff",
+    fontSize: 10,
+    fontWeight: "700",
+  },
+  tileUnselectedBadge: {
+    position: "absolute",
+    top: 6,
+    right: 6,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    borderColor: "rgba(255,255,255,0.85)",
+    backgroundColor: "rgba(0,0,0,0.28)",
+  },
+  galleryPermCard: {
+    marginHorizontal: 16,
+    marginTop: 14,
+    padding: 16,
+    borderRadius: 14,
+    backgroundColor: STUDIO_SURFACE,
+    borderWidth: 1,
+    borderColor: STUDIO_BORDER,
+    alignItems: "center",
+    gap: 12,
+  },
+  galleryPermText: {
+    color: "rgba(255,255,255,0.8)",
+    fontSize: 13,
+    textAlign: "center",
+  },
+  galleryPermActions: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  galleryPermPrimaryBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 18,
+    backgroundColor: IG_BLUE,
+  },
+  galleryPermPrimaryText: {
+    color: "#ffffff",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  galleryPermSecondaryBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 18,
+    backgroundColor: "rgba(255,255,255,0.12)",
+  },
+  galleryPermSecondaryText: {
+    color: "#ffffff",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  loadMoreBtn: {
+    marginHorizontal: 16,
+    marginTop: 12,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: STUDIO_SURFACE,
+    borderWidth: 1,
+    borderColor: STUDIO_BORDER,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  loadMoreText: {
+    color: "rgba(255,255,255,0.85)",
+    fontSize: 13,
+    fontWeight: "600",
   },
 });

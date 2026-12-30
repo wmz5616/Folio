@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
 import { serializePosts } from "@/lib/serializers";
 import { getBidirectionalBlockedIds, handlePrismaRouteError } from "@/lib/security";
+import { publishedPostWhere } from "@/lib/post-visibility";
+import { getUserSensitiveLevel, isSensitiveText } from "@/lib/settings-enforcer";
 import {
   buildUserRankingProfile,
   mmrRerank,
@@ -26,7 +28,7 @@ export async function GET(req: Request) {
     const hourBucket = Math.floor(Date.now() / 3_600_000);
     const seed = parsedCursor.seed ?? `r:${currentUserId || "anon"}:${hourBucket}`;
 
-    const [blockedSet, followRows, profile] = await Promise.all([
+    const [blockedSet, followRows, profile, sensitiveLevel] = await Promise.all([
       getBidirectionalBlockedIds(currentUserId),
       currentUserId
         ? prisma.follow.findMany({
@@ -35,6 +37,7 @@ export async function GET(req: Request) {
           })
         : Promise.resolve([]),
       buildUserRankingProfile(currentUserId),
+      getUserSensitiveLevel(currentUserId),
     ]);
     const blockedIds = Array.from(blockedSet);
     const followedIds = followRows
@@ -43,20 +46,25 @@ export async function GET(req: Request) {
 
     const candidates = await prisma.post.findMany({
       where: {
-        type: PostType.REEL,
-        ...(blockedIds.length > 0 ? { authorId: { notIn: blockedIds } } : {}),
-        OR: [
-          { author: { isPrivate: false } },
-          ...(currentUserId
-            ? [
-                { authorId: currentUserId },
-                ...(followedIds.length > 0 ? [{ authorId: { in: followedIds } }] : []),
-              ]
-            : []),
+        AND: [
+          publishedPostWhere(),
+          {
+            type: PostType.REEL,
+            ...(blockedIds.length > 0 ? { authorId: { notIn: blockedIds } } : {}),
+            OR: [
+              { author: { isPrivate: false } },
+              ...(currentUserId
+                ? [
+                    { authorId: currentUserId },
+                    ...(followedIds.length > 0 ? [{ authorId: { in: followedIds } }] : []),
+                  ]
+                : []),
+            ],
+          },
         ],
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: 120,
+      take: 300,
       select: {
         id: true,
         authorId: true,
@@ -199,12 +207,16 @@ export async function GET(req: Request) {
       paginated.page.map((e) => e.item.id),
       currentUserId
     );
+    const filteredSerialized =
+      sensitiveLevel === "less"
+        ? serialized.filter((r) => !isSensitiveText(r.caption))
+        : serialized;
     const reels = wantDebug
-      ? serialized.map((r, idx) => {
+      ? filteredSerialized.map((r, idx) => {
           const meta = paginated.page[idx]?.meta;
           return meta ? { ...r, rankingMeta: meta } : r;
         })
-      : serialized;
+      : filteredSerialized;
 
     return NextResponse.json({
       reels,

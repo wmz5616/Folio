@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { PostType, MediaType, Prisma } from "@prisma/client";
+import { PostType, MediaType, NotificationType, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
 import { serializePosts } from "@/lib/serializers";
 import { extractHashtags } from "@/lib/format";
+import { emitRealtimeEvent } from "@/lib/realtime";
+import { publishedPostWhere } from "@/lib/post-visibility";
+import { evaluateNotificationDelivery } from "@/lib/settings-enforcer";
 import {
   readJsonBody,
   isSafeMediaUrl,
@@ -30,6 +33,20 @@ const createPostSchema = z.object({
   audioName: z.string().max(120).optional(),
   hideLikeCount: z.boolean().optional().default(false),
   disableComments: z.boolean().optional().default(false),
+  status: z.enum(["PUBLISHED", "DRAFT", "SCHEDULED"]).optional().default("PUBLISHED"),
+  scheduledAt: z.string().datetime().nullable().optional(),
+  taggedUsers: z
+    .array(
+      z.object({
+        username: z.string().min(1).max(60),
+        x: z.number().min(0).max(100).optional(),
+        y: z.number().min(0).max(100).optional(),
+      })
+    )
+    .max(20)
+    .optional()
+    .default([]),
+  collaboratorUsernames: z.array(z.string().min(1).max(60)).max(5).optional().default([]),
   media: z
     .array(
       z.object({
@@ -96,7 +113,7 @@ export async function GET(req: Request) {
         }
       : { author: { isPrivate: false } };
 
-    const andClauses: Prisma.PostWhereInput[] = [visibilityClause];
+    const andClauses: Prisma.PostWhereInput[] = [publishedPostWhere(), visibilityClause];
     if (blockedArr.length > 0) {
       andClauses.push({ authorId: { notIn: blockedArr } });
     }
@@ -151,7 +168,7 @@ export async function GET(req: Request) {
       buildUserRankingProfile(currentUserId),
       prisma.post.findMany({
         where,
-        take: 160,
+        take: 300,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         select: {
           id: true,
@@ -257,10 +274,38 @@ export async function POST(req: Request) {
         ? PostType.REEL
         : PostType.POST);
 
+    let resolvedStatus: "PUBLISHED" | "DRAFT" | "SCHEDULED" = data.status ?? "PUBLISHED";
+    let resolvedScheduledAt: Date | null = null;
+    if (resolvedStatus === "SCHEDULED") {
+      if (!data.scheduledAt) {
+        return NextResponse.json(
+          { error: "scheduledAt is required for scheduled posts" },
+          { status: 400 }
+        );
+      }
+      const dt = new Date(data.scheduledAt);
+      const nowMs = Date.now();
+      if (!Number.isFinite(dt.getTime()) || dt.getTime() <= nowMs) {
+        return NextResponse.json(
+          { error: "Scheduled time must be in the future" },
+          { status: 400 }
+        );
+      }
+      if (dt.getTime() - nowMs > 75 * 24 * 60 * 60 * 1000) {
+        return NextResponse.json(
+          { error: "Cannot schedule more than 75 days in advance" },
+          { status: 400 }
+        );
+      }
+      resolvedScheduledAt = dt;
+    }
+
     const post = await prisma.post.create({
-      data: {
+      data: ({
         authorId: userId,
         type: inferredType,
+        status: resolvedStatus,
+        scheduledAt: resolvedScheduledAt,
         caption: data.caption?.trim() || null,
         location: data.location?.trim() || null,
         aspectRatio: data.aspectRatio,
@@ -280,7 +325,7 @@ export async function POST(req: Request) {
             orderIndex: idx,
           })),
         },
-      },
+      }) as never,
       select: { id: true },
     });
 
@@ -296,6 +341,140 @@ export async function POST(req: Request) {
         update: {},
         create: { postId: post.id, hashtagId: tag.id },
       });
+    }
+
+    // Parse @mentions from caption + persist PostTag (TAG & COLLABORATOR) + emit MENTION notifications
+    const mentionMatches = (data.caption || "").match(/@([a-zA-Z0-9._]+)/g) || [];
+    const mentionUsernames = Array.from(
+      new Set(mentionMatches.map((m) => m.slice(1).trim()).filter(Boolean))
+    ).slice(0, 20);
+    const taggedEntries = (data.taggedUsers || []).map((t) => ({
+      username: t.username.replace(/^@/, "").trim(),
+      x: typeof t.x === "number" ? t.x : 50,
+      y: typeof t.y === "number" ? t.y : 50,
+    }));
+    const collabNames = Array.from(
+      new Set(
+        (data.collaboratorUsernames || [])
+          .map((u) => u.replace(/^@/, "").trim())
+          .filter(Boolean)
+      )
+    );
+
+    const allTargetUsernames = Array.from(
+      new Set([
+        ...mentionUsernames,
+        ...taggedEntries.map((t) => t.username),
+        ...collabNames,
+      ])
+    ).filter(Boolean);
+
+    if (allTargetUsernames.length > 0) {
+      const blockedSet = await getBidirectionalBlockedIds(userId);
+      const targetUsers = await prisma.user.findMany({
+        where: { username: { in: allTargetUsernames } },
+        select: { id: true, username: true },
+      });
+      const byLower = new Map(
+        targetUsers
+          .filter((u) => u.id !== userId && !blockedSet.has(u.id))
+          .map((u) => [u.username.toLowerCase(), u])
+      );
+
+      const postTagDelegate = (prisma as unknown as {
+        postTag?: {
+          upsert: (args: Record<string, unknown>) => Promise<unknown>;
+        };
+      }).postTag;
+
+      const notifiedUserIds = new Set<string>();
+
+      if (postTagDelegate) {
+        for (const entry of taggedEntries) {
+          const target = byLower.get(entry.username.toLowerCase());
+          if (!target) continue;
+          try {
+            await postTagDelegate.upsert({
+              where: {
+                postId_userId_role: {
+                  postId: post.id,
+                  userId: target.id,
+                  role: "TAG",
+                },
+              },
+              update: { x: entry.x, y: entry.y },
+              create: {
+                postId: post.id,
+                userId: target.id,
+                role: "TAG",
+                status: "PENDING",
+                x: entry.x,
+                y: entry.y,
+              },
+            });
+            notifiedUserIds.add(target.id);
+          } catch {
+            // gracefully ignore if table not ready
+          }
+        }
+
+        for (const uname of collabNames) {
+          const target = byLower.get(uname.toLowerCase());
+          if (!target) continue;
+          try {
+            await postTagDelegate.upsert({
+              where: {
+                postId_userId_role: {
+                  postId: post.id,
+                  userId: target.id,
+                  role: "COLLABORATOR",
+                },
+              },
+              update: {},
+              create: {
+                postId: post.id,
+                userId: target.id,
+                role: "COLLABORATOR",
+                status: "PENDING",
+              },
+            });
+            notifiedUserIds.add(target.id);
+          } catch {
+            // gracefully ignore if table not ready
+          }
+        }
+      }
+
+      for (const uname of mentionUsernames) {
+        const target = byLower.get(uname.toLowerCase());
+        if (target) notifiedUserIds.add(target.id);
+      }
+
+      if (resolvedStatus === "PUBLISHED") {
+        for (const recipientId of notifiedUserIds) {
+          try {
+            const delivery = await evaluateNotificationDelivery(recipientId, "MENTION");
+            if (!delivery.createRecord) continue;
+            await prisma.notification.create({
+              data: {
+                recipientId,
+                actorId: userId,
+                type: NotificationType.MENTION,
+                postId: post.id,
+              },
+            });
+            if (delivery.emitRealtime) {
+              emitRealtimeEvent({
+                type: "notification",
+                recipientId,
+                payload: { postId: post.id },
+              });
+            }
+          } catch {
+            // ignore duplicate/transient errors
+          }
+        }
+      }
     }
 
     const [serialized] = await serializePosts([post.id], userId);

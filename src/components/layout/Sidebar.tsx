@@ -48,7 +48,6 @@ export function Sidebar() {
     logout,
   } = useApp();
 
-  const [hovered, setHovered] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [metaOpen, setMetaOpen] = useState(false);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
@@ -58,11 +57,14 @@ export function Sidebar() {
   const bottomRef = useRef<HTMLDivElement>(null);
   const createMenuRef = useRef<HTMLDivElement>(null);
 
-  const isDirectPage = pathname.startsWith("/direct");
-  const isExpanded =
-    (hovered || moreOpen || metaOpen || createMenuOpen) &&
-    !activeDrawer &&
-    !isDirectPage;
+  const isCompactRail =
+    Boolean(activeDrawer) ||
+    pathname.startsWith("/direct") ||
+    pathname.startsWith("/accounts") ||
+    pathname.startsWith("/language") ||
+    pathname.startsWith("/settings");
+
+  const labelVisClass = isCompactRail ? "hidden" : "hidden xl:inline";
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -108,62 +110,59 @@ export function Sidebar() {
   return (
     <>
       <aside
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => {
-          if (!moreOpen && !metaOpen && !createMenuOpen) setHovered(false);
-        }}
-        className={`hidden md:flex flex-col justify-between fixed top-0 left-0 bottom-0 z-40 bg-[var(--ig-primary-bg)] px-3 pt-6 pb-5 transition-[width,box-shadow] duration-200 ease-out ${isExpanded ? "w-[244px]" : "w-[72px]"
-          }`}
-        style={{
-          boxShadow: isExpanded ? "8px 0 32px rgba(0, 0, 0, 0.28)" : "none",
-        }}
+        className={`hidden md:flex flex-col justify-between fixed top-0 left-0 bottom-0 z-40 bg-[var(--ig-primary-bg)] border-r border-[var(--ig-separator)] px-3 pt-6 pb-5 transition-[width] duration-200 ease-out ${
+          isCompactRail ? "w-[72px]" : "w-[72px] xl:w-[244px]"
+        }`}
       >
         <div className="shrink-0">
           <Link
             href="/"
             onClick={() => setActiveDrawer(null)}
-            className="flex items-center h-[56px] px-3 rounded-[8px] hover:bg-[var(--ig-hover-bg)] transition-colors text-[var(--ig-primary-text)]"
+            title="Folio"
+            className="flex items-center gap-3 h-[56px] px-3 rounded-[8px] hover:bg-[var(--ig-hover-bg)] transition-colors text-[var(--ig-primary-text)]"
             aria-label="Folio"
           >
             <InstagramLogoIcon size={30} className="shrink-0" />
+            <span
+              className={`${labelVisClass} text-[22px] font-bold tracking-tight leading-none`}
+            >
+              Folio
+            </span>
           </Link>
         </div>
 
         <nav className="flex-1 flex flex-col justify-center my-auto">
           <Link
             href="/"
+            title={t.nav.home}
             onClick={() => setActiveDrawer(null)}
             className={navItemBase}
           >
             <span className="shrink-0 transition-transform duration-150 group-hover:scale-105">
               <HomeIcon size={24} active={isHome} />
             </span>
-            <span
-              className={`transition-opacity duration-150 ${isExpanded ? "opacity-100" : "opacity-0 pointer-events-none"
-                } ${isHome ? "font-bold" : "font-normal"}`}
-            >
+            <span className={`${labelVisClass} ${isHome ? "font-bold" : "font-normal"}`}>
               {t.nav.home}
             </span>
           </Link>
 
           <Link
             href="/reels"
+            title={t.nav.reels}
             onClick={() => setActiveDrawer(null)}
             className={navItemBase}
           >
             <span className="shrink-0 transition-transform duration-150 group-hover:scale-105">
               <ReelsIcon size={24} active={isReels} />
             </span>
-            <span
-              className={`transition-opacity duration-150 ${isExpanded ? "opacity-100" : "opacity-0 pointer-events-none"
-                } ${isReels ? "font-bold" : "font-normal"}`}
-            >
+            <span className={`${labelVisClass} ${isReels ? "font-bold" : "font-normal"}`}>
               {t.nav.reels}
             </span>
           </Link>
 
           <Link
             href="/direct/inbox"
+            title={t.nav.messages}
             onClick={() => setActiveDrawer(null)}
             className={navItemBase}
           >
@@ -175,32 +174,28 @@ export function Sidebar() {
                 </span>
               )}
             </span>
-            <span
-              className={`transition-opacity duration-150 ${isExpanded ? "opacity-100" : "opacity-0 pointer-events-none"
-                } ${isMessages ? "font-bold" : "font-normal"}`}
-            >
+            <span className={`${labelVisClass} ${isMessages ? "font-bold" : "font-normal"}`}>
               {t.nav.messages}
             </span>
           </Link>
 
           <Link
             href="/explore"
+            title={t.nav.search}
             onClick={() => setActiveDrawer(null)}
             className={navItemBase}
           >
             <span className="shrink-0 transition-transform duration-150 group-hover:scale-105">
               <SearchIcon size={24} active={isSearchExplore} />
             </span>
-            <span
-              className={`transition-opacity duration-150 ${isExpanded ? "opacity-100" : "opacity-0 pointer-events-none"
-                } ${isSearchExplore ? "font-bold" : "font-normal"}`}
-            >
+            <span className={`${labelVisClass} ${isSearchExplore ? "font-bold" : "font-normal"}`}>
               {t.nav.search}
             </span>
           </Link>
 
           <button
             type="button"
+            title={t.nav.notifications}
             onClick={() => toggleDrawer("notifications")}
             className={`${navItemBase} ${activeDrawer === "notifications" ? "bg-[var(--ig-hover-bg)]" : ""
               }`}
@@ -211,10 +206,7 @@ export function Sidebar() {
                 <span className="absolute -top-0.5 -right-0.5 w-[8px] h-[8px] rounded-full bg-[var(--ig-badge-red)] border border-[var(--ig-primary-bg)]" />
               )}
             </span>
-            <span
-              className={`transition-opacity duration-150 ${isExpanded ? "opacity-100" : "opacity-0 pointer-events-none"
-                } ${activeDrawer === "notifications" ? "font-bold" : "font-normal"}`}
-            >
+            <span className={`${labelVisClass} ${activeDrawer === "notifications" ? "font-bold" : "font-normal"}`}>
               {t.nav.notifications}
             </span>
           </button>
@@ -222,6 +214,7 @@ export function Sidebar() {
           <div className="relative" ref={createMenuRef}>
             <button
               type="button"
+              title={t.nav.create}
               aria-expanded={createMenuOpen}
               aria-haspopup="menu"
               onClick={() => {
@@ -239,10 +232,7 @@ export function Sidebar() {
               <span className="shrink-0 transition-transform duration-150 group-hover:scale-105">
                 <CreateIcon size={24} />
               </span>
-              <span
-                className={`transition-opacity duration-150 ${isExpanded ? "opacity-100" : "opacity-0 pointer-events-none"
-                  } ${createMenuOpen ? "font-bold" : "font-normal"}`}
-              >
+              <span className={`${labelVisClass} ${createMenuOpen ? "font-bold" : "font-normal"}`}>
                 {t.nav.create}
               </span>
             </button>
@@ -308,7 +298,6 @@ export function Sidebar() {
                     onClick={() => {
                       setCreateMenuOpen(false);
                       setActiveDrawer(null);
-                      setHovered(false);
                       openCreateModal(item.mode);
                     }}
                     className="flex items-center justify-between w-full h-[44px] px-3.5 rounded-[10px] hover:bg-[var(--ig-hover-bg)] active:bg-[var(--ig-active-bg)] text-[15px] leading-[18px] text-[var(--ig-primary-text)] transition-colors"
@@ -323,6 +312,7 @@ export function Sidebar() {
 
           <Link
             href={profileHref}
+            title={t.nav.profile}
             onClick={(e) => {
               if (profileHref === "#") e.preventDefault();
               setActiveDrawer(null);
@@ -341,10 +331,7 @@ export function Sidebar() {
                 size={24}
               />
             </span>
-            <span
-              className={`transition-opacity duration-150 ${isExpanded ? "opacity-100" : "opacity-0 pointer-events-none"
-                } ${isProfile ? "font-bold" : "font-normal"}`}
-            >
+            <span className={`${labelVisClass} ${isProfile ? "font-bold" : "font-normal"}`}>
               {t.nav.profile}
             </span>
           </Link>
@@ -353,6 +340,7 @@ export function Sidebar() {
         <div className="shrink-0 relative" ref={bottomRef}>
           <button
             type="button"
+            title={t.nav.more}
             onClick={() => {
               setMoreOpen((o) => !o);
               setMetaOpen(false);
@@ -364,16 +352,14 @@ export function Sidebar() {
             <span className="shrink-0">
               <MoreMenuIcon size={24} />
             </span>
-            <span
-              className={`transition-opacity duration-150 ${isExpanded ? "opacity-100" : "opacity-0 pointer-events-none"
-                } ${moreOpen ? "font-bold" : "font-normal"}`}
-            >
+            <span className={`${labelVisClass} ${moreOpen ? "font-bold" : "font-normal"}`}>
               {t.nav.more}
             </span>
           </button>
 
           <button
             type="button"
+            title={t.nav.alsoFromMeta}
             onClick={() => {
               setMetaOpen((o) => !o);
               setMoreOpen(false);
@@ -385,10 +371,7 @@ export function Sidebar() {
             <span className="shrink-0">
               <AlsoFromMetaIcon size={24} />
             </span>
-            <span
-              className={`transition-opacity duration-150 ${isExpanded ? "opacity-100" : "opacity-0 pointer-events-none"
-                } ${metaOpen ? "font-bold" : "font-normal"}`}
-            >
+            <span className={`${labelVisClass} ${metaOpen ? "font-bold" : "font-normal"}`}>
               {t.nav.alsoFromMeta}
             </span>
           </button>
@@ -404,7 +387,6 @@ export function Sidebar() {
                     href="/accounts/edit"
                     onClick={() => {
                       setMoreOpen(false);
-                      setHovered(false);
                     }}
                     className="flex items-center gap-3.5 w-full h-[50px] px-4 hover:bg-[var(--ig-hover-bg)] rounded-[8px] text-[15px] leading-[18px] text-[var(--ig-primary-text)] transition-colors"
                   >
@@ -416,7 +398,6 @@ export function Sidebar() {
                     href={user ? "/accounts/your_activity" : "/login"}
                     onClick={() => {
                       setMoreOpen(false);
-                      setHovered(false);
                     }}
                     className="flex items-center gap-3.5 w-full h-[50px] px-4 hover:bg-[var(--ig-hover-bg)] rounded-[8px] text-[15px] leading-[18px] text-[var(--ig-primary-text)] transition-colors"
                   >
@@ -429,7 +410,6 @@ export function Sidebar() {
                       href={`/${user.username}?tab=saved`}
                       onClick={() => {
                         setMoreOpen(false);
-                        setHovered(false);
                       }}
                       className="flex items-center gap-3.5 w-full h-[50px] px-4 hover:bg-[var(--ig-hover-bg)] rounded-[8px] text-[15px] leading-[18px] text-[var(--ig-primary-text)] transition-colors"
                     >
@@ -455,7 +435,6 @@ export function Sidebar() {
                     type="button"
                     onClick={() => {
                       setMoreOpen(false);
-                      setHovered(false);
                       setReportOpen(true);
                     }}
                     className="flex items-center gap-3.5 w-full h-[50px] px-4 hover:bg-[var(--ig-hover-bg)] rounded-[8px] text-[15px] leading-[18px] text-[var(--ig-primary-text)] text-left transition-colors"
@@ -470,7 +449,6 @@ export function Sidebar() {
                     type="button"
                     onClick={() => {
                       setMoreOpen(false);
-                      setHovered(false);
                       setSwitcherOpen(true);
                     }}
                     className="flex items-center w-full h-[50px] px-4 hover:bg-[var(--ig-hover-bg)] rounded-[8px] text-[15px] leading-[18px] text-[var(--ig-primary-text)] text-left transition-colors"
@@ -485,7 +463,6 @@ export function Sidebar() {
                       type="button"
                       onClick={() => {
                         setMoreOpen(false);
-                        setHovered(false);
                         logout();
                       }}
                       className="flex items-center w-full h-[50px] px-4 hover:bg-[var(--ig-hover-bg)] rounded-[8px] text-[15px] leading-[18px] text-[var(--ig-primary-text)] text-left transition-colors"
@@ -497,7 +474,6 @@ export function Sidebar() {
                       href="/login"
                       onClick={() => {
                         setMoreOpen(false);
-                        setHovered(false);
                       }}
                       className="flex items-center w-full h-[50px] px-4 hover:bg-[var(--ig-hover-bg)] rounded-[8px] text-[15px] leading-[18px] text-[var(--ig-link-text)] font-semibold transition-colors"
                     >
@@ -566,7 +542,6 @@ export function Sidebar() {
                 rel="noreferrer"
                 onClick={() => {
                   setMetaOpen(false);
-                  setHovered(false);
                 }}
                 className="flex items-center gap-3.5 w-full h-[50px] px-4 hover:bg-[var(--ig-hover-bg)] rounded-[8px] text-[15px] leading-[18px] text-[var(--ig-primary-text)] transition-colors"
               >
@@ -579,7 +554,6 @@ export function Sidebar() {
                 rel="noreferrer"
                 onClick={() => {
                   setMetaOpen(false);
-                  setHovered(false);
                 }}
                 className="flex items-center gap-3.5 w-full h-[50px] px-4 hover:bg-[var(--ig-hover-bg)] rounded-[8px] text-[15px] leading-[18px] text-[var(--ig-primary-text)] transition-colors"
               >

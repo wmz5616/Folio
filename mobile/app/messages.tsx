@@ -26,6 +26,8 @@ interface PeerUser {
   username: string;
   fullName: string;
   avatarUrl: string;
+  isOnline?: boolean;
+  lastActiveAt?: string | null;
 }
 
 interface ConversationItem {
@@ -561,11 +563,28 @@ export default function MessagesInboxScreen() {
               style={[styles.row, { borderBottomColor: theme.border }]}
               onPress={() => router.push(`/chat/${item.id}`)}
             >
-              {uri ? (
-                <Image source={{ uri }} style={styles.avatar} />
-              ) : (
-                <View style={[styles.avatar, { backgroundColor: theme.secondaryBg }]} />
-              )}
+              <View style={{ position: "relative" }}>
+                {uri ? (
+                  <Image source={{ uri }} style={styles.avatar} />
+                ) : (
+                  <View style={[styles.avatar, { backgroundColor: theme.secondaryBg }]} />
+                )}
+                {peer?.isOnline && (
+                  <View
+                    style={{
+                      position: "absolute",
+                      right: 0,
+                      bottom: 0,
+                      width: 13,
+                      height: 13,
+                      borderRadius: 6.5,
+                      backgroundColor: "#22c55e",
+                      borderWidth: 2,
+                      borderColor: theme.bg,
+                    }}
+                  />
+                )}
+              </View>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.name, { color: theme.text }]} numberOfLines={1}>
                   {item.title || peer?.username || t.messages}

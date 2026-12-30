@@ -6,6 +6,7 @@ import { useSwipeDownDismiss } from "@/hooks/useMobileGestures";
 import { useModalEffect } from "@/hooks/useModalEffect";
 import { fmt } from "@/i18n";
 import { UserAvatar } from "@/components/common/UserAvatar";
+import { RealQrSvg } from "@/components/common/RealQrSvg";
 import {
   CloseIcon,
   SearchIcon,
@@ -27,7 +28,7 @@ interface SharePostModalProps {
 }
 
 export function SharePostModal({ post, onClose }: SharePostModalProps) {
-  const { user, bumpFeedVersion, t } = useApp();
+  const { user, bumpFeedVersion, bumpStoryVersion, t, locale } = useApp();
   const { dragY, swipeHandlers } = useSwipeDownDismiss(onClose, Boolean(post));
   const [query, setQuery] = useState("");
   const [users, setUsers] = useState<UserSummary[]>([]);
@@ -35,6 +36,9 @@ export function SharePostModal({ post, onClose }: SharePostModalProps) {
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [addingToStory, setAddingToStory] = useState(false);
+  const [feedbackMsg, setFeedbackMsg] = useState<{ type: "ok" | "error"; text: string } | null>(null);
   const [canScrollRight, setCanScrollRight] = useState(false);
   const actionsRowRef = useRef<HTMLDivElement>(null);
 
@@ -59,6 +63,8 @@ export function SharePostModal({ post, onClose }: SharePostModalProps) {
     setSelectedIds([]);
     setNote("");
     setCopiedLink(false);
+    setQrOpen(false);
+    setFeedbackMsg(null);
     const url = query.trim()
       ? `/api/search?q=${encodeURIComponent(query.trim())}`
       : "/api/auth/switch";
@@ -84,29 +90,67 @@ export function SharePostModal({ post, onClose }: SharePostModalProps) {
   const handleSendSelected = async () => {
     if (selectedIds.length === 0 || sending) return;
     setSending(true);
+    setFeedbackMsg(null);
+    let okCount = 0;
+    let failCount = 0;
     try {
       for (const targetId of selectedIds) {
-        const convRes = await fetch("/api/conversations", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ targetUserId: targetId }),
-        });
-        if (!convRes.ok) continue;
-        const { conversationId } = await convRes.json();
-
-        await fetch(`/api/conversations/${conversationId}/messages`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            sharedPostId: post.id,
-            content:
-              note.trim() ||
-              fmt(t.shareModal.sharedPostFallback, { username: post.author.username }),
-            messageType: "POST_SHARE",
-          }),
-        });
+        try {
+          const convRes = await fetch("/api/conversations", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ targetUserId: targetId }),
+          });
+          if (!convRes.ok) {
+            failCount++;
+            continue;
+          }
+          const { conversationId } = await convRes.json();
+          if (!conversationId) {
+            failCount++;
+            continue;
+          }
+          const msgRes = await fetch(`/api/conversations/${conversationId}/messages`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              sharedPostId: post.id,
+              content:
+                note.trim() ||
+                fmt(t.shareModal.sharedPostFallback, { username: post.author.username }),
+              messageType: "POST_SHARE",
+            }),
+          });
+          if (msgRes.ok) {
+            okCount++;
+          } else {
+            failCount++;
+          }
+        } catch {
+          failCount++;
+        }
       }
+
+      if (okCount === 0) {
+        setFeedbackMsg({
+          type: "error",
+          text: locale.startsWith("zh")
+            ? "发送失败，请检查网络或登录状态后重试"
+            : "Failed to send. Please try again.",
+        });
+        return;
+      }
+
       bumpFeedVersion();
+      if (failCount > 0) {
+        setFeedbackMsg({
+          type: "error",
+          text: locale.startsWith("zh")
+            ? `已发送 ${okCount} 人，${failCount} 人发送失败`
+            : `Sent to ${okCount}, failed for ${failCount}.`,
+        });
+        return;
+      }
       onClose();
     } finally {
       setSending(false);
@@ -116,18 +160,121 @@ export function SharePostModal({ post, onClose }: SharePostModalProps) {
   const postUrl =
     typeof window !== "undefined" ? `${window.location.origin}/p/${post.id}` : `/p/${post.id}`;
 
-  const handleCopyLink = () => {
-    navigator.clipboard?.writeText(postUrl);
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 1800);
+  const handleCopyLink = async () => {
+    setFeedbackMsg(null);
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(postUrl);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied && typeof document !== "undefined") {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = postUrl;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+    if (copied) {
+      setCopiedLink(true);
+      setFeedbackMsg({
+        type: "ok",
+        text: t.feed.linkCopied,
+      });
+      setTimeout(() => setCopiedLink(false), 1800);
+    } else {
+      setFeedbackMsg({
+        type: "error",
+        text: locale.startsWith("zh")
+          ? "复制失败，当前浏览器限制访问剪贴板"
+          : "Copy failed. Clipboard access was blocked.",
+      });
+    }
+  };
+
+  const handleAddToStory = async () => {
+    if (!user || addingToStory) return;
+    const primaryMedia = post.media[0];
+    if (!primaryMedia?.mediaUrl) return;
+    setAddingToStory(true);
+    setFeedbackMsg(null);
+    try {
+      const res = await fetch("/api/stories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mediaUrl: primaryMedia.mediaUrl,
+          mediaType: primaryMedia.mediaType,
+          caption: `@${post.author.username} ${post.caption || ""}`.trim().slice(0, 280),
+        }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setFeedbackMsg({
+          type: "error",
+          text:
+            data.error ||
+            (locale.startsWith("zh") ? "添加到快拍失败" : "Failed to add to story"),
+        });
+        return;
+      }
+      bumpStoryVersion();
+      setFeedbackMsg({
+        type: "ok",
+        text: locale.startsWith("zh") ? "已添加到你的快拍" : "Added to your story",
+      });
+      setTimeout(() => onClose(), 900);
+    } catch {
+      setFeedbackMsg({
+        type: "error",
+        text: locale.startsWith("zh") ? "添加到快拍失败" : "Failed to add to story",
+      });
+    } finally {
+      setAddingToStory(false);
+    }
   };
 
   const externalTargets = [
     {
+      key: "add-story",
+      label: locale.startsWith("zh") ? "添加到快拍" : "Add to story",
+      icon: (
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="12" r="9" strokeDasharray="4 2.5" />
+          <line x1="12" y1="8" x2="12" y2="16" />
+          <line x1="8" y1="12" x2="16" y2="12" />
+        </svg>
+      ),
+      onClick: () => void handleAddToStory(),
+    },
+    {
+      key: "qr",
+      label: locale.startsWith("zh") ? "二维码" : "QR code",
+      icon: (
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3" y="3" width="7" height="7" />
+          <rect x="14" y="3" width="7" height="7" />
+          <rect x="3" y="14" width="7" height="7" />
+          <path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 20h2" />
+        </svg>
+      ),
+      onClick: () => setQrOpen((o) => !o),
+    },
+    {
       key: "copy",
       label: copiedLink ? t.feed.linkCopied : t.feed.copyLink,
       icon: <LinkChainIcon size={22} />,
-      onClick: handleCopyLink,
+      onClick: () => void handleCopyLink(),
     },
     {
       key: "facebook",
@@ -245,6 +392,47 @@ export function SharePostModal({ post, onClose }: SharePostModalProps) {
           </div>
         </div>
 
+        {feedbackMsg && (
+          <div
+            className={`mx-4 mb-2 px-3 py-2 rounded-[10px] text-[13px] font-medium text-center ${
+              feedbackMsg.type === "error"
+                ? "bg-[var(--ig-destructive)]/12 text-[var(--ig-destructive)]"
+                : "bg-emerald-500/15 text-emerald-500"
+            }`}
+          >
+            {feedbackMsg.text}
+          </div>
+        )}
+
+        {qrOpen ? (
+          <div className="flex-1 flex flex-col items-center justify-center gap-4 px-6 py-8 min-h-[260px]">
+            <div className="p-4 rounded-[18px] bg-white shadow-md">
+              <RealQrSvg value={postUrl} className="w-[184px] h-[184px]" fgColor="#111112" bgColor="#ffffff" />
+            </div>
+            <div className="text-center space-y-1">
+              <div className="text-[14px] font-semibold">@{post.author.username}</div>
+              <div className="text-[12px] text-[var(--ig-secondary-text)] break-all max-w-[300px]">
+                {postUrl}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCopyLink()}
+                className="h-[36px] px-4 rounded-[10px] bg-[var(--ig-primary-button)] text-white text-[13px] font-semibold"
+              >
+                {t.feed.copyLink}
+              </button>
+              <button
+                type="button"
+                onClick={() => setQrOpen(false)}
+                className="h-[36px] px-4 rounded-[10px] bg-[var(--ig-secondary-bg)] text-[var(--ig-primary-text)] text-[13px] font-semibold"
+              >
+                {t.more.back}
+              </button>
+            </div>
+          </div>
+        ) : (
         <div className="flex-1 overflow-y-auto px-5 py-3 min-h-[260px]">
           {users.length === 0 ? (
             <div className="py-16 text-center text-[14px] text-[var(--ig-secondary-text)]">
@@ -289,6 +477,7 @@ export function SharePostModal({ post, onClose }: SharePostModalProps) {
             </div>
           )}
         </div>
+        )}
 
         {selectedIds.length > 0 ? (
           <div className="px-5 py-4 border-t border-[var(--ig-elevated-separator)] space-y-3 shrink-0">

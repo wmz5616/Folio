@@ -36,6 +36,7 @@ import { SettingsBackChevronIcon } from "@/components/icons/SettingsIcons";
 import { formatCount } from "@/lib/format";
 import { CreateHighlightModal, HighlightViewerModal } from "@/components/profile/HighlightModals";
 import { ShareProfileModal } from "@/components/profile/ShareProfileModal";
+import { ReportModal } from "@/components/common/ReportModal";
 import type { PostDTO, UserSummary, UserNoteDTO, StoryGroupDTO, HighlightDTO } from "@/types/instagram";
 
 function getSafeExternalUrl(raw: string | null | undefined): string | null {
@@ -105,7 +106,34 @@ function ProfileContent() {
   const [createHighlightOpen, setCreateHighlightOpen] = useState(false);
   const [activeHighlight, setActiveHighlight] = useState<HighlightDTO | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [profileReportOpen, setProfileReportOpen] = useState(false);
   const [profileToast, setProfileToast] = useState<string | null>(null);
+  const [collections, setCollections] = useState<
+    Array<{ name: string; count: number; covers: string[]; postIds: string[]; isDefault: boolean }>
+  >([]);
+  const [activeCollectionName, setActiveCollectionName] = useState<string | null>(null);
+  const [newCollectionName, setNewCollectionName] = useState("");
+  const [creatingCollection, setCreatingCollection] = useState(false);
+
+  const loadCollections = async () => {
+    try {
+      const res = await fetch("/api/collections", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        setCollections(data.collections || []);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    if (tab === "saved" && profile?.isSelf) {
+      void loadCollections();
+    } else {
+      setActiveCollectionName(null);
+    }
+  }, [tab, profile?.isSelf]);
 
   const flashProfileToast = (msg: string) => {
     setProfileToast(msg);
@@ -434,7 +462,14 @@ function ProfileContent() {
             <div className="flex items-center gap-1 font-semibold text-[16px] leading-[22px] max-w-[65%] min-w-0">
               <span className="truncate leading-[22px]">{profile.username}</span>
             </div>
-            <span className="w-8" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={() => setProfileMenuOpen(true)}
+              aria-label={t.feed.more}
+              className="w-8 h-8 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
+            >
+              <EllipsisIcon size={22} />
+            </button>
           </>
         )}
         </div>
@@ -1048,7 +1083,130 @@ function ProfileContent() {
       </div>
 
       <div className="max-w-[1060px] mx-auto">
-        {activeItems.length === 0 ? (
+        {tab === "saved" && profile.isSelf && !activeCollectionName ? (
+          <div className="px-4 py-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[13px] text-[var(--ig-secondary-text)]">
+                仅自己可见的收藏夹分组
+              </span>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const name = newCollectionName.trim();
+                  if (!name || creatingCollection) return;
+                  setCreatingCollection(true);
+                  try {
+                    const res = await fetch("/api/collections", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ name }),
+                    });
+                    if (res.ok) {
+                      setNewCollectionName("");
+                      await loadCollections();
+                      flashProfileToast(`已创建收藏夹「${name}」`);
+                    }
+                  } finally {
+                    setCreatingCollection(false);
+                  }
+                }}
+                className="flex items-center gap-2"
+              >
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={newCollectionName}
+                  onChange={(e) => setNewCollectionName(e.target.value)}
+                  placeholder="新建收藏夹..."
+                  className="h-[34px] px-3 rounded-[8px] border border-[var(--ig-separator)] bg-transparent text-[13px] outline-none focus:border-[var(--ig-primary-text)]"
+                />
+                <button
+                  type="submit"
+                  disabled={!newCollectionName.trim() || creatingCollection}
+                  className="h-[34px] px-3 rounded-[8px] bg-[var(--ig-primary-button)] text-white text-[13px] font-semibold disabled:opacity-40"
+                >
+                  + 新建
+                </button>
+              </form>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+              {collections.map((col) => (
+                <div
+                  key={col.name}
+                  className="group relative rounded-[12px] overflow-hidden border border-[var(--ig-separator)] bg-[var(--ig-secondary-bg)] cursor-pointer"
+                  onClick={() => setActiveCollectionName(col.name)}
+                >
+                  <div className="aspect-square grid grid-cols-2 grid-rows-2 gap-[2px] bg-[var(--ig-primary-bg)]">
+                    {[0, 1, 2, 3].map((i) => (
+                      <div key={i} className="bg-[var(--ig-secondary-bg)] overflow-hidden">
+                        {col.covers[i] && (
+                          <img
+                            src={col.covers[i]}
+                            alt=""
+                            className="w-full h-full object-cover"
+                          />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="p-2.5 flex items-center justify-between gap-2 bg-[var(--ig-primary-bg)]">
+                    <div className="min-w-0">
+                      <div className="text-[14px] font-semibold truncate">
+                        {col.isDefault ? "所有帖子" : col.name}
+                      </div>
+                      <div className="text-[12px] text-[var(--ig-secondary-text)]">
+                        {col.count} 篇帖子
+                      </div>
+                    </div>
+                    {!col.isDefault && (
+                      <button
+                        type="button"
+                        onClick={async (e) => {
+                          e.stopPropagation();
+                          const res = await fetch(
+                            `/api/collections?name=${encodeURIComponent(col.name)}`,
+                            { method: "DELETE" }
+                          );
+                          if (res.ok) {
+                            await loadCollections();
+                            flashProfileToast(`已删除收藏夹「${col.name}」`);
+                          }
+                        }}
+                        className="text-[12px] text-[var(--ig-destructive)] hover:underline shrink-0"
+                      >
+                        删除
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+        <>
+        {tab === "saved" && activeCollectionName && (
+          <div className="px-4 py-3 flex items-center justify-between border-b border-[var(--ig-separator)]/50">
+            <button
+              type="button"
+              onClick={() => setActiveCollectionName(null)}
+              className="text-[14px] font-semibold text-[var(--ig-link-text)]"
+            >
+              ← 返回收藏夹
+            </button>
+            <span className="text-[14px] font-bold">
+              {activeCollectionName === "All Posts" ? "所有帖子" : activeCollectionName}
+            </span>
+            <span className="w-16" />
+          </div>
+        )}
+        {(tab === "saved" && activeCollectionName
+          ? saved.filter((p) => {
+              const col = collections.find((c) => c.name === activeCollectionName);
+              return col ? col.postIds.includes(p.id) : true;
+            })
+          : activeItems
+        ).length === 0 ? (
           <div className="py-14 md:py-20 px-6 text-center flex flex-col items-center">
             <div className="w-[62px] h-[62px] rounded-full border-[1.8px] border-[var(--ig-primary-text)]/80 flex items-center justify-center mb-4">
               <svg
@@ -1093,8 +1251,14 @@ function ProfileContent() {
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-3 lg:grid-cols-4 gap-[2px] rounded-none md:rounded-t-[12px] overflow-hidden">
-            {activeItems.map((post) => {
+          <div className="grid grid-cols-3 gap-[2px] rounded-none md:rounded-t-[12px] overflow-hidden">
+            {(tab === "saved" && activeCollectionName
+              ? saved.filter((p) => {
+                  const col = collections.find((c) => c.name === activeCollectionName);
+                  return col ? col.postIds.includes(p.id) : true;
+                })
+              : activeItems
+            ).map((post) => {
               const m = post.media[0];
               const thumb = m?.thumbnailUrl || m?.mediaUrl;
               return (
@@ -1144,6 +1308,8 @@ function ProfileContent() {
               );
             })}
           </div>
+        )}
+        </>
         )}
       </div>
 
@@ -1403,7 +1569,11 @@ function ProfileContent() {
               type="button"
               onClick={() => {
                 setProfileMenuOpen(false);
-                flashProfileToast(t.feed.reportedNotice);
+                if (!user) {
+                  router.push("/login");
+                  return;
+                }
+                setProfileReportOpen(true);
               }}
               className="w-full h-[50px] text-[15px] font-semibold text-[var(--ig-destructive)] hover:bg-[var(--ig-hover-bg)]"
             >
@@ -1438,6 +1608,16 @@ function ProfileContent() {
         fullName={profile.fullName}
         avatarUrl={profile.avatarUrl}
         onClose={() => setShareProfileOpen(false)}
+      />
+
+      <ReportModal
+        open={profileReportOpen}
+        targetType="USER"
+        targetId={profile.id}
+        targetUserId={profile.id}
+        targetUsername={profile.username}
+        onClose={() => setProfileReportOpen(false)}
+        onReported={() => flashProfileToast(t.feed.reportedNotice)}
       />
 
       {profileToast && (

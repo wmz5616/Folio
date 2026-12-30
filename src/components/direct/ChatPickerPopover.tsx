@@ -15,7 +15,22 @@ import { StickerArtwork } from "./StickerArtwork";
 const RECENT_EMOJIS_KEY = "ig-recent-emojis";
 const RECENT_STICKERS_KEY = "ig-recent-stickers";
 
-export type ChatPickerTab = "emoji" | "sticker";
+export type ChatPickerTab = "emoji" | "sticker" | "gif";
+
+const CURATED_GIFS: Array<{ id: string; label: string; keywords: string; url: string }> = [
+  { id: "party", label: "Party", keywords: "party celebrate happy dance 庆祝 开心", url: "https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/giphy.gif" },
+  { id: "heart", label: "Love", keywords: "love heart cute 爱心 喜欢", url: "https://media.giphy.com/media/26BRv0ThflsHCqDrG/giphy.gif" },
+  { id: "laugh", label: "LOL", keywords: "laugh funny lol haha 哈哈 搞笑", url: "https://media.giphy.com/media/10JhviFuU2gWD6/giphy.gif" },
+  { id: "clap", label: "Clap", keywords: "clap bravo applause 鼓掌 厉害", url: "https://media.giphy.com/media/l3q2XhfQ8oCkm1Ts4/giphy.gif" },
+  { id: "wow", label: "Wow", keywords: "wow omg surprised 震惊 哇", url: "https://media.giphy.com/media/5VKbvrjxpVJCM/giphy.gif" },
+  { id: "fire", label: "Fire", keywords: "fire lit cool hot 火 酷", url: "https://media.giphy.com/media/3o72FfM5HJydzafgUE/giphy.gif" },
+  { id: "cat", label: "Cat", keywords: "cat cute meow 猫 可爱", url: "https://media.giphy.com/media/JIX9t2j0ZTN9S/giphy.gif" },
+  { id: "thumbs", label: "OK", keywords: "ok thumbs up yes nice 好 棒", url: "https://media.giphy.com/media/111ebonMs90YLu/giphy.gif" },
+  { id: "wave", label: "Hi", keywords: "hi hello wave hey 你好 嗨", url: "https://media.giphy.com/media/xT9IgG50Fb7Mi0prBC/giphy.gif" },
+  { id: "cry", label: "Cry", keywords: "cry sad tears 哭 难过", url: "https://media.giphy.com/media/OPU6wzx8JrHna/giphy.gif" },
+  { id: "cheers", label: "Cheers", keywords: "cheers drink toast 干杯", url: "https://media.giphy.com/media/g9582DNuQppxC/giphy.gif" },
+  { id: "sleepy", label: "Goodnight", keywords: "sleep night tired 晚安 困", url: "https://media.giphy.com/media/mkhMTALnrYRLnuoe5P/giphy.gif" },
+];
 
 interface ChatPickerPopoverProps {
   open: boolean;
@@ -23,6 +38,7 @@ interface ChatPickerPopoverProps {
   onTabChange: (tab: ChatPickerTab) => void;
   onSelectEmoji: (emoji: string) => void;
   onSelectSticker: (stickerId: string) => void;
+  onSelectGif?: (gifUrl: string) => void;
   onClose: () => void;
   compact?: boolean;
 }
@@ -33,6 +49,7 @@ export function ChatPickerPopover({
   onTabChange,
   onSelectEmoji,
   onSelectSticker,
+  onSelectGif,
   onClose,
   compact = false,
 }: ChatPickerPopoverProps) {
@@ -115,6 +132,13 @@ export function ChatPickerPopover({
     });
   }, [q, stickerCategory]);
 
+  const filteredGifs = useMemo(() => {
+    if (!q) return CURATED_GIFS;
+    return CURATED_GIFS.filter(
+      (g) => g.label.toLowerCase().includes(q) || g.keywords.toLowerCase().includes(q)
+    );
+  }, [q]);
+
   if (!open) return null;
 
   const stickerCats: Array<{ id: StickerCategoryId; label: string }> = [
@@ -167,6 +191,22 @@ export function ChatPickerPopover({
           >
             {t.direct.stickerTab}
           </button>
+          {onSelectGif && (
+            <button
+              type="button"
+              onClick={() => {
+                onTabChange("gif");
+                setQuery("");
+              }}
+              className={`flex-1 h-[32px] rounded-[10px] text-[13px] font-semibold transition-colors ${
+                tab === "gif"
+                  ? "bg-[var(--ig-secondary-bg)] text-[var(--ig-primary-text)]"
+                  : "text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)]"
+              }`}
+            >
+              GIF
+            </button>
+          )}
         </div>
         <button
           type="button"
@@ -186,7 +226,13 @@ export function ChatPickerPopover({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={tab === "emoji" ? t.direct.searchEmoji : t.direct.searchSticker}
+            placeholder={
+              tab === "emoji"
+                ? t.direct.searchEmoji
+                : tab === "gif"
+                ? t.direct.searchGif
+                : t.direct.searchSticker
+            }
             className="w-full bg-transparent text-[13px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none"
           />
           {query && (
@@ -269,6 +315,38 @@ export function ChatPickerPopover({
             </div>
           )}
         </>
+      ) : tab === "gif" ? (
+        <div className="flex-1 overflow-y-auto px-2.5 py-1.5">
+          {filteredGifs.length === 0 ? (
+            <div className="py-12 text-center text-[13px] text-[var(--ig-secondary-text)]">
+              {t.explore.noResults}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2 pb-2">
+              {filteredGifs.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectGif?.(g.url);
+                    onClose();
+                  }}
+                  className="relative aspect-[4/3] rounded-[12px] overflow-hidden bg-[var(--ig-secondary-bg)] hover:opacity-90 active:scale-95 transition-transform"
+                >
+                  <img
+                    src={g.url}
+                    alt={g.label}
+                    loading="lazy"
+                    className="w-full h-full object-cover"
+                  />
+                  <span className="absolute bottom-1 left-1.5 px-1.5 py-0.5 rounded bg-black/55 text-white text-[10px] font-semibold">
+                    {g.label}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       ) : (
         <>
           {/* Sticker Category Filter Pills */}

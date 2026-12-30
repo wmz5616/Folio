@@ -1,7 +1,7 @@
 import { EventEmitter } from "events";
 
 export interface RealtimeEvent {
-  type: "message" | "notification" | "message_like" | "read_receipt";
+  type: "message" | "notification" | "message_like" | "read_receipt" | "typing" | "message_reaction";
   recipientId: string;
   payload: Record<string, unknown>;
 }

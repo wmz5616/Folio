@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { MediaType } from "@prisma/client";
+import { MediaType, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
 import {
@@ -11,14 +11,114 @@ import {
   readJsonBody,
 } from "@/lib/security";
 import { buildUserRankingProfile, scoreStoryGroup } from "@/lib/ranking";
-import type { StoryGroupDTO, UserSettingsData } from "@/types/instagram";
+import type {
+  StoryGroupDTO,
+  StoryInteractionsSummary,
+  StoryOverlayData,
+  StoryQuestionAnswer,
+  UserSettingsData,
+} from "@/types/instagram";
+
+const storyOverlaySchema = z
+  .object({
+    texts: z
+      .array(
+        z.object({
+          id: z.string().max(80),
+          text: z.string().max(300),
+          x: z.number().min(0).max(1),
+          y: z.number().min(0).max(1),
+          color: z.string().max(32),
+          style: z.enum(["modern", "serif", "mono", "neon"]),
+          hasBg: z.boolean(),
+        })
+      )
+      .max(20)
+      .default([]),
+    stickers: z
+      .array(
+        z.object({
+          id: z.string().max(80),
+          kind: z.enum(["emoji", "poll", "question", "location", "time", "mention", "music"]),
+          x: z.number().min(0).max(1),
+          y: z.number().min(0).max(1),
+          primary: z.string().max(160),
+          secondary: z.string().max(120).optional(),
+          tertiary: z.string().max(120).optional(),
+        })
+      )
+      .max(20)
+      .default([]),
+    strokes: z
+      .array(
+        z.object({
+          points: z.array(z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) })).max(500),
+          color: z.string().max(32),
+          size: z.number().min(1).max(40),
+          neon: z.boolean(),
+        })
+      )
+      .max(40)
+      .default([]),
+    filterCss: z.string().max(240).optional(),
+  })
+  .optional();
 
 const createStorySchema = z.object({
   mediaUrl: z.string().min(1).max(500),
   mediaType: z.enum(["IMAGE", "VIDEO"]).default("IMAGE"),
   caption: z.string().max(300).optional(),
   bgGradient: z.string().max(240).optional(),
+  overlays: storyOverlaySchema,
 });
+
+interface RawStoryInteractions {
+  polls?: Record<string, { votes?: Record<string, "A" | "B"> }>;
+  questions?: Record<string, { answers?: StoryQuestionAnswer[] }>;
+}
+
+function summarizeStoryInteractions(
+  raw: unknown,
+  currentUserId: string | null,
+  isAuthor: boolean
+): StoryInteractionsSummary | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const parsed = raw as RawStoryInteractions;
+  const polls: StoryInteractionsSummary["polls"] = {};
+  const questions: StoryInteractionsSummary["questions"] = {};
+
+  if (parsed.polls && typeof parsed.polls === "object") {
+    for (const [stickerId, entry] of Object.entries(parsed.polls)) {
+      const votes = entry?.votes && typeof entry.votes === "object" ? entry.votes : {};
+      let countA = 0;
+      let countB = 0;
+      for (const v of Object.values(votes)) {
+        if (v === "A") countA += 1;
+        else if (v === "B") countB += 1;
+      }
+      const myVote = currentUserId && (votes[currentUserId] === "A" || votes[currentUserId] === "B")
+        ? votes[currentUserId]
+        : null;
+      polls[stickerId] = { countA, countB, myVote };
+    }
+  }
+
+  if (parsed.questions && typeof parsed.questions === "object") {
+    for (const [stickerId, entry] of Object.entries(parsed.questions)) {
+      const answers = Array.isArray(entry?.answers) ? entry.answers : [];
+      const myEntry = currentUserId
+        ? answers.find((a) => a.userId === currentUserId)
+        : undefined;
+      questions[stickerId] = {
+        answerCount: answers.length,
+        myAnswer: myEntry?.text ?? null,
+        ...(isAuthor ? { answers } : {}),
+      };
+    }
+  }
+
+  return { polls, questions };
+}
 
 export async function GET() {
   try {
@@ -109,12 +209,15 @@ export async function GET() {
       }
 
       if (!isViewed) group.hasUnread = true;
+      const isAuthor = Boolean(currentUserId && s.authorId === currentUserId);
       group.stories.push({
         id: s.id,
         mediaUrl: s.mediaUrl,
         mediaType: s.mediaType,
         caption: s.caption,
         bgGradient: s.bgGradient,
+        overlays: (s.overlaysJson as StoryOverlayData | null) ?? null,
+        interactions: summarizeStoryInteractions(s.interactionsJson, currentUserId, isAuthor),
         createdAt: s.createdAt.toISOString(),
         expiresAt: s.expiresAt.toISOString(),
         isViewed,
@@ -185,6 +288,9 @@ export async function POST(req: Request) {
         mediaType: parsed.data.mediaType as MediaType,
         caption: parsed.data.caption?.trim() || null,
         bgGradient: parsed.data.bgGradient?.trim() || null,
+        overlaysJson: parsed.data.overlays
+          ? (parsed.data.overlays as Prisma.InputJsonValue)
+          : Prisma.JsonNull,
         expiresAt,
       },
     });

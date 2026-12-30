@@ -4,6 +4,7 @@ import { NotificationType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
 import { emitRealtimeEvent } from "@/lib/realtime";
+import { evaluateNotificationDelivery } from "@/lib/settings-enforcer";
 import {
   readJsonBody,
   canAccessUserContent,
@@ -237,21 +238,26 @@ export async function POST(
 
     const recipientId = parentAuthorId && parentAuthorId !== userId ? parentAuthorId : post.authorId;
     if (recipientId !== userId) {
-      const type = parsed.data.parentId ? NotificationType.REPLY : NotificationType.COMMENT;
-      const notif = await prisma.notification.create({
-        data: {
-          recipientId,
-          actorId: userId,
-          type,
-          postId,
-          commentId: created.id,
-        },
-      });
-      emitRealtimeEvent({
-        type: "notification",
-        recipientId,
-        payload: { id: notif.id, type, postId },
-      });
+      const delivery = await evaluateNotificationDelivery(recipientId, "COMMENT");
+      if (delivery.createRecord) {
+        const type = parsed.data.parentId ? NotificationType.REPLY : NotificationType.COMMENT;
+        const notif = await prisma.notification.create({
+          data: {
+            recipientId,
+            actorId: userId,
+            type,
+            postId,
+            commentId: created.id,
+          },
+        });
+        if (delivery.emitRealtime) {
+          emitRealtimeEvent({
+            type: "notification",
+            recipientId,
+            payload: { id: notif.id, type, postId },
+          });
+        }
+      }
     }
 
     const commentCount = await prisma.comment.count({ where: { postId } });

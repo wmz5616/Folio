@@ -7,9 +7,11 @@ import { useApp } from "@/context/AppContext";
 import { triggerHaptic } from "@/hooks/useMobileGestures";
 import { UserAvatar } from "@/components/common/UserAvatar";
 import { RichCaption } from "@/components/common/RichCaption";
+import { ReportModal } from "@/components/common/ReportModal";
 import {
   HeartIcon,
   CommentIcon,
+  RepostIcon,
   ShareIcon,
   BookmarkIcon,
   EllipsisIcon,
@@ -63,6 +65,8 @@ function ReelItem({
   const progressBarRef = useRef<HTMLDivElement>(null);
   const [isLiked, setIsLiked] = useState(reel.isLiked);
   const [likeCount, setLikeCount] = useState(reel.likeCount);
+  const [isReposted, setIsReposted] = useState(Boolean(reel.isReposted));
+  const [repostCount, setRepostCount] = useState(reel.repostCount ?? 0);
   const [isBookmarked, setIsBookmarked] = useState(reel.isBookmarked);
   const [menuOpen, setMenuOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
@@ -80,14 +84,18 @@ function ReelItem({
   useEffect(() => {
     setIsLiked(reel.isLiked);
     setLikeCount(reel.likeCount);
+    setIsReposted(Boolean(reel.isReposted));
+    setRepostCount(reel.repostCount ?? 0);
     setIsBookmarked(reel.isBookmarked);
-  }, [reel.isLiked, reel.likeCount, reel.isBookmarked]);
+  }, [reel.isLiked, reel.likeCount, reel.isReposted, reel.repostCount, reel.isBookmarked]);
 
   useEffect(() => {
     setIsFollowing(Boolean(reel.author.isFollowing));
     setIsRequested(authorIsRequested);
   }, [reel.author.isFollowing, authorIsRequested]);
-  const [showTranslated, setShowTranslated] = useState(false);
+  const [showTranslated, setShowTranslated] = useState(
+    Boolean(user?.settingsJson?.alwaysShowCaptions)
+  );
   const [showHeartBurst, setShowHeartBurst] = useState(false);
   const [heartBurstId, setHeartBurstId] = useState(0);
   const [likeAnimating, setLikeAnimating] = useState(false);
@@ -255,6 +263,28 @@ function ReelItem({
       const data = await res.json();
       setIsLiked(data.isLiked);
       setLikeCount(data.likeCount);
+    }
+  };
+
+  const toggleRepost = async () => {
+    if (!user) {
+      router.push("/login");
+      return;
+    }
+    triggerHaptic(12);
+    const prevReposted = isReposted;
+    const prevCount = repostCount;
+    const nextReposted = !prevReposted;
+    setIsReposted(nextReposted);
+    setRepostCount(Math.max(0, prevCount + (nextReposted ? 1 : -1)));
+    const res = await fetch(`/api/posts/${reel.id}/repost`, { method: "POST" });
+    if (res.ok) {
+      const data = await res.json();
+      setIsReposted(Boolean(data.isReposted));
+      setRepostCount(Number(data.repostCount ?? 0));
+    } else {
+      setIsReposted(prevReposted);
+      setRepostCount(prevCount);
     }
   };
 
@@ -761,6 +791,20 @@ function ReelItem({
 
             <button
               type="button"
+              onClick={toggleRepost}
+              aria-label="Repost"
+              className={`flex flex-col items-center gap-1 active:scale-90 transition-transform ${
+                isReposted ? "text-[#00ba7c]" : ""
+              }`}
+            >
+              <RepostIcon size={26} active={isReposted} />
+              <span className="text-[12px] font-semibold">
+                {formatCount(repostCount, locale)}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => openShareModal(reel)}
               className="flex flex-col items-center gap-1 active:scale-90 transition-transform"
             >
@@ -828,6 +872,20 @@ function ReelItem({
               <CommentIcon size={26} />
               <span className="text-[13px] font-medium">
                 {formatCount(reel.commentCount, locale)}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleRepost}
+              aria-label="Repost"
+              className={`flex flex-col items-center gap-1 hover:opacity-70 active:scale-90 transition-transform ${
+                isReposted ? "text-[#00ba7c]" : ""
+              }`}
+            >
+              <RepostIcon size={26} active={isReposted} />
+              <span className="text-[13px] font-medium">
+                {formatCount(repostCount, locale)}
               </span>
             </button>
 
@@ -971,41 +1029,15 @@ function ReelItem({
         </div>
       )}
 
-      {reportOpen && (
-        <div
-          className="fixed inset-0 z-[85] bg-black/60 flex items-end md:items-center justify-center p-0 md:p-4"
-          onClick={() => setReportOpen(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full md:max-w-[360px] rounded-t-[20px] md:rounded-[16px] bg-[var(--ig-elevated-bg)] text-[var(--ig-primary-text)] overflow-hidden shadow-2xl safe-pb divide-y divide-[var(--ig-separator)]"
-          >
-            <div className="py-3.5 px-4 text-center font-semibold text-[15px]">
-              {t.feed.reportTitle}
-            </div>
-            {[t.feed.reportSpam, t.feed.reportInappropriate, t.feed.reportFraud].map((reason) => (
-              <button
-                key={reason}
-                type="button"
-                onClick={() => {
-                  setReportOpen(false);
-                  flashToast(t.feed.reportedNotice);
-                }}
-                className="w-full h-[48px] px-4 text-[14px] text-left hover:bg-[var(--ig-hover-bg)]"
-              >
-                {reason}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => setReportOpen(false)}
-              className="w-full h-[48px] text-[14px] text-[var(--ig-secondary-text)] hover:bg-[var(--ig-hover-bg)]"
-            >
-              {t.feed.cancel}
-            </button>
-          </div>
-        </div>
-      )}
+      <ReportModal
+        open={reportOpen}
+        targetType="REEL"
+        targetId={reel.id}
+        targetUserId={reel.author.id}
+        targetUsername={reel.author.username}
+        onClose={() => setReportOpen(false)}
+        onReported={() => flashToast(t.feed.reportedNotice)}
+      />
 
       {toastMsg && (
         <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[95] px-4 py-2 rounded-full bg-black/80 text-white text-[13px] font-medium shadow-lg">

@@ -3,6 +3,7 @@ import { PostType, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
 import { serializePosts, getActiveStoryUserMap } from "@/lib/serializers";
+import { publishedPostWhere } from "@/lib/post-visibility";
 import { getVisibleNoteForViewer } from "@/lib/notes";
 import {
   getBidirectionalBlockedIds,
@@ -98,18 +99,23 @@ export async function GET(
       .filter((id) => !blockedSet.has(id));
 
     const taggedWhere: Prisma.PostWhereInput = {
-      ...(blockedIds.length > 0 ? { authorId: { notIn: blockedIds } } : {}),
-      caption: { contains: `@${user.username}` },
-      OR: [
-        { author: { isPrivate: false } },
-        ...(currentUserId
-          ? [
-              { authorId: currentUserId },
-              ...(viewerFollowingIds.length > 0
-                ? [{ authorId: { in: viewerFollowingIds } }]
-                : []),
-            ]
-          : []),
+      AND: [
+        publishedPostWhere(),
+        {
+          ...(blockedIds.length > 0 ? { authorId: { notIn: blockedIds } } : {}),
+          caption: { contains: `@${user.username}` },
+          OR: [
+            { author: { isPrivate: false } },
+            ...(currentUserId
+              ? [
+                  { authorId: currentUserId },
+                  ...(viewerFollowingIds.length > 0
+                    ? [{ authorId: { in: viewerFollowingIds } }]
+                    : []),
+                ]
+              : []),
+          ],
+        },
       ],
     };
 
@@ -119,7 +125,9 @@ export async function GET(
         : Promise.resolve(new Map<string, { hasActive: boolean; hasUnread: boolean }>()),
       canViewContent
         ? prisma.post.findMany({
-            where: { authorId: user.id },
+            where: {
+              AND: [publishedPostWhere(), { authorId: user.id }],
+            },
             orderBy: { createdAt: "desc" },
             select: { id: true, type: true },
           })
@@ -163,6 +171,54 @@ export async function GET(
       mutualFollowers = mutualRows.map((m) => m.follower);
     }
 
+    // Fetch real approved PostTag records (TAG for Tagged tab, COLLABORATOR for Profile Posts grid)
+    let approvedTagPostIds: string[] = [];
+    let approvedCollabPostIds: string[] = [];
+    if (canViewContent) {
+      try {
+        const postTagDelegate = (prisma as unknown as {
+          postTag?: {
+            findMany: (args: Record<string, unknown>) => Promise<
+              Array<{ postId: string; role: "TAG" | "COLLABORATOR" }>
+            >;
+          };
+        }).postTag;
+        if (postTagDelegate && typeof postTagDelegate.findMany === "function") {
+          const tagRecords = await postTagDelegate.findMany({
+            where: {
+              userId: user.id,
+              status: "APPROVED",
+              post: {
+                ...(blockedIds.length > 0 ? { authorId: { notIn: blockedIds } } : {}),
+                OR: [
+                  { author: { isPrivate: false } },
+                  ...(currentUserId
+                    ? [
+                        { authorId: currentUserId },
+                        ...(viewerFollowingIds.length > 0
+                          ? [{ authorId: { in: viewerFollowingIds } }]
+                          : []),
+                      ]
+                    : []),
+                ],
+              },
+            },
+            orderBy: { createdAt: "desc" },
+            take: 60,
+            select: { postId: true, role: true },
+          });
+          approvedTagPostIds = tagRecords
+            .filter((r) => r.role === "TAG")
+            .map((r) => r.postId);
+          approvedCollabPostIds = tagRecords
+            .filter((r) => r.role === "COLLABORATOR")
+            .map((r) => r.postId);
+        }
+      } catch {
+        // fallback gracefully if post_tags unavailable
+      }
+    }
+
     // Apply pinned posts ordering (up to 3 pinned posts from settingsJson)
     const userSettings = ((user.settingsJson as UserSettingsData | null) || {}) as UserSettingsData;
     const pinnedIds = Array.isArray(userSettings.pinnedPostIds)
@@ -170,22 +226,22 @@ export async function GET(
       : [];
     const pinnedSet = new Set(pinnedIds);
 
-    const existingPostIdSet = new Set(userPostRows.map((p) => p.id));
-    const orderedPinnedIds = pinnedIds.filter((id) => existingPostIdSet.has(id));
-    const nonPinnedIds = userPostRows
-      .filter((p) => !pinnedSet.has(p.id))
-      .map((p) => p.id);
+    const ownPostIds = userPostRows.map((p) => p.id);
+    const mergedGridIdSet = new Set([...ownPostIds, ...approvedCollabPostIds]);
+    const orderedPinnedIds = pinnedIds.filter((id) => mergedGridIdSet.has(id));
+    const nonPinnedIds = Array.from(mergedGridIdSet).filter((id) => !pinnedSet.has(id));
     const allPostIds = [...orderedPinnedIds, ...nonPinnedIds];
 
     const reelIds = userPostRows.filter((p) => p.type === PostType.REEL).map((p) => p.id);
     const savedIds = savedRows.map((s) => s.postId);
 
-    // Ensure exact @username token match (avoid @anna matching @annabelle)
+    // Combine real approved PostTag IDs first, then legacy exact @username mention fallback
     const escapedUsername = user.username.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const mentionRegex = new RegExp(`@${escapedUsername}(?![a-zA-Z0-9._])`, "i");
-    const taggedIds = taggedRows
+    const mentionTaggedIds = taggedRows
       .filter((r) => r.caption && mentionRegex.test(r.caption))
       .map((r) => r.id);
+    const taggedIds = Array.from(new Set([...approvedTagPostIds, ...mentionTaggedIds]));
 
     const [rawPosts, reels, saved, tagged] = await Promise.all([
       serializePosts(allPostIds, currentUserId),

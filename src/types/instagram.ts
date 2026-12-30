@@ -43,6 +43,7 @@ export interface UserSettingsData {
   lastDataExportAt?: string;
   qrTheme?: number;
   pinnedPostIds?: string[];
+  lastActiveAt?: string;
   activeNote?: {
     text: string;
     audience: "mutual_followers" | "close_friends";
@@ -71,6 +72,8 @@ export interface UserSummary {
   isFollowing?: boolean;
   hasActiveStory?: boolean;
   hasUnreadStory?: boolean;
+  isOnline?: boolean;
+  lastActiveAt?: string | null;
   bio?: string | null;
   website?: string | null;
   isPrivate?: boolean;
@@ -131,6 +134,8 @@ export interface HighlightDTO {
 export interface PostDTO {
   id: string;
   type: "POST" | "CAROUSEL" | "REEL";
+  status?: "PUBLISHED" | "DRAFT" | "SCHEDULED";
+  scheduledAt?: string | null;
   caption: string | null;
   location: string | null;
   aspectRatio: string;
@@ -142,9 +147,26 @@ export interface PostDTO {
   media: PostMediaDTO[];
   likeCount: number;
   commentCount: number;
+  repostCount?: number;
   shareCount?: number;
   viewCount?: number;
   isPinned?: boolean;
+  isReposted?: boolean;
+  taggedUsers?: Array<{
+    id: string;
+    username: string;
+    fullName: string;
+    avatarUrl: string;
+    x: number | null;
+    y: number | null;
+  }>;
+  collaborators?: Array<{
+    id: string;
+    username: string;
+    fullName: string;
+    avatarUrl: string;
+    isVerified: boolean;
+  }>;
   isLiked: boolean;
   isBookmarked: boolean;
   previewComments: CommentDTO[];
@@ -157,12 +179,69 @@ export interface PostDTO {
   };
 }
 
+export interface StoryOverlayData {
+  texts: Array<{
+    id: string;
+    text: string;
+    x: number;
+    y: number;
+    color: string;
+    style: "modern" | "serif" | "mono" | "neon";
+    hasBg: boolean;
+  }>;
+  stickers: Array<{
+    id: string;
+    kind: "emoji" | "poll" | "question" | "location" | "time" | "mention" | "music";
+    x: number;
+    y: number;
+    primary: string;
+    secondary?: string;
+    tertiary?: string;
+  }>;
+  strokes: Array<{
+    points: Array<{ x: number; y: number }>;
+    color: string;
+    size: number;
+    neon: boolean;
+  }>;
+  filterCss?: string;
+}
+
+export interface StoryPollSummary {
+  countA: number;
+  countB: number;
+  myVote: "A" | "B" | null;
+}
+
+export interface StoryQuestionAnswer {
+  id: string;
+  userId: string;
+  username: string;
+  avatarUrl: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface StoryInteractionsSummary {
+  polls: Record<string, StoryPollSummary>;
+  questions: Record<
+    string,
+    {
+      answerCount: number;
+      myAnswer: string | null;
+      answers?: StoryQuestionAnswer[];
+    }
+  >;
+}
+
 export interface StoryItemDTO {
   id: string;
   mediaUrl: string;
   mediaType: "IMAGE" | "VIDEO";
   caption: string | null;
   bgGradient: string | null;
+  overlays?: StoryOverlayData | null;
+  interactions?: StoryInteractionsSummary | null;
   createdAt: string;
   expiresAt: string;
   isViewed: boolean;
@@ -200,6 +279,13 @@ export interface MessageDTO {
   mediaUrl: string | null;
   messageType: "TEXT" | "IMAGE" | "STICKER" | "POST_SHARE" | "STORY_REPLY" | "HEART";
   isLiked: boolean;
+  reactions?: Record<string, string>;
+  replyTo?: {
+    id: string;
+    senderUsername: string;
+    content: string | null;
+    messageType: string;
+  } | null;
   createdAt: string;
   sender: UserSummary;
   sharedPost?: {
@@ -219,5 +305,6 @@ export interface ConversationDTO {
   otherUsers: UserSummary[];
   lastMessage: MessageDTO | null;
   unreadCount: number;
+  peerLastReadAt?: string | null;
   folder?: "primary" | "request" | "hidden_request";
 }

@@ -502,6 +502,33 @@ export default function LoginPage() {
                 {t.auth.forgotPassword}
               </Link>
 
+              {/* Official Social / Third-Party Login Providers */}
+              <div className="w-full flex items-center gap-3 my-5">
+                <span className="h-px flex-1 bg-[var(--ig-separator)]" />
+                <span className="text-[12px] font-semibold text-[var(--ig-secondary-text)] uppercase">
+                  {t.auth.or}
+                </span>
+                <span className="h-px flex-1 bg-[var(--ig-separator)]" />
+              </div>
+              <div className="w-full grid grid-cols-3 gap-2">
+                {(["Google", "Apple", "Facebook"] as const).map((provider) => (
+                  <button
+                    key={provider}
+                    type="button"
+                    onClick={() =>
+                      setError(
+                        locale.startsWith("zh")
+                          ? `${provider} 第三方登录需在部署环境配置对应 OAuth 密钥，当前请使用账号密码登录。`
+                          : `${provider} OAuth requires provider credentials in this environment. Please sign in with email/password.`
+                      )
+                    }
+                    className="h-[40px] rounded-[10px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/50 hover:bg-[var(--ig-hover-bg)] text-[13px] font-semibold text-[var(--ig-primary-text)] transition-colors"
+                  >
+                    {provider}
+                  </button>
+                ))}
+              </div>
+
               <div className="flex-1 lg:hidden min-h-[48px]" />
 
               <Link

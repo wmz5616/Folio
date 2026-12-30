@@ -40,6 +40,7 @@ export async function GET() {
                       fullName: true,
                       avatarUrl: true,
                       isVerified: true,
+                      settingsJson: true,
                     },
                   },
                 },
@@ -67,6 +68,22 @@ export async function GET() {
     ]);
 
     const settings = (me?.settingsJson || {}) as UserSettingsData;
+    // Touch current user's lastActiveAt (throttled to 60s)
+    const nowMs = Date.now();
+    const prevActiveMs = settings.lastActiveAt ? new Date(settings.lastActiveAt).getTime() : 0;
+    if (!prevActiveMs || nowMs - prevActiveMs > 60_000) {
+      prisma.user
+        .update({
+          where: { id: userId },
+          data: {
+            settingsJson: {
+              ...settings,
+              lastActiveAt: new Date(nowMs).toISOString(),
+            } as Prisma.InputJsonValue,
+          },
+        })
+        .catch(() => {});
+    }
     const followingSet = new Set(followingRows.map((f) => f.followingId));
     const acceptedSet = new Set<string>(
       Array.isArray(settings.acceptedConversationIds) ? settings.acceptedConversationIds : []
@@ -102,9 +119,30 @@ export async function GET() {
           }),
         ]);
 
-        const otherUsers = conv.participants
-          .filter((p) => p.userId !== userId)
-          .map((p) => p.user);
+        const otherParticipants = conv.participants.filter((p) => p.userId !== userId);
+        const otherUsers = otherParticipants.map((p) => {
+          const pSettings = (p.user.settingsJson || {}) as UserSettingsData;
+          const lastActiveAt =
+            typeof pSettings.lastActiveAt === "string" ? pSettings.lastActiveAt : null;
+          const isOnline = Boolean(
+            lastActiveAt && nowMs - new Date(lastActiveAt).getTime() < 5 * 60_000
+          );
+          return {
+            id: p.user.id,
+            username: p.user.username,
+            fullName: p.user.fullName,
+            avatarUrl: p.user.avatarUrl,
+            isVerified: p.user.isVerified,
+            isOnline,
+            lastActiveAt,
+          };
+        });
+        const peerLastReadAt =
+          otherParticipants.length > 0
+            ? new Date(
+                Math.max(...otherParticipants.map((p) => p.lastReadAt.getTime()))
+              ).toISOString()
+            : null;
 
         const last = conv.messages[0] ?? null;
 
@@ -147,6 +185,7 @@ export async function GET() {
               }
             : null,
           unreadCount,
+          peerLastReadAt,
           folder,
         };
       })

@@ -23,9 +23,11 @@ import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import Svg, { Rect } from "react-native-svg";
+import QRCode from "qrcode";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
-import { apiFetch, resolveMediaUrl } from "@/lib/api";
+import { API_BASE_URL, apiFetch, resolveMediaUrl } from "@/lib/api";
 import { HighlightsBar } from "@/components/HighlightsBar";
 import { uploadMediaNative } from "@/lib/upload";
 import type { MobileLocale } from "@/lib/i18n";
@@ -895,24 +897,50 @@ export default function ProfileScreen() {
               style={{
                 backgroundColor: "#ffffff",
                 borderRadius: 18,
-                padding: 22,
+                padding: 20,
                 alignItems: "center",
               }}
             >
-              <Ionicons
-                name="qr-code"
-                size={156}
-                color={
-                  ["#dd2a7b", "#3b82f6", "#10b981", "#8b5cf6", "#1f2937"][qrColorIdx % 5]
+              {(() => {
+                const uname = profile?.username || user?.username || "";
+                const qrUrl = `${API_BASE_URL.replace(/\/$/, "")}/${encodeURIComponent(uname)}`;
+                const qr = QRCode.create(qrUrl, { errorCorrectionLevel: "M" });
+                const n = qr.modules.size;
+                const data = qr.modules.data;
+                const quiet = 2;
+                const viewSize = n + quiet * 2;
+                const accent = ["#c2185b", "#1d4ed8", "#047857", "#6d28d9", "#0c1014"][
+                  qrColorIdx % 5
+                ];
+                const rects: Array<{ r: number; c: number }> = [];
+                for (let r = 0; r < n; r++) {
+                  for (let c = 0; c < n; c++) {
+                    if (data[r * n + c]) rects.push({ r, c });
+                  }
                 }
-              />
+                return (
+                  <Svg width={180} height={180} viewBox={`0 0 ${viewSize} ${viewSize}`}>
+                    <Rect width={viewSize} height={viewSize} fill="#ffffff" />
+                    {rects.map(({ r, c }) => (
+                      <Rect
+                        key={`${r}-${c}`}
+                        x={c + quiet}
+                        y={r + quiet}
+                        width={1}
+                        height={1}
+                        fill={accent}
+                      />
+                    ))}
+                  </Svg>
+                );
+              })()}
               <Text
                 style={{
                   marginTop: 12,
                   fontSize: 17,
                   fontWeight: "800",
                   color:
-                    ["#dd2a7b", "#3b82f6", "#10b981", "#8b5cf6", "#1f2937"][qrColorIdx % 5],
+                    ["#c2185b", "#1d4ed8", "#047857", "#6d28d9", "#0c1014"][qrColorIdx % 5],
                 }}
               >
                 @{(profile?.username || user?.username || "").toUpperCase()}
@@ -930,8 +958,10 @@ export default function ProfileScreen() {
               }}
               onPress={() => {
                 const uname = profile?.username || user?.username || "";
+                const shareUrl = `${API_BASE_URL.replace(/\/$/, "")}/${encodeURIComponent(uname)}`;
                 Share.share({
-                  message: `@${uname} · Folio`,
+                  message: `${shareUrl}`,
+                  url: shareUrl,
                 }).catch(() => {});
               }}
             >

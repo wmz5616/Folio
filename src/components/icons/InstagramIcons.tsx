@@ -263,6 +263,52 @@ export function ShareIcon({ size = 24, className = "", ...props }: IconProps) {
 }
 
 /**
+ * Official 2026 Repost Icon (Two-arrow cycle, bold highlight when active)
+ */
+export function RepostIcon({ size = 24, active = false, className = "", ...props }: IconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      fill="none"
+      height={size}
+      width={size}
+      viewBox="0 0 24 24"
+      className={className}
+      {...props}
+    >
+      <path
+        d="M17 2.5 20.5 6 17 9.5"
+        stroke="currentColor"
+        strokeWidth={active ? "2.4" : "2"}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M3.5 11.5V9.5A3.5 3.5 0 0 1 7 6h13.5"
+        stroke="currentColor"
+        strokeWidth={active ? "2.4" : "2"}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M7 21.5 3.5 18 7 14.5"
+        stroke="currentColor"
+        strokeWidth={active ? "2.4" : "2"}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M20.5 12.5v2A3.5 3.5 0 0 1 17 18H3.5"
+        stroke="currentColor"
+        strokeWidth={active ? "2.4" : "2"}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/**
  * Official 2026 Search Icon
  */
 export function SearchIcon({ size = 24, active = false, className = "", ...props }: IconProps) {

@@ -32,6 +32,16 @@ export function NotificationsDrawer() {
   const [followRequests, setFollowRequests] = useState<
     Array<{ id: string; requester: UserSummary }>
   >([]);
+  const [pendingTags, setPendingTags] = useState<
+    Array<{
+      id: string;
+      postId: string;
+      role: "TAG" | "COLLABORATOR";
+      createdAt: string;
+      author: UserSummary;
+      thumbnailUrl: string | null;
+    }>
+  >([]);
   const [requestedUsers, setRequestedUsers] = useState<Record<string, boolean>>({});
   const [filter, setFilter] = useState<NotifFilter>("all");
   const [loading, setLoading] = useState(false);
@@ -53,11 +63,15 @@ export function NotificationsDrawer() {
       fetch("/api/users/follow-requests", { cache: "no-store" }).then((r) =>
         r.ok ? r.json() : { requests: [] }
       ),
+      fetch("/api/tags/pending", { cache: "no-store" }).then((r) =>
+        r.ok ? r.json() : { pending: [] }
+      ),
     ])
-      .then(([data, reqData]) => {
+      .then(([data, reqData, tagData]) => {
         if (cancelled) return;
         setNotifications(data.notifications || []);
         setFollowRequests(reqData.requests || []);
+        setPendingTags(tagData.pending || []);
         setUnreadNotifications(0);
         fetch("/api/notifications", { method: "POST" }).catch(() => {});
       })
@@ -104,9 +118,31 @@ export function NotificationsDrawer() {
         return t.notifications.followedYou;
       case "STORY_LIKE":
         return t.notifications.likedStory;
+      case "MENTION":
+        return locale.startsWith("zh")
+          ? "在帖子中提及或标记了你"
+          : locale === "ja"
+          ? "投稿であなたをメンションまたはタグ付けしました"
+          : locale === "ko"
+          ? "게시물에서 회원님을 언급하거나 태그했습니다"
+          : "mentioned or tagged you in a post";
       default:
         return t.notifications.interacted;
     }
+  };
+
+  const handlePendingTag = async (
+    id: string,
+    postId: string,
+    role: "TAG" | "COLLABORATOR",
+    action: "approve" | "reject"
+  ) => {
+    setPendingTags((prev) => prev.filter((item) => item.id !== id));
+    await fetch(`/api/posts/${encodeURIComponent(postId)}/tags`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, role }),
+    }).catch(() => {});
   };
 
   const handleFollowRequest = async (id: string, action: "accept" | "reject") => {
@@ -351,7 +387,7 @@ export function NotificationsDrawer() {
                 </div>
               ))}
             </div>
-          ) : sections.length === 0 && followRequests.length === 0 ? (
+          ) : sections.length === 0 && followRequests.length === 0 && pendingTags.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-[300px] px-6 text-center">
               <p className="font-semibold text-[15px] mb-1">{t.notifications.emptyTitle}</p>
               <p className="text-sm text-[var(--ig-secondary-text)]">
@@ -360,6 +396,63 @@ export function NotificationsDrawer() {
             </div>
           ) : (
             <>
+              {pendingTags.length > 0 && (
+                <div className="pb-3 mb-2 border-b border-[var(--ig-separator)]/60">
+                  <div className="px-6 py-2 text-[15px] font-bold">
+                    {locale.startsWith("zh")
+                      ? `标记与协作审批 (${pendingTags.length})`
+                      : `Tag & Collab Requests (${pendingTags.length})`}
+                  </div>
+                  {pendingTags.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-3 px-6 py-2.5 hover:bg-[var(--ig-hover-bg)] transition-colors"
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <UserAvatar
+                          src={item.author.avatarUrl}
+                          alt={item.author.username}
+                          size={40}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-[13px] leading-[17px]">
+                            <span className="font-semibold">{item.author.username}</span>{" "}
+                            <span className="text-[var(--ig-secondary-text)]">
+                              {item.role === "COLLABORATOR"
+                                ? locale.startsWith("zh")
+                                  ? "邀请你成为协作者"
+                                  : "invited you to collaborate"
+                                : locale.startsWith("zh")
+                                ? "在帖子中标记了你"
+                                : "tagged you in a post"}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handlePendingTag(item.id, item.postId, item.role, "approve")
+                          }
+                          className="h-[30px] px-3 rounded-[8px] bg-[var(--ig-primary-button)] text-white text-[12px] font-semibold"
+                        >
+                          {locale.startsWith("zh") ? "批准" : "Approve"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handlePendingTag(item.id, item.postId, item.role, "reject")
+                          }
+                          className="h-[30px] px-2.5 rounded-[8px] bg-[var(--ig-secondary-bg)] text-[var(--ig-primary-text)] text-[12px] font-semibold"
+                        >
+                          {t.feed.cancel}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
               {followRequests.length > 0 && (
                 <div className="pb-3 mb-2 border-b border-[var(--ig-separator)]/60">
                   <div className="px-6 py-2 text-[16px] font-bold">

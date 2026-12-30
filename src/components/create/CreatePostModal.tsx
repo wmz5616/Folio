@@ -34,6 +34,21 @@ import {
   SettingsDownChevronIcon,
 } from "@/components/icons/SettingsIcons";
 import { IG_FILTERS } from "@/lib/format";
+import {
+  applyTorchConstraint,
+  pickSupportedVideoMime,
+  captureVideoFrameCanvas,
+  renderBoomerangVideo,
+  composeLayoutCollage,
+  LAYOUT_SLOT_COUNTS,
+  type LayoutTemplate,
+} from "@/lib/camera-modes";
+import {
+  loadRecentMedia,
+  saveRecentMedia,
+  recentEntryToFile,
+  type RecentMediaEntry,
+} from "@/lib/recent-media-db";
 
 interface SelectedMedia {
   id: string;
@@ -89,6 +104,19 @@ export function CreatePostModal() {
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [cameraToolLabel, setCameraToolLabel] = useState<string | null>(null);
+  const [cameraMode, setCameraMode] = useState<"normal" | "video" | "boomerang" | "layout">("normal");
+  const [torchSupported, setTorchSupported] = useState(false);
+  const [screenFlashActive, setScreenFlashActive] = useState(false);
+  const [isRecordingVideo, setIsRecordingVideo] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [boomerangProgress, setBoomerangProgress] = useState(0);
+  const [layoutTemplate, setLayoutTemplate] = useState<LayoutTemplate>("4-grid");
+  const [layoutSlots, setLayoutSlots] = useState<string[]>([]);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordChunksRef = useRef<Blob[]>([]);
+  const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const holdRecordTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isHoldRecordingRef = useRef(false);
   const [liveTitle, setLiveTitle] = useState("");
   const [liveLink, setLiveLink] = useState("");
   const [liveTitleOpen, setLiveTitleOpen] = useState(false);
@@ -124,17 +152,70 @@ export function CreatePostModal() {
   const [caption, setCaption] = useState("");
   const [showEmojiBar, setShowEmojiBar] = useState(false);
   const [location, setLocation] = useState("");
+  const [locationResults, setLocationResults] = useState<
+    Array<{ id: string; name: string; subtitle: string; fullLabel: string }>
+  >([]);
+  const [locationFocused, setLocationFocused] = useState(false);
+  const [locationSearching, setLocationSearching] = useState(false);
+  const locationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [altText, setAltText] = useState("");
   const [accessibilityOpen, setAccessibilityOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [hideLikeCount, setHideLikeCount] = useState(false);
   const [disableComments, setDisableComments] = useState(false);
+  const [scheduleEnabled, setScheduleEnabled] = useState(false);
+  const [scheduledAtLocal, setScheduledAtLocal] = useState("");
+  const [draftsOpen, setDraftsOpen] = useState(false);
+  const [draftsList, setDraftsList] = useState<
+    Array<{
+      id: string;
+      status?: "PUBLISHED" | "DRAFT" | "SCHEDULED";
+      scheduledAt?: string | null;
+      caption: string | null;
+      media: Array<{ mediaUrl: string; thumbnailUrl: string | null }>;
+    }>
+  >([]);
+  const [draftActionBusyId, setDraftActionBusyId] = useState<string | null>(null);
+  const [taggedUsers, setTaggedUsers] = useState<
+    Array<{ username: string; x: number; y: number }>
+  >([]);
+  const [collaboratorUsernames, setCollaboratorUsernames] = useState<string[]>([]);
+  const [tagSearchQuery, setTagSearchQuery] = useState("");
+  const [collabSearchQuery, setCollabSearchQuery] = useState("");
+  const [tagSearchResults, setTagSearchResults] = useState<
+    Array<{ id: string; username: string; fullName: string; avatarUrl: string }>
+  >([]);
+  const [collabSearchResults, setCollabSearchResults] = useState<
+    Array<{ id: string; username: string; fullName: string; avatarUrl: string }>
+  >([]);
   const [storyBgIdx, setStoryBgIdx] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
   const [videoPaused, setVideoPaused] = useState(false);
   const [videoMuted, setVideoMuted] = useState(true);
+  const [recentMedia, setRecentMedia] = useState<
+    (RecentMediaEntry & { thumbUrl: string })[]
+  >([]);
+
+  useEffect(() => {
+    if (!createModalOpen) return;
+    let cancelled = false;
+    const urls: string[] = [];
+    void loadRecentMedia().then((entries) => {
+      if (cancelled) return;
+      const mapped = entries.map((e) => {
+        const thumbUrl = URL.createObjectURL(e.blob);
+        urls.push(thumbUrl);
+        return { ...e, thumbUrl };
+      });
+      setRecentMedia(mapped);
+    });
+    return () => {
+      cancelled = true;
+      urls.forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, [createModalOpen]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const mobileFileInputRef = useRef<HTMLInputElement>(null);
@@ -147,6 +228,25 @@ export function CreatePostModal() {
   const { requestAccess, permissionModal } = useMediaPermission();
 
   const stopLiveCamera = () => {
+    if (holdRecordTimeoutRef.current) {
+      clearTimeout(holdRecordTimeoutRef.current);
+      holdRecordTimeoutRef.current = null;
+    }
+    if (recordTimerRef.current) {
+      clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+    mediaRecorderRef.current = null;
+    setIsRecordingVideo(false);
+    setRecordingSeconds(0);
+    setBoomerangProgress(0);
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
@@ -154,6 +254,7 @@ export function CreatePostModal() {
     if (liveVideoRef.current) {
       liveVideoRef.current.srcObject = null;
     }
+    setTorchSupported(false);
     setCameraActive(false);
   };
 
@@ -165,12 +266,22 @@ export function CreatePostModal() {
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: facing },
-        audio: false,
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: facing },
+          audio: true,
+        });
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: facing },
+          audio: false,
+        });
+      }
       streamRef.current = stream;
       setCameraActive(true);
+      const torchOk = await applyTorchConstraint(stream, cameraFlash);
+      setTorchSupported(torchOk);
       requestAnimationFrame(() => {
         if (liveVideoRef.current) {
           liveVideoRef.current.srcObject = stream;
@@ -179,6 +290,15 @@ export function CreatePostModal() {
       });
     } catch {
       setCameraError(t.createModal.cameraUnavailable);
+    }
+  };
+
+  const handleToggleCameraFlash = async () => {
+    const next = !cameraFlash;
+    setCameraFlash(next);
+    if (streamRef.current) {
+      const ok = await applyTorchConstraint(streamRef.current, next);
+      setTorchSupported(ok);
     }
   };
 
@@ -206,11 +326,32 @@ export function CreatePostModal() {
       setCaption("");
       setShowEmojiBar(false);
       setLocation("");
+      setLocationResults([]);
+      setLocationFocused(false);
       setAltText("");
       setAccessibilityOpen(false);
       setAdvancedOpen(false);
       setHideLikeCount(false);
       setDisableComments(false);
+      setScheduleEnabled(false);
+      const defaultFuture = new Date(Date.now() + 60 * 60 * 1000);
+      const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+      setScheduledAtLocal(
+        `${defaultFuture.getFullYear()}-${pad(defaultFuture.getMonth() + 1)}-${pad(
+          defaultFuture.getDate()
+        )}T${pad(defaultFuture.getHours())}:${pad(defaultFuture.getMinutes())}`
+      );
+      setDraftsOpen(false);
+      fetch("/api/posts/drafts", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : { drafts: [] }))
+        .then((d) => setDraftsList(d.drafts || []))
+        .catch(() => {});
+      setTaggedUsers([]);
+      setCollaboratorUsernames([]);
+      setTagSearchQuery("");
+      setCollabSearchQuery("");
+      setTagSearchResults([]);
+      setCollabSearchResults([]);
       setStoryBgIdx(0);
       setError("");
       setVideoPaused(false);
@@ -219,6 +360,11 @@ export function CreatePostModal() {
       setPreviewContain(false);
       setCameraError("");
       setCameraToolLabel(null);
+      setCameraMode("normal");
+      setLayoutSlots([]);
+      setIsRecordingVideo(false);
+      setRecordingSeconds(0);
+      setBoomerangProgress(0);
       setLiveTitle("");
       setLiveLink("");
       setLiveTitleOpen(false);
@@ -278,6 +424,16 @@ export function CreatePostModal() {
     }
 
     if (chosen.length > 0) {
+      void saveRecentMedia(chosen.map((c) => c.file)).then(async () => {
+        const entries = await loadRecentMedia();
+        setRecentMedia((prev) => {
+          prev.forEach((p) => URL.revokeObjectURL(p.thumbUrl));
+          return entries.map((e) => ({
+            ...e,
+            thumbUrl: URL.createObjectURL(e.blob),
+          }));
+        });
+      });
       if (append) {
         setItems((prev) => {
           const next = [...prev, ...chosen];
@@ -294,44 +450,249 @@ export function CreatePostModal() {
     }
   };
 
-  const handleCaptureShutter = () => {
-    const video = liveVideoRef.current;
-    if (cameraActive && video && video.videoWidth > 0 && video.videoHeight > 0) {
-      const canvas = document.createElement("canvas");
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-      const ctx = canvas.getContext("2d");
-      if (ctx) {
-        if (cameraFacing === "user") {
-          ctx.translate(canvas.width, 0);
-          ctx.scale(-1, 1);
-        }
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        canvas.toBlob(
-          (blob) => {
-            if (!blob) return;
-            const file = new File([blob], `story-${Date.now()}.jpg`, {
-              type: "image/jpeg",
-            });
-            stopLiveCamera();
-            setItems([
-              {
-                id: `${Date.now()}-capture`,
-                file,
-                previewUrl: URL.createObjectURL(file),
-                mediaType: "IMAGE",
-              },
-            ]);
-            setPreviewIdx(0);
-            setStep(4);
-          },
-          "image/jpeg",
-          0.92
-        );
-        return;
+  const handleSelectRecentMedia = (entry: RecentMediaEntry) => {
+    const file = recentEntryToFile(entry);
+    const existingIdx = items.findIndex(
+      (it) => it.file.name === file.name && it.file.size === file.size
+    );
+    if (existingIdx >= 0) {
+      setPreviewIdx(existingIdx);
+      return;
+    }
+    const nextItem: SelectedMedia = {
+      id: `recent-${entry.id}-${Date.now()}`,
+      file,
+      previewUrl: URL.createObjectURL(file),
+      mediaType: "IMAGE",
+    };
+    if (mode === "story") {
+      setItems([nextItem]);
+      setPreviewIdx(0);
+      setStep(4);
+      return;
+    }
+    if (multiSelect && items.length < 10) {
+      setItems((prev) => {
+        const next = [...prev, nextItem];
+        setPreviewIdx(next.length - 1);
+        return next;
+      });
+    } else {
+      setItems([nextItem]);
+      setPreviewIdx(0);
+    }
+  };
+
+  const triggerScreenFlashIfNeeded = async () => {
+    if (cameraFlash && !torchSupported) {
+      setScreenFlashActive(true);
+      await new Promise((r) => setTimeout(r, 220));
+    }
+  };
+
+  const stopVideoRecording = () => {
+    if (recordTimerRef.current) {
+      clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    const rec = mediaRecorderRef.current;
+    if (rec && rec.state !== "inactive") {
+      try {
+        rec.stop();
+      } catch {
+        // ignore
       }
     }
-    requestAccess("camera", () => cameraPhotoInputRef.current?.click());
+    setIsRecordingVideo(false);
+  };
+
+  const startVideoRecording = () => {
+    const stream = streamRef.current;
+    if (!stream || typeof MediaRecorder === "undefined" || isRecordingVideo) return;
+    try {
+      const mimeType = pickSupportedVideoMime();
+      const recorder = new MediaRecorder(
+        stream,
+        mimeType ? { mimeType } : undefined
+      );
+      recordChunksRef.current = [];
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) recordChunksRef.current.push(e.data);
+      };
+      recorder.onstop = () => {
+        const blob = new Blob(recordChunksRef.current, {
+          type: mimeType || "video/webm",
+        });
+        recordChunksRef.current = [];
+        if (blob.size > 0) {
+          const ext = blob.type.includes("mp4") ? "mp4" : "webm";
+          const file = new File([blob], `story-video-${Date.now()}.${ext}`, {
+            type: blob.type || "video/webm",
+          });
+          stopLiveCamera();
+          setItems([
+            {
+              id: `${Date.now()}-video`,
+              file,
+              previewUrl: URL.createObjectURL(file),
+              mediaType: "VIDEO",
+            },
+          ]);
+          setPreviewIdx(0);
+          setStep(4);
+        }
+      };
+      mediaRecorderRef.current = recorder;
+      recorder.start(250);
+      setIsRecordingVideo(true);
+      setRecordingSeconds(0);
+      recordTimerRef.current = setInterval(() => {
+        setRecordingSeconds((prev) => {
+          if (prev + 1 >= 60) {
+            stopVideoRecording();
+            return 60;
+          }
+          return prev + 1;
+        });
+      }, 1000);
+    } catch {
+      setError(t.createModal.cameraUnavailable);
+    }
+  };
+
+  const captureBoomerang = async () => {
+    const video = liveVideoRef.current;
+    if (!cameraActive || !video || video.videoWidth <= 0 || boomerangProgress > 0) return;
+    const totalFrames = 18;
+    const frames: HTMLCanvasElement[] = [];
+    setBoomerangProgress(5);
+    for (let i = 0; i < totalFrames; i++) {
+      const c = captureVideoFrameCanvas(video, cameraFacing === "user", 540, 960);
+      if (c) frames.push(c);
+      setBoomerangProgress(Math.round(((i + 1) / totalFrames) * 65));
+      await new Promise((r) => setTimeout(r, 65));
+    }
+    setBoomerangProgress(75);
+    const file = await renderBoomerangVideo(frames, 540, 960, 18);
+    setBoomerangProgress(0);
+    if (file) {
+      stopLiveCamera();
+      setItems([
+        {
+          id: `${Date.now()}-boomerang`,
+          file,
+          previewUrl: URL.createObjectURL(file),
+          mediaType: "VIDEO",
+        },
+      ]);
+      setPreviewIdx(0);
+      setStep(4);
+    }
+  };
+
+  const finishLayoutCollage = async (slots: string[]) => {
+    const file = await composeLayoutCollage(slots, layoutTemplate, 1080, 1920);
+    if (!file) return;
+    setLayoutSlots([]);
+    setCameraMode("normal");
+    stopLiveCamera();
+    setItems([
+      {
+        id: `${Date.now()}-layout`,
+        file,
+        previewUrl: URL.createObjectURL(file),
+        mediaType: "IMAGE",
+      },
+    ]);
+    setPreviewIdx(0);
+    setStep(4);
+  };
+
+  const handleCaptureShutter = async () => {
+    const video = liveVideoRef.current;
+    if (!cameraActive || !video || video.videoWidth <= 0 || video.videoHeight <= 0) {
+      requestAccess("camera", () => cameraPhotoInputRef.current?.click());
+      return;
+    }
+
+    if (cameraMode === "video") {
+      if (isRecordingVideo) {
+        stopVideoRecording();
+      } else {
+        startVideoRecording();
+      }
+      return;
+    }
+
+    if (cameraMode === "boomerang") {
+      await captureBoomerang();
+      return;
+    }
+
+    if (cameraMode === "layout") {
+      await triggerScreenFlashIfNeeded();
+      const frame = captureVideoFrameCanvas(video, cameraFacing === "user", 720, 1280);
+      setScreenFlashActive(false);
+      if (!frame) return;
+      const dataUrl = frame.toDataURL("image/jpeg", 0.9);
+      const nextSlots = [...layoutSlots, dataUrl];
+      const needed = LAYOUT_SLOT_COUNTS[layoutTemplate];
+      if (nextSlots.length >= needed) {
+        await finishLayoutCollage(nextSlots);
+      } else {
+        setLayoutSlots(nextSlots);
+      }
+      return;
+    }
+
+    // Normal single photo
+    await triggerScreenFlashIfNeeded();
+    const canvas = captureVideoFrameCanvas(video, cameraFacing === "user");
+    setScreenFlashActive(false);
+    if (!canvas) return;
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) return;
+        const file = new File([blob], `story-${Date.now()}.jpg`, {
+          type: "image/jpeg",
+        });
+        stopLiveCamera();
+        setItems([
+          {
+            id: `${Date.now()}-capture`,
+            file,
+            previewUrl: URL.createObjectURL(file),
+            mediaType: "IMAGE",
+          },
+        ]);
+        setPreviewIdx(0);
+        setStep(4);
+      },
+      "image/jpeg",
+      0.92
+    );
+  };
+
+  const handleShutterPointerDown = () => {
+    if (!cameraActive || cameraMode !== "normal" || isRecordingVideo) return;
+    isHoldRecordingRef.current = false;
+    holdRecordTimeoutRef.current = setTimeout(() => {
+      isHoldRecordingRef.current = true;
+      startVideoRecording();
+    }, 350);
+  };
+
+  const handleShutterPointerUp = () => {
+    if (holdRecordTimeoutRef.current) {
+      clearTimeout(holdRecordTimeoutRef.current);
+      holdRecordTimeoutRef.current = null;
+    }
+    if (isHoldRecordingRef.current) {
+      isHoldRecordingRef.current = false;
+      stopVideoRecording();
+      return;
+    }
+    void handleCaptureShutter();
   };
 
   const handleCreateTextStory = () => {
@@ -432,26 +793,28 @@ export function CreatePostModal() {
     }
   };
 
-  const handlePublish = async () => {
+  const handlePublish = async (overrideStatus?: "PUBLISHED" | "DRAFT") => {
     if (items.length === 0 || submitting || mode === "live") return;
     setSubmitting(true);
     setError("");
 
     try {
       let filesToUpload: File[];
+      const hasStoryOverlays =
+        mode === "story" &&
+        (storyOverlays.texts.length > 0 ||
+          storyOverlays.stickers.length > 0 ||
+          storyOverlays.strokes.length > 0);
       if (mode === "story") {
         const base = items[0];
-        const hasOverlays =
-          storyOverlays.texts.length > 0 ||
-          storyOverlays.stickers.length > 0 ||
-          storyOverlays.strokes.length > 0;
-        if (base.mediaType === "IMAGE" && (hasOverlays || combinedFilterCss !== "none")) {
+        // Only bake static filter onto image; keep texts/stickers/strokes structured so they stay crisp & interactive on both photo and video stories
+        if (base.mediaType === "IMAGE" && combinedFilterCss !== "none") {
           const baked = await bakeStoryToFile({
             mediaUrl: base.previewUrl,
             mediaType: base.mediaType,
             bgGradient: STORY_GRADIENTS[storyBgIdx],
             filterCss: combinedFilterCss,
-            overlays: storyOverlays,
+            overlays: EMPTY_STORY_OVERLAYS,
           });
           filesToUpload = [baked || base.file];
         } else {
@@ -473,6 +836,8 @@ export function CreatePostModal() {
       const { files } = await uploadMedia(uploadTarget, filesToUpload);
 
       if (mode === "story") {
+        const includeOverlayPayload =
+          hasStoryOverlays || (files[0].mediaType === "VIDEO" && combinedFilterCss !== "none");
         const storyRes = await fetch("/api/stories", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -481,6 +846,14 @@ export function CreatePostModal() {
             mediaType: files[0].mediaType,
             caption,
             bgGradient: STORY_GRADIENTS[storyBgIdx],
+            ...(includeOverlayPayload
+              ? {
+                  overlays: {
+                    ...storyOverlays,
+                    ...(combinedFilterCss !== "none" ? { filterCss: combinedFilterCss } : {}),
+                  },
+                }
+              : {}),
           }),
         });
         if (!storyRes.ok) throw new Error(t.createModal.genericError);
@@ -519,11 +892,24 @@ export function CreatePostModal() {
         const trimmedDuration =
           isReel && reelEditor.durationSec > 0 ? reelEditor.durationSec : null;
 
+        const targetStatus: "PUBLISHED" | "DRAFT" | "SCHEDULED" =
+          overrideStatus === "DRAFT"
+            ? "DRAFT"
+            : scheduleEnabled && scheduledAtLocal
+            ? "SCHEDULED"
+            : "PUBLISHED";
+        const targetScheduledAt =
+          targetStatus === "SCHEDULED" && scheduledAtLocal
+            ? new Date(scheduledAtLocal).toISOString()
+            : null;
+
         const postRes = await fetch("/api/posts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             type: files.length > 1 ? "CAROUSEL" : isReel ? "REEL" : "POST",
+            status: targetStatus,
+            scheduledAt: targetScheduledAt,
             caption: effectiveCaption,
             location,
             aspectRatio: isReel ? "9:16" : aspectRatio,
@@ -533,6 +919,8 @@ export function CreatePostModal() {
                 : undefined,
             hideLikeCount,
             disableComments,
+            taggedUsers,
+            collaboratorUsernames,
             media: files.map((f: { url: string; mediaType: "IMAGE" | "VIDEO" }, idx: number) => ({
               mediaUrl: f.url,
               thumbnailUrl: idx === 0 && uploadedCoverUrl ? uploadedCoverUrl : null,
@@ -656,22 +1044,138 @@ export function CreatePostModal() {
                   {t.createModal.next}
                 </button>
               )}
+              {step === 1 && draftsList.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setDraftsOpen((o) => !o)}
+                  className="text-[13px] font-semibold text-[var(--ig-link-text)] hover:text-[var(--ig-link-hover)] whitespace-nowrap"
+                >
+                  {draftsOpen ? t.more.back : `草稿箱 (${draftsList.length})`}
+                </button>
+              )}
               {step === 4 && (
                 <button
                   type="button"
                   disabled={submitting}
-                  onClick={handlePublish}
+                  onClick={() => void handlePublish()}
                   className="text-[14px] font-semibold text-[var(--ig-link-text)] hover:text-[var(--ig-link-hover)] disabled:opacity-40 whitespace-nowrap"
                 >
-                  {submitting ? t.createModal.sharing : t.createModal.share}
+                  {submitting
+                    ? t.createModal.sharing
+                    : scheduleEnabled && mode !== "story"
+                    ? "定时发布"
+                    : t.createModal.share}
                 </button>
               )}
             </div>
           </div>
         </header>
 
+        {/* DRAFTS & SCHEDULED BOX PANEL */}
+        {draftsOpen && (
+          <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[var(--ig-elevated-bg)]">
+            <div className="flex items-center justify-between pb-2 border-b border-[var(--ig-separator)]">
+              <h3 className="text-[15px] font-bold">
+                草稿箱与定时发布 ({draftsList.length})
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDraftsOpen(false)}
+                className="text-[13px] font-semibold text-[var(--ig-link-text)]"
+              >
+                {t.more.back}
+              </button>
+            </div>
+            {draftsList.length === 0 ? (
+              <p className="text-[13px] text-[var(--ig-secondary-text)] text-center py-12">
+                暂无草稿或定时帖子
+              </p>
+            ) : (
+              draftsList.map((d) => {
+                const thumb = d.media[0]?.thumbnailUrl || d.media[0]?.mediaUrl || "";
+                const busy = draftActionBusyId === d.id;
+                return (
+                  <div
+                    key={d.id}
+                    className="flex items-center gap-3 p-2.5 rounded-[12px] border border-[var(--ig-separator)] bg-[var(--ig-primary-bg)]"
+                  >
+                    <div className="w-14 h-14 rounded-[8px] overflow-hidden bg-black shrink-0">
+                      {thumb && (
+                        <img src={thumb} alt="" className="w-full h-full object-cover" />
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5 mb-0.5">
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[11px] font-semibold ${
+                            d.status === "SCHEDULED"
+                              ? "bg-[var(--ig-primary-button)]/15 text-[var(--ig-link-text)]"
+                              : "bg-[var(--ig-secondary-bg)] text-[var(--ig-secondary-text)]"
+                          }`}
+                        >
+                          {d.status === "SCHEDULED" && d.scheduledAt
+                            ? `定时 ${new Date(d.scheduledAt).toLocaleString()}`
+                            : "草稿"}
+                        </span>
+                      </div>
+                      <p className="text-[13px] truncate text-[var(--ig-primary-text)]">
+                        {d.caption || "(无文案)"}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          setDraftActionBusyId(d.id);
+                          try {
+                            const res = await fetch(`/api/posts/${d.id}/publish`, {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({}),
+                            });
+                            if (res.ok) {
+                              setDraftsList((prev) => prev.filter((x) => x.id !== d.id));
+                              bumpFeedVersion();
+                            }
+                          } finally {
+                            setDraftActionBusyId(null);
+                          }
+                        }}
+                        className="h-[30px] px-2.5 rounded-[8px] bg-[var(--ig-primary-button)] text-white text-[12px] font-semibold disabled:opacity-40"
+                      >
+                        立即发布
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          setDraftActionBusyId(d.id);
+                          try {
+                            const res = await fetch(`/api/posts/${d.id}`, {
+                              method: "DELETE",
+                            });
+                            if (res.ok) {
+                              setDraftsList((prev) => prev.filter((x) => x.id !== d.id));
+                            }
+                          } finally {
+                            setDraftActionBusyId(null);
+                          }
+                        }}
+                        className="h-[30px] px-2.5 rounded-[8px] bg-[var(--ig-secondary-bg)] text-[var(--ig-destructive)] text-[12px] font-semibold disabled:opacity-40"
+                      >
+                        {t.postModal.delete}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+
         {/* STEP 1: Desktop Drag & Drop / Mobile Instagram Gallery & Camera Picker */}
-        {step === 1 && (
+        {!draftsOpen && step === 1 && (
           <div
             onDragOver={(e) => {
               e.preventDefault();
@@ -1112,10 +1616,10 @@ export function CreatePostModal() {
 
                     <button
                       type="button"
-                      onClick={() => setCameraFlash((f) => !f)}
+                      onClick={() => void handleToggleCameraFlash()}
                       aria-label="Flash"
                       className={`w-9 h-9 rounded-full bg-black/35 backdrop-blur-sm flex items-center justify-center active:opacity-70 ${
-                        cameraFlash ? "text-yellow-300" : "text-white"
+                        cameraFlash ? "text-yellow-300 ring-1 ring-yellow-300/70" : "text-white"
                       }`}
                     >
                       <svg width="22" height="22" viewBox="0 0 24 24" fill={cameraFlash ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -1123,26 +1627,110 @@ export function CreatePostModal() {
                       </svg>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setCameraToolLabel((prev) =>
-                          prev === t.more.settings ? null : t.more.settings
-                        )
-                      }
-                      aria-label={t.more.settings}
-                      className="w-9 h-9 rounded-full bg-black/35 backdrop-blur-sm flex items-center justify-center text-white active:opacity-70"
-                    >
-                      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                        <circle cx="12" cy="12" r="3" />
-                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-                      </svg>
-                    </button>
+                    {isRecordingVideo ? (
+                      <div className="px-3 py-1 rounded-full bg-[#ED4956] text-white text-[12px] font-bold flex items-center gap-1.5 shadow">
+                        <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+                        <span>
+                          00:{recordingSeconds < 10 ? `0${recordingSeconds}` : recordingSeconds}
+                        </span>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCameraToolLabel((prev) =>
+                            prev === t.more.settings ? null : t.more.settings
+                          )
+                        }
+                        aria-label={t.more.settings}
+                        className="w-9 h-9 rounded-full bg-black/35 backdrop-blur-sm flex items-center justify-center text-white active:opacity-70"
+                      >
+                        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                          <circle cx="12" cy="12" r="3" />
+                          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                        </svg>
+                      </button>
+                    )}
                   </div>
 
-                  {/* Left Vertical Quick-Tool Rail: Aa 创建 | ∞ | ⊞ */}
+                  {/* Screen Flash White Overlay (when front camera or torch unsupported) */}
+                  {screenFlashActive && (
+                    <div className="absolute inset-0 z-40 bg-white pointer-events-none" />
+                  )}
+
+                  {/* Layout Mode Live Grid Overlay */}
+                  {cameraMode === "layout" && (
+                    <div className="absolute inset-0 z-10 pointer-events-none">
+                      <div
+                        className={`w-full h-full grid gap-[2px] ${
+                          layoutTemplate === "2-row"
+                            ? "grid-rows-2 grid-cols-1"
+                            : layoutTemplate === "2-col"
+                            ? "grid-cols-2 grid-rows-1"
+                            : "grid-cols-2 grid-rows-2"
+                        }`}
+                      >
+                        {Array.from({ length: LAYOUT_SLOT_COUNTS[layoutTemplate] }).map((_, idx) => {
+                          const shot = layoutSlots[idx];
+                          const isCurrent = idx === layoutSlots.length;
+                          return (
+                            <div
+                              key={idx}
+                              className={`relative border ${
+                                isCurrent
+                                  ? "border-white border-2"
+                                  : "border-white/40"
+                              } overflow-hidden`}
+                            >
+                              {shot && (
+                                <img
+                                  src={shot}
+                                  alt=""
+                                  className="w-full h-full object-cover"
+                                />
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Layout Template & Undo Bar */}
+                  {cameraMode === "layout" && (
+                    <div className="relative z-20 flex items-center justify-center gap-2 pt-2">
+                      {(["2-row", "2-col", "4-grid"] as const).map((tpl) => (
+                        <button
+                          key={tpl}
+                          type="button"
+                          onClick={() => {
+                            setLayoutTemplate(tpl);
+                            setLayoutSlots([]);
+                          }}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors ${
+                            layoutTemplate === tpl
+                              ? "bg-white text-black"
+                              : "bg-black/55 text-white/85"
+                          }`}
+                        >
+                          {tpl === "2-row" ? "1×2" : tpl === "2-col" ? "2×1" : "2×2"}
+                        </button>
+                      ))}
+                      {layoutSlots.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setLayoutSlots((prev) => prev.slice(0, -1))}
+                          className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#ED4956]/90 text-white"
+                        >
+                          ↺ ({layoutSlots.length}/{LAYOUT_SLOT_COUNTS[layoutTemplate]})
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Left Vertical Quick-Tool Rail: Aa 创建 | 录像 | ∞ Boomerang | ⊞ 布局 */}
                   <div className="relative z-20 flex-1 flex items-center pl-4 pointer-events-none">
-                    <div className="pointer-events-auto flex flex-col items-start gap-5">
+                    <div className="pointer-events-auto flex flex-col items-start gap-4">
                       <button
                         type="button"
                         onClick={handleCreateTextStory}
@@ -1158,14 +1746,44 @@ export function CreatePostModal() {
 
                       <button
                         type="button"
-                        onClick={() =>
-                          setCameraToolLabel((prev) =>
-                            prev === t.createModal.boomerang ? null : t.createModal.boomerang
-                          )
-                        }
+                        onClick={() => {
+                          setLayoutSlots([]);
+                          setCameraMode((prev) => (prev === "video" ? "normal" : "video"));
+                        }}
                         className="flex items-center gap-2 text-white active:opacity-70"
                       >
-                        <span className="w-9 h-9 rounded-full bg-black/40 backdrop-blur-sm flex items-center justify-center text-[19px] font-semibold">
+                        <span
+                          className={`w-9 h-9 rounded-full backdrop-blur-sm flex items-center justify-center ${
+                            cameraMode === "video"
+                              ? "bg-[#ED4956] text-white ring-2 ring-white"
+                              : "bg-black/40 text-white"
+                          }`}
+                        >
+                          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <polygon points="23 7 16 12 23 17 23 7" />
+                            <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+                          </svg>
+                        </span>
+                        <span className="text-[13px] font-medium drop-shadow">
+                          {t.createModal.recordVideo}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLayoutSlots([]);
+                          setCameraMode((prev) => (prev === "boomerang" ? "normal" : "boomerang"));
+                        }}
+                        className="flex items-center gap-2 text-white active:opacity-70"
+                      >
+                        <span
+                          className={`w-9 h-9 rounded-full backdrop-blur-sm flex items-center justify-center text-[19px] font-semibold ${
+                            cameraMode === "boomerang"
+                              ? "bg-white text-black"
+                              : "bg-black/40 text-white"
+                          }`}
+                        >
                           ∞
                         </span>
                         <span className="text-[13px] font-medium drop-shadow">
@@ -1175,14 +1793,19 @@ export function CreatePostModal() {
 
                       <button
                         type="button"
-                        onClick={() =>
-                          setCameraToolLabel((prev) =>
-                            prev === t.createModal.layout ? null : t.createModal.layout
-                          )
-                        }
+                        onClick={() => {
+                          setLayoutSlots([]);
+                          setCameraMode((prev) => (prev === "layout" ? "normal" : "layout"));
+                        }}
                         className="flex items-center gap-2 text-white active:opacity-70"
                       >
-                        <span className="w-9 h-9 rounded-full bg-black/40 backdrop-blur-sm flex items-center justify-center text-[16px]">
+                        <span
+                          className={`w-9 h-9 rounded-full backdrop-blur-sm flex items-center justify-center text-[16px] ${
+                            cameraMode === "layout"
+                              ? "bg-white text-black"
+                              : "bg-black/40 text-white"
+                          }`}
+                        >
                           ⊞
                         </span>
                         <span className="text-[13px] font-medium drop-shadow">
@@ -1192,7 +1815,13 @@ export function CreatePostModal() {
                     </div>
                   </div>
 
-                  {cameraToolLabel && (
+                  {boomerangProgress > 0 && (
+                    <div className="relative z-20 self-center mb-2 px-3.5 py-1 rounded-full bg-black/75 backdrop-blur-md text-[12px] font-semibold text-white">
+                      ∞ {boomerangProgress}%
+                    </div>
+                  )}
+
+                  {cameraToolLabel && boomerangProgress === 0 && (
                     <div className="relative z-20 self-center mb-2 px-3 py-1 rounded-full bg-black/65 backdrop-blur-md text-[12px] text-white/90">
                       {cameraToolLabel}
                     </div>
@@ -1200,14 +1829,45 @@ export function CreatePostModal() {
 
                   {/* Bottom Shutter + Gallery / Mode Switcher / Flip Camera */}
                   <div className="relative z-20 flex flex-col items-center pb-5 px-4 gap-5">
-                    {/* Large White Circular Shutter Button */}
+                    {/* Large Circular Shutter Button (Tap photo / Hold video / Boomerang / Layout) */}
                     <button
                       type="button"
-                      onClick={handleCaptureShutter}
+                      onPointerDown={handleShutterPointerDown}
+                      onPointerUp={handleShutterPointerUp}
+                      onPointerCancel={() => {
+                        if (holdRecordTimeoutRef.current) {
+                          clearTimeout(holdRecordTimeoutRef.current);
+                          holdRecordTimeoutRef.current = null;
+                        }
+                        if (isHoldRecordingRef.current) {
+                          isHoldRecordingRef.current = false;
+                          stopVideoRecording();
+                        }
+                      }}
                       aria-label={t.createModal.takePhoto}
-                      className="w-[76px] h-[76px] rounded-full border-[4px] border-white flex items-center justify-center p-1 active:scale-95 transition-transform"
+                      className={`w-[76px] h-[76px] rounded-full border-[4px] flex items-center justify-center p-1 active:scale-95 transition-transform select-none touch-none ${
+                        isRecordingVideo
+                          ? "border-[#ED4956] scale-110"
+                          : cameraMode === "video"
+                          ? "border-[#ED4956]"
+                          : "border-white"
+                      }`}
                     >
-                      <span className="w-full h-full rounded-full bg-white block" />
+                      {isRecordingVideo ? (
+                        <span className="w-7 h-7 rounded-[6px] bg-[#ED4956] block" />
+                      ) : cameraMode === "boomerang" ? (
+                        <span className="w-full h-full rounded-full bg-gradient-to-tr from-[#feda75] via-[#d62976] to-[#4f5bd5] text-white text-[26px] font-bold flex items-center justify-center">
+                          ∞
+                        </span>
+                      ) : cameraMode === "video" ? (
+                        <span className="w-full h-full rounded-full bg-[#ED4956] block" />
+                      ) : cameraMode === "layout" ? (
+                        <span className="w-full h-full rounded-full bg-white text-black text-[15px] font-bold flex items-center justify-center">
+                          {layoutSlots.length}/{LAYOUT_SLOT_COUNTS[layoutTemplate]}
+                        </span>
+                      ) : (
+                        <span className="w-full h-full rounded-full bg-white block" />
+                      )}
                     </button>
 
                     {/* Bottom Controls Row */}
@@ -1503,6 +2163,36 @@ export function CreatePostModal() {
                           </button>
                         );
                       })}
+
+                      {/* Cached Recent Local Photos (IndexedDB) */}
+                      {recentMedia
+                        .filter(
+                          (rm) =>
+                            !items.some(
+                              (it) =>
+                                it.file.name === rm.name &&
+                                it.file.size === rm.blob.size
+                            )
+                        )
+                        .map((rm) => (
+                          <button
+                            key={rm.id}
+                            type="button"
+                            onClick={() => handleSelectRecentMedia(rm)}
+                            className={`relative ${
+                              mode === "reel" ? "aspect-[9/16]" : "aspect-square"
+                            } bg-[#1a1a1a] overflow-hidden active:opacity-80`}
+                          >
+                            <img
+                              src={rm.thumbUrl}
+                              alt=""
+                              className="w-full h-full object-cover"
+                            />
+                            {multiSelect && mode === "post" && (
+                              <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full border border-white/80 bg-black/30 pointer-events-none" />
+                            )}
+                          </button>
+                        ))}
 
                       {/* + Add More Tile */}
                       <button
@@ -2102,15 +2792,308 @@ export function CreatePostModal() {
                     </div>
 
                     <>
-                        {/* Location Row */}
-                        <div className="px-4 py-3 flex items-center justify-between gap-2">
+                        {/* Location Row with Real POI Autocomplete + GPS Nearby */}
+                        <div className="px-4 py-3 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <input
+                              type="text"
+                              value={location}
+                              onFocus={() => {
+                                setLocationFocused(true);
+                                if (locationResults.length === 0) {
+                                  setLocationSearching(true);
+                                  fetch(
+                                    `/api/locations/search?q=${encodeURIComponent(
+                                      location.trim()
+                                    )}`
+                                  )
+                                    .then((r) => (r.ok ? r.json() : { places: [] }))
+                                    .then((d) => setLocationResults(d.places || []))
+                                    .catch(() => {})
+                                    .finally(() => setLocationSearching(false));
+                                }
+                              }}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setLocation(val);
+                                setLocationFocused(true);
+                                if (locationTimerRef.current) {
+                                  clearTimeout(locationTimerRef.current);
+                                }
+                                locationTimerRef.current = setTimeout(() => {
+                                  setLocationSearching(true);
+                                  fetch(
+                                    `/api/locations/search?q=${encodeURIComponent(
+                                      val.trim()
+                                    )}`
+                                  )
+                                    .then((r) => (r.ok ? r.json() : { places: [] }))
+                                    .then((d) => setLocationResults(d.places || []))
+                                    .catch(() => {})
+                                    .finally(() => setLocationSearching(false));
+                                }, 300);
+                              }}
+                              placeholder={t.createModal.addLocation}
+                              className="w-full bg-transparent text-[15px] outline-none placeholder:text-[var(--ig-secondary-text)]"
+                            />
+                            {location && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setLocation("");
+                                  setLocationResults([]);
+                                }}
+                                aria-label="Clear location"
+                                className="text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)] text-[14px] px-1 shrink-0"
+                              >
+                                ×
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              title="Nearby POI"
+                              onClick={() => {
+                                if (typeof navigator === "undefined" || !navigator.geolocation) return;
+                                setLocationFocused(true);
+                                setLocationSearching(true);
+                                navigator.geolocation.getCurrentPosition(
+                                  (pos) => {
+                                    fetch(
+                                      `/api/locations/search?lat=${pos.coords.latitude}&lon=${pos.coords.longitude}`
+                                    )
+                                      .then((r) => (r.ok ? r.json() : { places: [] }))
+                                      .then((d) => {
+                                        const list = d.places || [];
+                                        setLocationResults(list);
+                                        if (list[0]?.fullLabel) {
+                                          setLocation(list[0].fullLabel);
+                                        }
+                                      })
+                                      .catch(() => {})
+                                      .finally(() => setLocationSearching(false));
+                                  },
+                                  () => setLocationSearching(false),
+                                  { timeout: 6000 }
+                                );
+                              }}
+                              className="text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)] p-1 shrink-0"
+                            >
+                              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                                <circle cx="12" cy="10" r="3" />
+                              </svg>
+                            </button>
+                          </div>
+
+                          {locationFocused && (locationSearching || locationResults.length > 0) && (
+                            <div className="rounded-[8px] border border-[var(--ig-separator)] bg-[var(--ig-primary-bg)] divide-y divide-[var(--ig-separator)]/50 max-h-[190px] overflow-y-auto">
+                              {locationSearching && locationResults.length === 0 ? (
+                                <div className="px-3 py-2.5 text-[12px] text-[var(--ig-secondary-text)]">
+                                  ...
+                                </div>
+                              ) : (
+                                locationResults.map((place) => (
+                                  <button
+                                    key={place.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setLocation(place.fullLabel);
+                                      setLocationFocused(false);
+                                    }}
+                                    className="w-full px-3 py-2 text-left hover:bg-[var(--ig-hover-bg)] transition-colors"
+                                  >
+                                    <div className="text-[13px] font-semibold text-[var(--ig-primary-text)] truncate">
+                                      {place.name}
+                                    </div>
+                                    {place.subtitle && (
+                                      <div className="text-[11px] text-[var(--ig-secondary-text)] truncate">
+                                        {place.subtitle}
+                                      </div>
+                                    )}
+                                  </button>
+                                ))
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Tag People Row */}
+                        <div className="px-4 py-3 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[14px] font-medium text-[var(--ig-primary-text)]">
+                              {t.profile.tabTagged}
+                            </span>
+                            {taggedUsers.length > 0 && (
+                              <span className="text-[12px] text-[var(--ig-secondary-text)]">
+                                {taggedUsers.length}/20
+                              </span>
+                            )}
+                          </div>
+                          {taggedUsers.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {taggedUsers.map((tu) => (
+                                <span
+                                  key={tu.username}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--ig-secondary-bg)] text-[12px] font-semibold"
+                                >
+                                  @{tu.username}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setTaggedUsers((prev) =>
+                                        prev.filter((x) => x.username !== tu.username)
+                                      )
+                                    }
+                                    className="text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)]"
+                                  >
+                                    ×
+                                  </button>
+                                </span>
+                              ))}
+                            </div>
+                          )}
                           <input
                             type="text"
-                            value={location}
-                            onChange={(e) => setLocation(e.target.value)}
-                            placeholder={t.createModal.addLocation}
-                            className="w-full bg-transparent text-[15px] outline-none placeholder:text-[var(--ig-secondary-text)]"
+                            value={tagSearchQuery}
+                            onChange={(e) => {
+                              const q = e.target.value;
+                              setTagSearchQuery(q);
+                              if (!q.trim()) {
+                                setTagSearchResults([]);
+                                return;
+                              }
+                              fetch(`/api/search?q=${encodeURIComponent(q.trim())}`)
+                                .then((r) => (r.ok ? r.json() : { users: [] }))
+                                .then((d) => setTagSearchResults((d.users || []).slice(0, 5)))
+                                .catch(() => {});
+                            }}
+                            placeholder="@username..."
+                            className="w-full h-[36px] px-3 rounded-[8px] border border-[var(--ig-separator)] bg-transparent text-[13px] outline-none focus:border-[var(--ig-primary-text)]"
                           />
+                          {tagSearchResults.length > 0 && (
+                            <div className="rounded-[8px] border border-[var(--ig-separator)] bg-[var(--ig-primary-bg)] divide-y divide-[var(--ig-separator)]/50 overflow-hidden">
+                              {tagSearchResults.map((u) => (
+                                <button
+                                  key={u.id}
+                                  type="button"
+                                  onClick={() => {
+                                    if (
+                                      !taggedUsers.some((x) => x.username === u.username) &&
+                                      taggedUsers.length < 20
+                                    ) {
+                                      setTaggedUsers((prev) => [
+                                        ...prev,
+                                        {
+                                          username: u.username,
+                                          x: 25 + ((prev.length * 17) % 55),
+                                          y: 30 + ((prev.length * 19) % 45),
+                                        },
+                                      ]);
+                                    }
+                                    setTagSearchQuery("");
+                                    setTagSearchResults([]);
+                                  }}
+                                  className="w-full px-3 py-2 flex items-center gap-2.5 text-left hover:bg-[var(--ig-hover-bg)]"
+                                >
+                                  <UserAvatar src={u.avatarUrl} alt={u.username} size={24} />
+                                  <div className="min-w-0">
+                                    <div className="text-[13px] font-semibold truncate">
+                                      {u.username}
+                                    </div>
+                                    <div className="text-[11px] text-[var(--ig-secondary-text)] truncate">
+                                      {u.fullName}
+                                    </div>
+                                  </div>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Invite Collaborators Row */}
+                        <div className="px-4 py-3 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[14px] font-medium text-[var(--ig-primary-text)]">
+                              + Collaborators
+                            </span>
+                            {collaboratorUsernames.length > 0 && (
+                              <span className="text-[12px] text-[var(--ig-secondary-text)]">
+                                {collaboratorUsernames.length}/5
+                              </span>
+                            )}
+                          </div>
+                          {collaboratorUsernames.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {collaboratorUsernames.map((uname) => (
+                                <span
+                                  key={uname}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--ig-primary-button)]/15 text-[var(--ig-link-text)] text-[12px] font-semibold"
+                                >
+                                  @{uname}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setCollaboratorUsernames((prev) =>
+                                        prev.filter((x) => x !== uname)
+                                      )
+                                    }
+                                    className="hover:opacity-70"
+                                  >
+                                    ×
+                                  </button>
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          <input
+                            type="text"
+                            value={collabSearchQuery}
+                            onChange={(e) => {
+                              const q = e.target.value;
+                              setCollabSearchQuery(q);
+                              if (!q.trim()) {
+                                setCollabSearchResults([]);
+                                return;
+                              }
+                              fetch(`/api/search?q=${encodeURIComponent(q.trim())}`)
+                                .then((r) => (r.ok ? r.json() : { users: [] }))
+                                .then((d) => setCollabSearchResults((d.users || []).slice(0, 5)))
+                                .catch(() => {});
+                            }}
+                            placeholder="@collaborator..."
+                            className="w-full h-[36px] px-3 rounded-[8px] border border-[var(--ig-separator)] bg-transparent text-[13px] outline-none focus:border-[var(--ig-primary-text)]"
+                          />
+                          {collabSearchResults.length > 0 && (
+                            <div className="rounded-[8px] border border-[var(--ig-separator)] bg-[var(--ig-primary-bg)] divide-y divide-[var(--ig-separator)]/50 overflow-hidden">
+                              {collabSearchResults.map((u) => (
+                                <button
+                                  key={u.id}
+                                  type="button"
+                                  onClick={() => {
+                                    if (
+                                      !collaboratorUsernames.includes(u.username) &&
+                                      collaboratorUsernames.length < 5
+                                    ) {
+                                      setCollaboratorUsernames((prev) => [...prev, u.username]);
+                                    }
+                                    setCollabSearchQuery("");
+                                    setCollabSearchResults([]);
+                                  }}
+                                  className="w-full px-3 py-2 flex items-center gap-2.5 text-left hover:bg-[var(--ig-hover-bg)]"
+                                >
+                                  <UserAvatar src={u.avatarUrl} alt={u.username} size={24} />
+                                  <div className="min-w-0">
+                                    <div className="text-[13px] font-semibold truncate">
+                                      {u.username}
+                                    </div>
+                                    <div className="text-[11px] text-[var(--ig-secondary-text)] truncate">
+                                      {u.fullName}
+                                    </div>
+                                  </div>
+                                </button>
+                              ))}
+                            </div>
+                          )}
                         </div>
 
                         {/* Collapsible Accessibility */}
@@ -2180,6 +3163,34 @@ export function CreatePostModal() {
                               </div>
                             </div>
                           )}
+                        </div>
+
+                        {/* Schedule Post & Save as Draft */}
+                        <div className="px-4 py-3 space-y-3">
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="text-[14px] font-medium">定时发布</span>
+                            <IgSwitch
+                              checked={scheduleEnabled}
+                              onChange={setScheduleEnabled}
+                              ariaLabel="Schedule post"
+                            />
+                          </div>
+                          {scheduleEnabled && (
+                            <input
+                              type="datetime-local"
+                              value={scheduledAtLocal}
+                              onChange={(e) => setScheduledAtLocal(e.target.value)}
+                              className="w-full h-[38px] px-3 rounded-[8px] border border-[var(--ig-separator)] bg-transparent text-[13px] outline-none focus:border-[var(--ig-primary-text)]"
+                            />
+                          )}
+                          <button
+                            type="button"
+                            disabled={submitting}
+                            onClick={() => void handlePublish("DRAFT")}
+                            className="w-full h-[38px] rounded-[8px] border border-[var(--ig-separator)] hover:bg-[var(--ig-hover-bg)] text-[14px] font-semibold text-[var(--ig-primary-text)] disabled:opacity-40 transition-colors"
+                          >
+                            存为草稿
+                          </button>
                         </div>
                       </>
 

@@ -13,6 +13,7 @@ export default function RegisterPage() {
   const router = useRouter();
   const { refreshMe, t, locale } = useApp();
 
+  const [regStep, setRegStep] = useState<1 | 2 | 3>(1);
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [fullName, setFullName] = useState("");
@@ -134,108 +135,190 @@ export default function RegisterPage() {
           <h1 className="text-[20px] font-semibold text-center mb-2">
             {t.auth.createNewAccount}
           </h1>
-          <p className="text-center text-[14px] text-[var(--ig-secondary-text)] leading-[20px] mb-7">
+          <p className="text-center text-[14px] text-[var(--ig-secondary-text)] leading-[20px] mb-5">
             {t.auth.signUpHeading}
           </p>
 
+          {/* 3-Step Registration Progress Bar */}
+          <div className="w-full flex items-center gap-2 mb-6">
+            {([1, 2, 3] as const).map((s) => (
+              <div
+                key={s}
+                className={`h-1 flex-1 rounded-full transition-colors ${
+                  regStep >= s ? "bg-[#0064E0]" : "bg-[var(--ig-separator)]"
+                }`}
+              />
+            ))}
+          </div>
+
           <form onSubmit={handleSubmit} noValidate className="w-full space-y-3">
-            <input
-              ref={emailRef}
-              type="email"
-              name="email"
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              onBlur={(e) => setEmail(e.currentTarget.value)}
-              placeholder={t.auth.email}
-              className="w-full h-[52px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
-            />
-            <div className="flex gap-2">
-              <input
-                ref={codeRef}
-                type="text"
-                inputMode="numeric"
-                maxLength={6}
-                name="verification-code"
-                autoComplete="one-time-code"
-                value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                onBlur={(e) => setCode(e.currentTarget.value.replace(/\D/g, "").slice(0, 6))}
-                placeholder={t.auth.verificationCode}
-                className="flex-1 min-w-0 h-[52px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
-              />
-              <button
-                type="button"
-                onClick={handleSendCode}
-                disabled={sendingCode || countdown > 0}
-                className="shrink-0 h-[52px] px-3 sm:px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-secondary-bg)] hover:bg-[var(--ig-highlight-hover)] text-[13px] sm:text-[14px] font-semibold text-[var(--ig-primary-text)] whitespace-nowrap transition-colors disabled:opacity-50"
-              >
-                {sendingCode
-                  ? t.auth.sendingCode
-                  : countdown > 0
-                  ? t.auth.resendCode.replace("{seconds}", String(countdown))
-                  : t.auth.sendCode}
-              </button>
-            </div>
-            {codeNotice && (
-              <p className="text-[12px] text-[var(--ig-link-text)] px-1">{codeNotice}</p>
-            )}
-            <input
-              ref={fullNameRef}
-              type="text"
-              name="name"
-              autoComplete="name"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              onBlur={(e) => setFullName(e.currentTarget.value)}
-              placeholder={t.auth.fullName}
-              className="w-full h-[52px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
-            />
-            <input
-              ref={usernameRef}
-              type="text"
-              name="username"
-              autoComplete="username"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              onBlur={(e) => setUsername(e.currentTarget.value)}
-              placeholder={t.auth.username}
-              className="w-full h-[52px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
-            />
-            <div className="relative">
-              <input
-                ref={passwordRef}
-                type={showPassword ? "text" : "password"}
-                name="new-password"
-                autoComplete="new-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                onBlur={(e) => setPassword(e.currentTarget.value)}
-                placeholder={t.auth.passwordMin}
-                className="w-full h-[52px] pl-4 pr-16 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
-              />
-              {password.length > 0 && (
+            {regStep === 1 && (
+              <>
+                <input
+                  ref={emailRef}
+                  type="email"
+                  name="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  onBlur={(e) => setEmail(e.currentTarget.value)}
+                  placeholder={t.auth.email}
+                  className="w-full h-[52px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
+                />
+                <div className="flex gap-2">
+                  <input
+                    ref={codeRef}
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    name="verification-code"
+                    autoComplete="one-time-code"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    onBlur={(e) => setCode(e.currentTarget.value.replace(/\D/g, "").slice(0, 6))}
+                    placeholder={t.auth.verificationCode}
+                    className="flex-1 min-w-0 h-[52px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSendCode}
+                    disabled={sendingCode || countdown > 0}
+                    className="shrink-0 h-[52px] px-3 sm:px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-secondary-bg)] hover:bg-[var(--ig-highlight-hover)] text-[13px] sm:text-[14px] font-semibold text-[var(--ig-primary-text)] whitespace-nowrap transition-colors disabled:opacity-50"
+                  >
+                    {sendingCode
+                      ? t.auth.sendingCode
+                      : countdown > 0
+                      ? t.auth.resendCode.replace("{seconds}", String(countdown))
+                      : t.auth.sendCode}
+                  </button>
+                </div>
+                {codeNotice && (
+                  <p className="text-[12px] text-[var(--ig-link-text)] px-1">{codeNotice}</p>
+                )}
                 <button
                   type="button"
-                  onClick={() => setShowPassword((s) => !s)}
-                  className="absolute right-4 top-1/2 -translate-y-1/2 text-[13px] font-semibold text-[var(--ig-primary-text)] hover:opacity-75"
+                  onClick={() => {
+                    const actualEmail = (emailRef.current?.value ?? email).trim();
+                    const actualCode = (codeRef.current?.value ?? code).replace(/\D/g, "").slice(0, 6);
+                    if (!actualEmail) {
+                      setError(t.auth.enterEmailFirst);
+                      return;
+                    }
+                    if (actualCode.length < 6) {
+                      setError(t.auth.verificationCode);
+                      return;
+                    }
+                    setError("");
+                    setRegStep(2);
+                  }}
+                  className="w-full h-[44px] rounded-full bg-[#0064E0] hover:bg-[#0057C2] text-white text-[15px] font-semibold transition-colors"
                 >
-                  {showPassword ? t.auth.hidePassword : t.auth.showPassword}
+                  {t.createModal.next}
                 </button>
-              )}
-            </div>
+              </>
+            )}
 
-            <p className="text-[12px] text-center text-[var(--ig-secondary-text)] py-1.5 leading-[17px]">
-              {t.auth.signUpNotice}
-            </p>
+            {regStep === 2 && (
+              <>
+                <input
+                  ref={fullNameRef}
+                  type="text"
+                  name="name"
+                  autoComplete="name"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  onBlur={(e) => setFullName(e.currentTarget.value)}
+                  placeholder={t.auth.fullName}
+                  className="w-full h-[52px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
+                />
+                <div className="relative">
+                  <input
+                    ref={passwordRef}
+                    type={showPassword ? "text" : "password"}
+                    name="new-password"
+                    autoComplete="new-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    onBlur={(e) => setPassword(e.currentTarget.value)}
+                    placeholder={t.auth.passwordMin}
+                    className="w-full h-[52px] pl-4 pr-16 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
+                  />
+                  {password.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((s) => !s)}
+                      className="absolute right-4 top-1/2 -translate-y-1/2 text-[13px] font-semibold text-[var(--ig-primary-text)] hover:opacity-75"
+                    >
+                      {showPassword ? t.auth.hidePassword : t.auth.showPassword}
+                    </button>
+                  )}
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError("");
+                      setRegStep(1);
+                    }}
+                    className="w-1/3 h-[44px] rounded-full border border-[var(--ig-stroke)] text-[14px] font-semibold"
+                  >
+                    {t.more.back}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!fullName.trim() || password.length < 6) {
+                        setError(t.auth.passwordMin);
+                        return;
+                      }
+                      setError("");
+                      setRegStep(3);
+                    }}
+                    className="flex-1 h-[44px] rounded-full bg-[#0064E0] hover:bg-[#0057C2] text-white text-[15px] font-semibold transition-colors"
+                  >
+                    {t.createModal.next}
+                  </button>
+                </div>
+              </>
+            )}
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full h-[44px] rounded-full bg-[#0064E0] hover:bg-[#0057C2] text-white text-[15px] font-semibold transition-colors disabled:opacity-50"
-            >
-              {submitting ? t.auth.creatingAccount : t.auth.signUp}
-            </button>
+            {regStep === 3 && (
+              <>
+                <input
+                  ref={usernameRef}
+                  type="text"
+                  name="username"
+                  autoComplete="username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  onBlur={(e) => setUsername(e.currentTarget.value)}
+                  placeholder={t.auth.username}
+                  className="w-full h-[52px] px-4 rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/45 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
+                />
+                <p className="text-[12px] text-center text-[var(--ig-secondary-text)] py-1.5 leading-[17px]">
+                  {t.auth.signUpNotice}
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError("");
+                      setRegStep(2);
+                    }}
+                    className="w-1/3 h-[44px] rounded-full border border-[var(--ig-stroke)] text-[14px] font-semibold"
+                  >
+                    {t.more.back}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="flex-1 h-[44px] rounded-full bg-[#0064E0] hover:bg-[#0057C2] text-white text-[15px] font-semibold transition-colors disabled:opacity-50"
+                  >
+                    {submitting ? t.auth.creatingAccount : t.auth.signUp}
+                  </button>
+                </div>
+              </>
+            )}
           </form>
 
           {error && (

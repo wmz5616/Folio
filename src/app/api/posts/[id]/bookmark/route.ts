@@ -26,30 +26,41 @@ export async function POST(
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    const existing = await prisma.bookmark.findUnique({
-      where: { userId_postId: { userId, postId } },
-    });
-
-    if (existing) {
-      await prisma.bookmark.delete({ where: { id: existing.id } });
-      return NextResponse.json({ isBookmarked: false });
-    }
-
     let collectionName = "All Posts";
+    let forceSave = false;
     try {
       const body = await req.json();
       if (body?.collectionName && typeof body.collectionName === "string") {
         collectionName = body.collectionName.trim().slice(0, 60) || "All Posts";
       }
+      if (body?.forceSave === true) {
+        forceSave = true;
+      }
     } catch {
       // optional body
+    }
+
+    const existing = await prisma.bookmark.findUnique({
+      where: { userId_postId: { userId, postId } },
+    });
+
+    if (existing) {
+      if (forceSave) {
+        await prisma.bookmark.update({
+          where: { id: existing.id },
+          data: { collectionName },
+        });
+        return NextResponse.json({ isBookmarked: true, collectionName });
+      }
+      await prisma.bookmark.delete({ where: { id: existing.id } });
+      return NextResponse.json({ isBookmarked: false });
     }
 
     await prisma.bookmark.create({
       data: { userId, postId, collectionName },
     });
 
-    return NextResponse.json({ isBookmarked: true });
+    return NextResponse.json({ isBookmarked: true, collectionName });
   } catch (err) {
     return handlePrismaRouteError(err, "Failed to toggle bookmark");
   }

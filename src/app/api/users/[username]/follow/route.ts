@@ -3,6 +3,7 @@ import { NotificationType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
 import { emitRealtimeEvent } from "@/lib/realtime";
+import { evaluateNotificationDelivery } from "@/lib/settings-enforcer";
 import {
   handlePrismaRouteError,
   isBlockedBetween,
@@ -71,11 +72,14 @@ export async function POST(
           data: { requesterId: userId, targetId: target.id },
         });
         isRequested = true;
-        emitRealtimeEvent({
-          type: "notification",
-          recipientId: target.id,
-          payload: { type: "FOLLOW_REQUEST" },
-        });
+        const delivery = await evaluateNotificationDelivery(target.id, "FOLLOW");
+        if (delivery.emitRealtime) {
+          emitRealtimeEvent({
+            type: "notification",
+            recipientId: target.id,
+            payload: { type: "FOLLOW_REQUEST" },
+          });
+        }
       }
     } else {
       await prisma.follow.create({
@@ -83,27 +87,32 @@ export async function POST(
       });
       isFollowing = true;
 
-      const existingNotif = await prisma.notification.findFirst({
-        where: {
-          recipientId: target.id,
-          actorId: userId,
-          type: NotificationType.FOLLOW,
-        },
-        select: { id: true },
-      });
-      if (!existingNotif) {
-        const notif = await prisma.notification.create({
-          data: {
+      const delivery = await evaluateNotificationDelivery(target.id, "FOLLOW");
+      if (delivery.createRecord) {
+        const existingNotif = await prisma.notification.findFirst({
+          where: {
             recipientId: target.id,
             actorId: userId,
             type: NotificationType.FOLLOW,
           },
+          select: { id: true },
         });
-        emitRealtimeEvent({
-          type: "notification",
-          recipientId: target.id,
-          payload: { id: notif.id, type: "FOLLOW" },
-        });
+        if (!existingNotif) {
+          const notif = await prisma.notification.create({
+            data: {
+              recipientId: target.id,
+              actorId: userId,
+              type: NotificationType.FOLLOW,
+            },
+          });
+          if (delivery.emitRealtime) {
+            emitRealtimeEvent({
+              type: "notification",
+              recipientId: target.id,
+              payload: { id: notif.id, type: "FOLLOW" },
+            });
+          }
+        }
       }
     }
 

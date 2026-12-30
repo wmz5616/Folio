@@ -63,6 +63,7 @@ export const ourFileRouter = {
   messages: f({
     image: { maxFileSize: "32MB", maxFileCount: 10 },
     video: { maxFileSize: "32MB", maxFileCount: 10 },
+    audio: { maxFileSize: "16MB", maxFileCount: 1 },
   })
     .middleware(requireAuth)
     .onUploadComplete(async ({ file }) => ({

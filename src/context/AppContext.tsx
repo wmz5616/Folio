@@ -68,6 +68,12 @@ interface AppContextValue {
   subscribeRealtimeMessage: (
     cb: (data: { conversationId: string; message: MessageDTO }) => void
   ) => () => void;
+  subscribeRealtimeDirectEvent: (
+    cb: (evt: {
+      type: "typing" | "read_receipt" | "message_reaction";
+      payload: Record<string, unknown>;
+    }) => void
+  ) => () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -110,6 +116,25 @@ export function AppProvider({
     if (typeof document !== "undefined") {
       document.documentElement.setAttribute("data-platform", platform);
     }
+    if (typeof window !== "undefined" && window.matchMedia) {
+      const saved = window.localStorage.getItem("ig-theme");
+      const mq = window.matchMedia("(prefers-color-scheme: dark)");
+      if (saved !== "light" && saved !== "dark") {
+        const sysTheme: "light" | "dark" = mq.matches ? "dark" : "light";
+        setThemeState(sysTheme);
+        document.documentElement.setAttribute("data-theme", sysTheme);
+      }
+      const onChange = (e: MediaQueryListEvent) => {
+        const curSaved = window.localStorage.getItem("ig-theme");
+        if (curSaved !== "light" && curSaved !== "dark") {
+          const next: "light" | "dark" = e.matches ? "dark" : "light";
+          setThemeState(next);
+          document.documentElement.setAttribute("data-theme", next);
+        }
+      };
+      mq.addEventListener?.("change", onChange);
+      return () => mq.removeEventListener?.("change", onChange);
+    }
   }, []);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [unreadMessages, setUnreadMessages] = useState(0);
@@ -126,6 +151,14 @@ export function AppProvider({
 
   const messageListenersRef = useRef(
     new Set<(data: { conversationId: string; message: MessageDTO }) => void>()
+  );
+  const directEventListenersRef = useRef(
+    new Set<
+      (evt: {
+        type: "typing" | "read_receipt" | "message_reaction";
+        payload: Record<string, unknown>;
+      }) => void
+    >()
   );
   const prefWriteSeqRef = useRef(0);
 
@@ -247,6 +280,20 @@ export function AppProvider({
       } catch {
         // ignore parse error
       }
+    });
+
+    const directTypes = ["typing", "read_receipt", "message_reaction"] as const;
+    directTypes.forEach((evtType) => {
+      source.addEventListener(evtType, (evt) => {
+        try {
+          const payload = JSON.parse((evt as MessageEvent).data);
+          directEventListenersRef.current.forEach((cb) =>
+            cb({ type: evtType, payload })
+          );
+        } catch {
+          // ignore parse error
+        }
+      });
     });
 
     return () => {
@@ -416,6 +463,21 @@ export function AppProvider({
     []
   );
 
+  const subscribeRealtimeDirectEvent = useCallback(
+    (
+      cb: (evt: {
+        type: "typing" | "read_receipt" | "message_reaction";
+        payload: Record<string, unknown>;
+      }) => void
+    ) => {
+      directEventListenersRef.current.add(cb);
+      return () => {
+        directEventListenersRef.current.delete(cb);
+      };
+    },
+    []
+  );
+
   return (
     <AppContext.Provider
       value={{
@@ -456,6 +518,7 @@ export function AppProvider({
         switchAccount,
         logout,
         subscribeRealtimeMessage,
+        subscribeRealtimeDirectEvent,
       }}
     >
       {children}

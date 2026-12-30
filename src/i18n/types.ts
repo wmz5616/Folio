@@ -58,6 +58,12 @@ export interface Messages {
     noViewersYet: string;
     quickReactions: string;
     reactionSent: string;
+    pollVotes: string;
+    questionPlaceholder: string;
+    questionSubmit: string;
+    questionSent: string;
+    questionAnswersTitle: string;
+    noAnswersYet: string;
   };
   feed: {
     follow: string;
@@ -96,6 +102,15 @@ export interface Messages {
     reportSpam: string;
     reportInappropriate: string;
     reportFraud: string;
+    reportHarassment: string;
+    reportMisinformation: string;
+    reportDetailsPlaceholder: string;
+    reportSubmit: string;
+    reportSubmittedTitle: string;
+    reportSubmittedDesc: string;
+    reportStatusPending: string;
+    reportDone: string;
+    reportFailed: string;
     copyProfileLink: string;
     profileLinkCopied: string;
     blockUser: string;
@@ -282,6 +297,21 @@ export interface Messages {
     viewProfile: string;
     loadingMessages: string;
     doubleClickLike: string;
+    onlineNow: string;
+    activeAgo: string;
+    seen: string;
+    typing: string;
+    replyingToMsg: string;
+    replyAction: string;
+    searchGif: string;
+    voiceMessage: string;
+    recordingVoice: string;
+    audioCall: string;
+    videoCall: string;
+    calling: string;
+    endCall: string;
+    micPermissionHint: string;
+    callEndedLog: string;
     repliedToStory: string;
     messagePlaceholder: string;
     send: string;
@@ -491,6 +521,14 @@ export interface Messages {
     diagnosticsDesc: string;
     includeAndContinue: string;
     excludeAndContinue: string;
+    loginRequired: string;
+    ticketNumber: string;
+    ticketStatusOpen: string;
+    viewInHelp: string;
+    submitFailed: string;
+    myTicketsTitle: string;
+    myReportsTitle: string;
+    noTicketsYet: string;
   };
   time: {
     s: string;

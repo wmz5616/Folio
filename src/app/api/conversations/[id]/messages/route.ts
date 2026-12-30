@@ -24,17 +24,40 @@ export async function GET(
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const participant = await prisma.conversationParticipant.findUnique({
-      where: { conversationId_userId: { conversationId, userId } },
+    const participants = await prisma.conversationParticipant.findMany({
+      where: { conversationId },
+      select: { id: true, userId: true, lastReadAt: true },
     });
+    const participant = participants.find((p) => p.userId === userId);
     if (!participant) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
+    const readNow = new Date();
     await prisma.conversationParticipant.update({
       where: { id: participant.id },
-      data: { lastReadAt: new Date() },
+      data: { lastReadAt: readNow },
     });
+
+    const otherParticipants = participants.filter((p) => p.userId !== userId);
+    const peerLastReadAt =
+      otherParticipants.length > 0
+        ? new Date(
+            Math.max(...otherParticipants.map((p) => p.lastReadAt.getTime()))
+          ).toISOString()
+        : null;
+
+    for (const op of otherParticipants) {
+      emitRealtimeEvent({
+        type: "read_receipt",
+        recipientId: op.userId,
+        payload: {
+          conversationId,
+          readerId: userId,
+          readAt: readNow.toISOString(),
+        },
+      });
+    }
 
     const latestRows = await prisma.message.findMany({
       where: { conversationId },
@@ -48,6 +71,14 @@ export async function GET(
             fullName: true,
             avatarUrl: true,
             isVerified: true,
+          },
+        },
+        replyTo: {
+          select: {
+            id: true,
+            content: true,
+            messageType: true,
+            sender: { select: { username: true } },
           },
         },
         sharedPost: {
@@ -93,30 +124,49 @@ export async function GET(
       return true;
     };
 
-    const messages: MessageDTO[] = rows.map((m) => ({
-      id: m.id,
-      conversationId: m.conversationId,
-      senderId: m.senderId,
-      content: m.content,
-      mediaUrl: m.mediaUrl,
-      messageType: m.messageType,
-      isLiked: m.isLiked,
-      createdAt: m.createdAt.toISOString(),
-      sender: m.sender,
-      sharedPost:
-        m.sharedPost && canSeeSharedPost(m.sharedPost)
+    const messages: MessageDTO[] = rows.map((m) => {
+      const reactionsMap: Record<string, string> =
+        m.reactionsJson &&
+        typeof m.reactionsJson === "object" &&
+        !Array.isArray(m.reactionsJson)
+          ? (m.reactionsJson as Record<string, string>)
+          : m.isLiked
+          ? { legacy: "❤️" }
+          : {};
+      return {
+        id: m.id,
+        conversationId: m.conversationId,
+        senderId: m.senderId,
+        content: m.content,
+        mediaUrl: m.mediaUrl,
+        messageType: m.messageType,
+        isLiked: m.isLiked,
+        reactions: reactionsMap,
+        replyTo: m.replyTo
           ? {
-              id: m.sharedPost.id,
-              caption: m.sharedPost.caption,
-              authorUsername: m.sharedPost.author.username,
-              authorAvatar: m.sharedPost.author.avatarUrl,
-              thumbnailUrl:
-                m.sharedPost.media[0]?.thumbnailUrl || m.sharedPost.media[0]?.mediaUrl || "",
+              id: m.replyTo.id,
+              senderUsername: m.replyTo.sender.username,
+              content: m.replyTo.content,
+              messageType: m.replyTo.messageType,
             }
           : null,
-    }));
+        createdAt: m.createdAt.toISOString(),
+        sender: m.sender,
+        sharedPost:
+          m.sharedPost && canSeeSharedPost(m.sharedPost)
+            ? {
+                id: m.sharedPost.id,
+                caption: m.sharedPost.caption,
+                authorUsername: m.sharedPost.author.username,
+                authorAvatar: m.sharedPost.author.avatarUrl,
+                thumbnailUrl:
+                  m.sharedPost.media[0]?.thumbnailUrl || m.sharedPost.media[0]?.mediaUrl || "",
+              }
+            : null,
+      };
+    });
 
-    return NextResponse.json({ messages });
+    return NextResponse.json({ messages, peerLastReadAt });
   } catch (err) {
     return handlePrismaRouteError(err, "Failed to load messages");
   }
@@ -185,6 +235,7 @@ export async function POST(
       mediaUrl?: string;
       sharedPostId?: string;
       storyId?: string;
+      replyToId?: string;
     }>(req);
     if (!body) {
       return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
@@ -297,6 +348,15 @@ export async function POST(
       }
     }
 
+    let validReplyToId: string | null = null;
+    if (typeof body.replyToId === "string" && body.replyToId.trim()) {
+      const targetMsg = await prisma.message.findFirst({
+        where: { id: body.replyToId.trim(), conversationId },
+        select: { id: true },
+      });
+      if (targetMsg) validReplyToId = targetMsg.id;
+    }
+
     const created = await prisma.message.create({
       data: {
         conversationId,
@@ -305,6 +365,7 @@ export async function POST(
         mediaUrl: body.mediaUrl || null,
         sharedPostId: body.sharedPostId || null,
         storyId: body.storyId || null,
+        replyToId: validReplyToId,
         messageType,
       },
       include: {
@@ -315,6 +376,14 @@ export async function POST(
             fullName: true,
             avatarUrl: true,
             isVerified: true,
+          },
+        },
+        replyTo: {
+          select: {
+            id: true,
+            content: true,
+            messageType: true,
+            sender: { select: { username: true } },
           },
         },
         sharedPost: {
@@ -385,6 +454,15 @@ export async function POST(
       mediaUrl: created.mediaUrl,
       messageType: created.messageType,
       isLiked: created.isLiked,
+      reactions: {},
+      replyTo: created.replyTo
+        ? {
+            id: created.replyTo.id,
+            senderUsername: created.replyTo.sender.username,
+            content: created.replyTo.content,
+            messageType: created.replyTo.messageType,
+          }
+        : null,
       createdAt: created.createdAt.toISOString(),
       sender: created.sender,
       sharedPost: created.sharedPost

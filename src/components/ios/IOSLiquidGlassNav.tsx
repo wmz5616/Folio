@@ -8,23 +8,27 @@ import { triggerHaptic } from "@/hooks/useMobileGestures";
 import {
   HomeIcon,
   ReelsIcon,
-  MessengerIcon,
+  CreateIcon,
   SearchIcon,
 } from "@/components/icons/InstagramIcons";
 import { UserAvatar } from "@/components/common/UserAvatar";
 
 /**
- * Floating Liquid Glass 5-Tab Bar:
- * Home | Search/Explore | Reels | Direct | Profile
+ * Floating Liquid Glass 5-Tab Bar (Official Order):
+ * Home | Search/Explore | Create (+) | Reels | Profile
  */
-export function IOSLiquidGlassNav() {
+export function IOSLiquidGlassNav({
+  onOpenCreate,
+}: {
+  onOpenCreate?: () => void;
+}) {
   const pathname = usePathname();
   const router = useRouter();
   const {
     user,
     authLoading,
-    unreadMessages,
     setActiveDrawer,
+    openCreateModal,
     t,
   } = useApp();
 
@@ -51,8 +55,6 @@ export function IOSLiquidGlassNav() {
     : isExplore
     ? 1
     : isReels
-    ? 2
-    : isDirect
     ? 3
     : isProfile
     ? 4
@@ -96,7 +98,7 @@ export function IOSLiquidGlassNav() {
     };
   }, [isReels]);
 
-  const tabHrefs = ["/", "/explore", "/reels", "/direct/inbox", profileHref];
+  const tabHrefs = ["/", "/explore", "__create__", "/reels", profileHref];
   const displayLensIndex =
     scrubIndex !== null
       ? scrubIndex
@@ -253,24 +255,29 @@ export function IOSLiquidGlassNav() {
               <SearchIcon size={24} active={displayLensIndex === 1} />
             </Link>
 
+            <button
+              type="button"
+              aria-label={t.nav.create}
+              onClick={() => {
+                triggerHaptic(8);
+                setActiveDrawer(null);
+                if (onOpenCreate) {
+                  onOpenCreate();
+                } else if (!user) {
+                  router.push("/login");
+                } else {
+                  openCreateModal("post");
+                }
+              }}
+              className={`relative z-10 h-full flex items-center justify-center ${iconToneClass} active:scale-90 transition-transform duration-150`}
+            >
+              <CreateIcon size={24} />
+            </button>
+
             <Link
               href="/reels"
               prefetch={true}
               aria-label={t.nav.reels}
-              onClick={() => {
-                setPendingTabIndex(2);
-                triggerHaptic(6);
-                setActiveDrawer(null);
-              }}
-              className={`relative z-10 h-full flex items-center justify-center ${iconToneClass} active:scale-90 transition-transform duration-150`}
-            >
-              <ReelsIcon size={24} active={displayLensIndex === 2} />
-            </Link>
-
-            <Link
-              href="/direct/inbox"
-              prefetch={true}
-              aria-label={t.nav.messages}
               onClick={() => {
                 setPendingTabIndex(3);
                 triggerHaptic(6);
@@ -278,14 +285,7 @@ export function IOSLiquidGlassNav() {
               }}
               className={`relative z-10 h-full flex items-center justify-center ${iconToneClass} active:scale-90 transition-transform duration-150`}
             >
-              <span className="relative flex items-center justify-center">
-                <MessengerIcon size={24} active={displayLensIndex === 3} />
-                {unreadMessages > 0 && (
-                  <span className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full bg-[var(--ig-badge-red)] text-white text-[10px] font-bold flex items-center justify-center leading-none shadow-sm">
-                    {unreadMessages > 9 ? "9+" : unreadMessages}
-                  </span>
-                )}
-              </span>
+              <ReelsIcon size={24} active={displayLensIndex === 3} />
             </Link>
 
             <Link

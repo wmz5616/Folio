@@ -6,6 +6,7 @@ import { useApp } from "@/context/AppContext";
 import { fmt } from "@/i18n";
 import { UserAvatar } from "@/components/common/UserAvatar";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
+import { StoryOverlayLayer } from "@/components/stories/StoryOverlayLayer";
 import {
   InstagramWordmark,
   CloseIcon,
@@ -59,6 +60,7 @@ export function StoryViewer({
   const [storyIdx, setStoryIdx] = useState(0);
   const [progress, setProgress] = useState(0);
   const [isHolding, setIsHolding] = useState(false);
+  const [overlayInteracting, setOverlayInteracting] = useState(false);
   const [inputFocused, setInputFocused] = useState(false);
   const [showQuickReactions, setShowQuickReactions] = useState(false);
   const [muted, setMuted] = useState(true);
@@ -103,6 +105,7 @@ export function StoryViewer({
 
   const effectivePaused =
     isHolding ||
+    overlayInteracting ||
     inputFocused ||
     showQuickReactions ||
     viewersOpen ||
@@ -189,6 +192,8 @@ export function StoryViewer({
 
   useEffect(() => {
     if (effectivePaused || !currentStory) return;
+    // Video stories sync progress directly from <video> timeupdate & ended events
+    if (currentStory.mediaType === "VIDEO") return;
     const stepMs = 50;
     const increment = (stepMs / 5500) * 100;
     const timer = setInterval(() => {
@@ -599,14 +604,37 @@ export function StoryViewer({
               autoPlay
               muted={muted}
               playsInline
-              loop
+              onTimeUpdate={(e) => {
+                const vid = e.currentTarget;
+                if (vid.duration && Number.isFinite(vid.duration) && vid.duration > 0) {
+                  setProgress(Math.min(100, (vid.currentTime / vid.duration) * 100));
+                }
+              }}
+              onEnded={() => {
+                setProgress(100);
+                goNext();
+              }}
+              style={{ filter: currentStory.overlays?.filterCss || undefined }}
               className="w-full h-full object-cover"
             />
           ) : (
             <img
               src={currentStory.mediaUrl}
               alt={currentStory.caption || currentGroup.user.username}
+              style={{ filter: currentStory.overlays?.filterCss || undefined }}
               className="w-full h-full object-cover"
+            />
+          )}
+
+          {currentStory.overlays && (
+            <StoryOverlayLayer
+              storyId={currentStory.id}
+              overlays={currentStory.overlays}
+              interactions={currentStory.interactions}
+              isOwnStory={isOwnStory}
+              onCloseViewer={onClose}
+              onInteractingChange={setOverlayInteracting}
+              onNotify={showToast}
             />
           )}
 

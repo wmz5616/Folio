@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useApp } from "@/context/AppContext";
 import { IgSwitch } from "./IgSwitch";
+import { RealQrSvg } from "@/components/common/RealQrSvg";
 import { VerifiedBadgeIcon } from "@/components/icons/InstagramIcons";
 import {
   SettingsBackChevronIcon,
@@ -571,14 +572,17 @@ export function QrCodeView({
   const [copied, setCopied] = useState(false);
 
   const themeIdx = Number(settings.qrTheme ?? 0) % QR_GRADIENTS.length;
-  const grid = useMemo(() => buildQrGrid(user?.username || "instagram"), [user?.username]);
 
   if (!user) return null;
 
+  const profileUrl =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/${encodeURIComponent(user.username)}`
+      : `https://supernanyuan.com/${encodeURIComponent(user.username)}`;
+
   const copyProfileLink = async () => {
-    const url = `${window.location.origin}/${user.username}`;
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(profileUrl);
     } catch {
       // ignore clipboard restrictions
     }
@@ -595,29 +599,12 @@ export function QrCodeView({
         style={{ background: QR_GRADIENTS[themeIdx] }}
       >
         <div className="bg-white p-4 sm:p-5 rounded-[20px] shadow-xl flex flex-col items-center gap-3 max-w-full">
-          <svg
-            viewBox="0 0 21 21"
-            className="w-[168px] h-[168px] sm:w-[184px] sm:h-[184px]"
-            role="img"
-            aria-label={`@${user.username} QR`}
-          >
-            <rect width="21" height="21" fill="#ffffff" />
-            {grid.map((row, r) =>
-              row.map((on, c) =>
-                on ? (
-                  <rect
-                    key={`${r}-${c}`}
-                    x={c}
-                    y={r}
-                    width={0.92}
-                    height={0.92}
-                    rx={0.2}
-                    fill="#0c1014"
-                  />
-                ) : null
-              )
-            )}
-          </svg>
+          <RealQrSvg
+            value={profileUrl}
+            fgColor="#0c1014"
+            className="w-[176px] h-[176px] sm:w-[192px] sm:h-[192px]"
+            ariaLabel={`@${user.username} QR`}
+          />
           <div className="text-[15px] sm:text-[16px] font-bold tracking-wide text-[#0c1014] break-all max-w-[200px]">
             @{user.username.toUpperCase()}
           </div>
@@ -669,25 +656,77 @@ export function HelpSectionView({
   const m = t.settings.menu;
   const [sub, setSub] = useState<null | "center" | "antiscam" | "requests" | "rate">(null);
   const [ticketInput, setTicketInput] = useState("");
+  const [submittingTicket, setSubmittingTicket] = useState(false);
+  const [tickets, setTickets] = useState<
+    Array<{ id: string; category: string; description: string; status: string; createdAt: string }>
+  >([]);
+  const [reports, setReports] = useState<
+    Array<{ id: string; targetType: string; reason: string; status: string; createdAt: string }>
+  >([]);
+  const [loadingRequests, setLoadingRequests] = useState(false);
   const [ratingSaved, setRatingSaved] = useState(false);
 
-  const tickets = Array.isArray(settings.supportTickets) ? settings.supportTickets : [];
   const rating = Number(settings.helpRating ?? 0);
+
+  useEffect(() => {
+    if (sub !== "requests") return;
+    let active = true;
+    setLoadingRequests(true);
+    Promise.all([
+      fetch("/api/support/tickets", { cache: "no-store" }).then((r) =>
+        r.ok ? r.json() : { tickets: [] }
+      ),
+      fetch("/api/reports", { cache: "no-store" }).then((r) =>
+        r.ok ? r.json() : { reports: [] }
+      ),
+    ])
+      .then(([tkData, rpData]) => {
+        if (!active) return;
+        setTickets(Array.isArray(tkData.tickets) ? tkData.tickets : []);
+        setReports(Array.isArray(rpData.reports) ? rpData.reports : []);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingRequests(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [sub]);
 
   const submitTicket = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!ticketInput.trim()) return;
-    const next = [
-      {
-        id: `tkt_${Date.now()}`,
-        text: ticketInput.trim(),
-        createdAt: new Date().toISOString(),
-        status: "received",
-      },
-      ...tickets,
-    ].slice(0, 30);
-    setTicketInput("");
-    await onPatch({ supportTickets: next });
+    if (!ticketInput.trim() || submittingTicket) return;
+    setSubmittingTicket(true);
+    try {
+      const res = await fetch("/api/support/tickets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          category: "OTHER",
+          description: ticketInput.trim(),
+          includeDiagnostics: false,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.ticket) {
+          setTickets((prev) => [
+            {
+              id: data.ticket.id,
+              category: data.ticket.category,
+              description: ticketInput.trim(),
+              status: data.ticket.status,
+              createdAt: data.ticket.createdAt,
+            },
+            ...prev,
+          ]);
+        }
+        setTicketInput("");
+      }
+    } finally {
+      setSubmittingTicket(false);
+    }
   };
 
   if (sub === "center") {
@@ -776,23 +815,70 @@ export function HelpSectionView({
           </div>
         </form>
 
-        {tickets.length === 0 ? (
+        {loadingRequests ? (
           <div className="py-10 text-center text-[14px] text-[var(--ig-secondary-text)]">
-            {g.helpNoRequests}
+            {t.feed.loading}
           </div>
         ) : (
-          <div className="space-y-2.5">
-            {tickets.map((tk) => (
-              <div
-                key={tk.id}
-                className="rounded-[16px] border border-[var(--ig-separator)] p-4 space-y-1"
-              >
-                <div className="text-[14px] text-[var(--ig-primary-text)]">{tk.text}</div>
-                <div className="text-[12px] text-[var(--ig-secondary-text)]">
-                  {new Date(tk.createdAt).toLocaleString(locale)}
+          <div className="space-y-5">
+            <div className="space-y-2.5">
+              <div className="text-[14px] font-bold">{t.reportModal.myTicketsTitle}</div>
+              {tickets.length === 0 ? (
+                <div className="py-6 text-center text-[13px] text-[var(--ig-secondary-text)] rounded-[16px] border border-[var(--ig-separator)]">
+                  {t.reportModal.noTicketsYet}
                 </div>
-              </div>
-            ))}
+              ) : (
+                tickets.map((tk) => (
+                  <div
+                    key={tk.id}
+                    className="rounded-[16px] border border-[var(--ig-separator)] p-4 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[12px]">
+                      <span className="font-semibold text-[var(--ig-secondary-text)]">
+                        #{tk.id.slice(-6).toUpperCase()}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-semibold">
+                        {tk.status}
+                      </span>
+                    </div>
+                    <div className="text-[14px] text-[var(--ig-primary-text)] break-words">
+                      {tk.description}
+                    </div>
+                    <div className="text-[12px] text-[var(--ig-secondary-text)]">
+                      {new Date(tk.createdAt).toLocaleString(locale)}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="text-[14px] font-bold">{t.reportModal.myReportsTitle}</div>
+              {reports.length === 0 ? (
+                <div className="py-6 text-center text-[13px] text-[var(--ig-secondary-text)] rounded-[16px] border border-[var(--ig-separator)]">
+                  {t.reportModal.noTicketsYet}
+                </div>
+              ) : (
+                reports.map((rp) => (
+                  <div
+                    key={rp.id}
+                    className="rounded-[16px] border border-[var(--ig-separator)] p-4 space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[12px]">
+                      <span className="font-semibold text-[var(--ig-primary-text)]">
+                        {rp.targetType} · {rp.reason}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 font-semibold">
+                        {rp.status}
+                      </span>
+                    </div>
+                    <div className="text-[12px] text-[var(--ig-secondary-text)]">
+                      {new Date(rp.createdAt).toLocaleString(locale)}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         )}
       </div>

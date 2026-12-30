@@ -154,17 +154,32 @@ export function MobileNav() {
               <InstagramWordmark height={29} />
             </Link>
 
-            <Link
-              href="/notifications"
-              aria-label={t.nav.notifications}
-              onClick={() => setActiveDrawer(null)}
-              className="relative w-8 h-8 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
-            >
-              <HeartIcon size={24} />
-              {unreadNotifications > 0 && (
-                <span className="absolute top-1 right-0.5 w-2 h-2 rounded-full bg-[var(--ig-badge-red)] ring-2 ring-[var(--ig-primary-bg)]" />
-              )}
-            </Link>
+            <div className="flex items-center gap-2">
+              <Link
+                href="/notifications"
+                aria-label={t.nav.notifications}
+                onClick={() => setActiveDrawer(null)}
+                className="relative w-8 h-8 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
+              >
+                <HeartIcon size={24} />
+                {unreadNotifications > 0 && (
+                  <span className="absolute top-1 right-0.5 w-2 h-2 rounded-full bg-[var(--ig-badge-red)] ring-2 ring-[var(--ig-primary-bg)]" />
+                )}
+              </Link>
+              <Link
+                href="/direct/inbox"
+                aria-label={t.nav.messages}
+                onClick={() => setActiveDrawer(null)}
+                className="relative w-8 h-8 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
+              >
+                <MessengerIcon size={23} active={isDirect} />
+                {unreadMessages > 0 && (
+                  <span className="absolute -top-0.5 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[var(--ig-badge-red)] text-white text-[10px] font-bold flex items-center justify-center leading-none border border-[var(--ig-primary-bg)]">
+                    {unreadMessages > 9 ? "9+" : unreadMessages}
+                  </span>
+                )}
+              </Link>
+            </div>
           </div>
         </header>
       )}
@@ -218,7 +233,17 @@ export function MobileNav() {
 
       {!isDirect &&
         (isIOS ? (
-          <IOSLiquidGlassNav />
+          <IOSLiquidGlassNav
+            onOpenCreate={() => {
+              if (!user) {
+                router.push("/login");
+                return;
+              }
+              triggerHaptic(8);
+              setActiveDrawer(null);
+              setCreateSheetOpen(true);
+            }}
+          />
         ) : (
           <nav
             aria-label="Mobile navigation"
@@ -242,6 +267,23 @@ export function MobileNav() {
               <SearchIcon size={24} active={isExplore} />
             </Link>
 
+            <button
+              type="button"
+              aria-label={t.nav.create}
+              onClick={() => {
+                if (!user) {
+                  router.push("/login");
+                  return;
+                }
+                triggerHaptic(8);
+                setActiveDrawer(null);
+                setCreateSheetOpen(true);
+              }}
+              className="w-12 h-12 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
+            >
+              <CreateIcon size={24} />
+            </button>
+
             <Link
               href="/reels"
               aria-label={t.nav.reels}
@@ -249,20 +291,6 @@ export function MobileNav() {
               className="w-12 h-12 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
             >
               <ReelsIcon size={24} active={isReels} />
-            </Link>
-
-            <Link
-              href="/direct/inbox"
-              aria-label={t.nav.messages}
-              onClick={() => setActiveDrawer(null)}
-              className="relative w-12 h-12 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
-            >
-              <MessengerIcon size={24} active={isDirect} />
-              {unreadMessages > 0 && (
-                <span className="absolute top-2 right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[var(--ig-badge-red)] text-white text-[10px] font-bold flex items-center justify-center leading-none border border-[var(--ig-primary-bg)]">
-                  {unreadMessages > 9 ? "9+" : unreadMessages}
-                </span>
-              )}
             </Link>
 
             <Link

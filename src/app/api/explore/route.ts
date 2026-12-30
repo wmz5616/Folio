@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
 import { serializePosts } from "@/lib/serializers";
 import { getBidirectionalBlockedIds, handlePrismaRouteError } from "@/lib/security";
+import { publishedPostWhere } from "@/lib/post-visibility";
+import { getUserSensitiveLevel, isSensitiveText } from "@/lib/settings-enforcer";
 import {
   buildUserRankingProfile,
   mmrRerank,
@@ -35,7 +37,7 @@ export async function GET(req: Request) {
     const seed = parsedCursor.seed ?? `e:${currentUserId || "anon"}:${filterKey}:${hourBucket}`;
     const isFirstPage = rawCursor ? (rawCursor.startsWith("r:") ? parsedCursor.offset === 0 : legacyOffset === 0) : true;
 
-    const [blockedSet, followRows, profile] = await Promise.all([
+    const [blockedSet, followRows, profile, sensitiveLevel] = await Promise.all([
       getBidirectionalBlockedIds(currentUserId),
       currentUserId
         ? prisma.follow.findMany({
@@ -44,6 +46,7 @@ export async function GET(req: Request) {
           })
         : Promise.resolve([]),
       buildUserRankingProfile(currentUserId),
+      getUserSensitiveLevel(currentUserId),
     ]);
     const blockedIds = Array.from(blockedSet);
     const followedIds = followRows
@@ -51,15 +54,20 @@ export async function GET(req: Request) {
       .filter((id) => !blockedSet.has(id));
 
     const visibilityFilter: Prisma.PostWhereInput = {
-      ...(blockedIds.length > 0 ? { authorId: { notIn: blockedIds } } : {}),
-      OR: [
-        { author: { isPrivate: false } },
-        ...(currentUserId
-          ? [
-              { authorId: currentUserId },
-              ...(followedIds.length > 0 ? [{ authorId: { in: followedIds } }] : []),
-            ]
-          : []),
+      AND: [
+        publishedPostWhere(),
+        {
+          ...(blockedIds.length > 0 ? { authorId: { notIn: blockedIds } } : {}),
+          OR: [
+            { author: { isPrivate: false } },
+            ...(currentUserId
+              ? [
+                  { authorId: currentUserId },
+                  ...(followedIds.length > 0 ? [{ authorId: { in: followedIds } }] : []),
+                ]
+              : []),
+          ],
+        },
       ],
     };
 
@@ -82,7 +90,7 @@ export async function GET(req: Request) {
       prisma.post.findMany({
         where: candidateWhere,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        take: 160,
+        take: 300,
         select: {
           id: true,
           authorId: true,
@@ -217,12 +225,17 @@ export async function GET(req: Request) {
       currentUserId
     );
 
+    const filteredSerialized =
+      sensitiveLevel === "less"
+        ? serializedPosts.filter((p) => !isSensitiveText(p.caption))
+        : serializedPosts;
+
     const posts = wantDebug
-      ? serializedPosts.map((p, idx) => {
+      ? filteredSerialized.map((p, idx) => {
           const meta = paginated.page[idx]?.meta;
           return meta ? { ...p, rankingMeta: meta } : p;
         })
-      : serializedPosts;
+      : filteredSerialized;
 
     const trendingTags = rawTrendingTags
       .filter((t) => t._count.posts > 0)

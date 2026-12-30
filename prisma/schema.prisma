@@ -13,6 +13,12 @@ enum PostType {
   REEL
 }
 
+enum PostStatus {
+  PUBLISHED
+  DRAFT
+  SCHEDULED
+}
+
 enum MediaType {
   IMAGE
   VIDEO
@@ -40,6 +46,36 @@ enum NotificationType {
 enum FeedbackType {
   NOT_INTERESTED
   SEE_LESS_AUTHOR
+}
+
+enum ReportTargetType {
+  POST
+  REEL
+  COMMENT
+  USER
+}
+
+enum ReportStatus {
+  PENDING
+  REVIEWED
+  RESOLVED
+}
+
+enum SupportTicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+}
+
+enum PostTagRole {
+  TAG
+  COLLABORATOR
+}
+
+enum PostTagStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 model User {
@@ -87,6 +123,10 @@ model User {
   highlights        Highlight[]
   postImpressions   PostImpression[]
   userFeedbacks     UserFeedback[]
+  reports           Report[]
+  supportTickets    SupportTicket[]
+  reposts           Repost[]
+  postTags          PostTag[]
 
   @@index([username])
   @@index([fullName])
@@ -109,17 +149,19 @@ model Follow {
 }
 
 model Post {
-  id              String   @id @default(cuid())
-  authorId        String   @map("author_id")
-  type            PostType @default(POST)
-  caption         String?  @db.Text
+  id              String     @id @default(cuid())
+  authorId        String     @map("author_id")
+  type            PostType   @default(POST)
+  status          PostStatus @default(PUBLISHED)
+  scheduledAt     DateTime?  @map("scheduled_at")
+  caption         String?    @db.Text
   location        String?
-  aspectRatio     String   @default("1:1") @map("aspect_ratio")
-  audioName       String?  @map("audio_name")
-  hideLikeCount   Boolean  @default(false) @map("hide_like_count")
-  disableComments Boolean  @default(false) @map("disable_comments")
-  createdAt       DateTime @default(now()) @map("created_at")
-  updatedAt       DateTime @updatedAt @map("updated_at")
+  aspectRatio     String     @default("1:1") @map("aspect_ratio")
+  audioName       String?    @map("audio_name")
+  hideLikeCount   Boolean    @default(false) @map("hide_like_count")
+  disableComments Boolean    @default(false) @map("disable_comments")
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
 
   author        User           @relation(fields: [authorId], references: [id], onDelete: Cascade)
   media         PostMedia[]
@@ -130,8 +172,12 @@ model Post {
   notifications Notification[]
   sharedIn      Message[]
   impressions   PostImpression[]
+  reposts       Repost[]
+  postTags      PostTag[]
 
   @@index([authorId, createdAt(sort: Desc)])
+  @@index([authorId, status, createdAt(sort: Desc)])
+  @@index([status, scheduledAt])
   @@index([type, createdAt(sort: Desc)])
   @@index([createdAt(sort: Desc)])
   @@map("posts")
@@ -168,6 +214,41 @@ model Like {
   @@unique([userId, postId])
   @@index([postId])
   @@map("likes")
+}
+
+model Repost {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  postId    String   @map("post_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, postId])
+  @@index([postId])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("reposts")
+}
+
+model PostTag {
+  id        String        @id @default(cuid())
+  postId    String        @map("post_id")
+  userId    String        @map("user_id")
+  role      PostTagRole   @default(TAG)
+  status    PostTagStatus @default(PENDING)
+  x         Float?
+  y         Float?
+  createdAt DateTime      @default(now()) @map("created_at")
+  updatedAt DateTime      @updatedAt @map("updated_at")
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId, role])
+  @@index([userId, status, role])
+  @@index([postId, status])
+  @@map("post_tags")
 }
 
 model Comment {
@@ -221,14 +302,16 @@ model Bookmark {
 }
 
 model Story {
-  id         String    @id @default(cuid())
-  authorId   String    @map("author_id")
-  mediaUrl   String    @map("media_url")
-  mediaType  MediaType @default(IMAGE) @map("media_type")
-  caption    String?   @db.Text
-  bgGradient String?   @map("bg_gradient")
-  expiresAt  DateTime  @map("expires_at")
-  createdAt  DateTime  @default(now()) @map("created_at")
+  id               String    @id @default(cuid())
+  authorId         String    @map("author_id")
+  mediaUrl         String    @map("media_url")
+  mediaType        MediaType @default(IMAGE) @map("media_type")
+  caption          String?   @db.Text
+  bgGradient       String?   @map("bg_gradient")
+  overlaysJson     Json?     @map("overlays_json")
+  interactionsJson Json?     @map("interactions_json")
+  expiresAt        DateTime  @map("expires_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
 
   author   User        @relation(fields: [authorId], references: [id], onDelete: Cascade)
   views    StoryView[]
@@ -321,6 +404,8 @@ model Message {
   mediaUrl       String?     @map("media_url")
   sharedPostId   String?     @map("shared_post_id")
   storyId        String?     @map("story_id")
+  replyToId      String?     @map("reply_to_id")
+  reactionsJson  Json?       @map("reactions_json")
   messageType    MessageType @default(TEXT) @map("message_type")
   isLiked        Boolean     @default(false) @map("is_liked")
   createdAt      DateTime    @default(now()) @map("created_at")
@@ -329,8 +414,11 @@ model Message {
   sender       User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
   sharedPost   Post?        @relation(fields: [sharedPostId], references: [id], onDelete: SetNull)
   story        Story?       @relation(fields: [storyId], references: [id], onDelete: SetNull)
+  replyTo      Message?     @relation("MessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies      Message[]    @relation("MessageReplies")
 
   @@index([conversationId, createdAt])
+  @@index([replyToId])
   @@map("messages")
 }
 
@@ -480,4 +568,40 @@ model UserFeedback {
   @@index([userId, postId, type])
   @@index([userId, authorId])
   @@map("user_feedback")
+}
+
+model Report {
+  id         String           @id @default(cuid())
+  reporterId String           @map("reporter_id")
+  targetType ReportTargetType @map("target_type")
+  targetId   String           @map("target_id")
+  reason     String           @db.VarChar(64)
+  details    String?          @db.Text
+  status     ReportStatus     @default(PENDING)
+  createdAt  DateTime         @default(now()) @map("created_at")
+
+  reporter User @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@index([reporterId, createdAt(sort: Desc)])
+  @@index([targetType, targetId])
+  @@index([status, createdAt(sort: Desc)])
+  @@map("reports")
+}
+
+model SupportTicket {
+  id                 String              @id @default(cuid())
+  userId             String              @map("user_id")
+  category           String              @default("BUG") @db.VarChar(32)
+  description        String              @db.Text
+  includeDiagnostics Boolean             @default(true) @map("include_diagnostics")
+  diagnosticsJson    Json?               @map("diagnostics_json")
+  status             SupportTicketStatus @default(OPEN)
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([status, createdAt(sort: Desc)])
+  @@map("support_tickets")
 }
