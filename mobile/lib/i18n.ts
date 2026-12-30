@@ -56,6 +56,13 @@ export interface MobileMessages {
   noNotifications: string;
   noMessages: string;
   noResults: string;
+  tabTop: string;
+  tabAccounts: string;
+  tabReels: string;
+  tabTags: string;
+  tabAudio: string;
+  tabPlaces: string;
+  clearFilter: string;
   editProfile: string;
   changePhoto: string;
   bio: string;
@@ -74,6 +81,9 @@ export interface MobileMessages {
   replyAction: string;
   replyingTo: string;
   seenBy: string;
+  viewersTitle: string;
+  noViewersYet: string;
+  reactionSent: string;
   errorTitle: string;
   successTitle: string;
   permissionTitle: string;
@@ -187,6 +197,13 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     noNotifications: "暂无通知",
     noMessages: "暂无私信会话",
     noResults: "未找到匹配结果",
+    tabTop: "综合",
+    tabAccounts: "账号",
+    tabReels: "Reels",
+    tabTags: "标签",
+    tabAudio: "音频",
+    tabPlaces: "地点",
+    clearFilter: "清除筛选",
     editProfile: "编辑资料",
     changePhoto: "更换头像",
     bio: "个人简介",
@@ -205,6 +222,9 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     replyAction: "回复",
     replyingTo: "正在回复",
     seenBy: "次观看",
+    viewersTitle: "观看者",
+    noViewersYet: "暂时还没有人看过",
+    reactionSent: "已发送反应",
     errorTitle: "出错了",
     successTitle: "已完成",
     permissionTitle: "需要权限",
@@ -316,6 +336,13 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     noNotifications: "尚無通知",
     noMessages: "尚無訊息",
     noResults: "找不到符合的結果",
+    tabTop: "熱門",
+    tabAccounts: "帳號",
+    tabReels: "Reels",
+    tabTags: "標籤",
+    tabAudio: "音訊",
+    tabPlaces: "地標",
+    clearFilter: "清除篩選",
     editProfile: "編輯個人檔案",
     changePhoto: "更換大頭貼照",
     bio: "個人簡介",
@@ -334,6 +361,9 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     replyAction: "回覆",
     replyingTo: "正在回覆",
     seenBy: "次觀看",
+    viewersTitle: "觀看者",
+    noViewersYet: "暫時還沒有人看過",
+    reactionSent: "已傳送反應",
     errorTitle: "發生錯誤",
     successTitle: "已完成",
     permissionTitle: "需要權限",
@@ -445,6 +475,13 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     noNotifications: "No notifications yet",
     noMessages: "No messages yet",
     noResults: "No results found",
+    tabTop: "Top",
+    tabAccounts: "Accounts",
+    tabReels: "Reels",
+    tabTags: "Tags",
+    tabAudio: "Audio",
+    tabPlaces: "Places",
+    clearFilter: "Clear filter",
     editProfile: "Edit profile",
     changePhoto: "Change photo",
     bio: "Bio",
@@ -463,6 +500,9 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     replyAction: "Reply",
     replyingTo: "Replying to",
     seenBy: "views",
+    viewersTitle: "Viewers",
+    noViewersYet: "No viewers yet",
+    reactionSent: "Reaction sent",
     errorTitle: "Error",
     successTitle: "Done",
     permissionTitle: "Permission required",
@@ -574,6 +614,13 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     noNotifications: "お知らせはありません",
     noMessages: "メッセージはありません",
     noResults: "一致する結果がありません",
+    tabTop: "トップ",
+    tabAccounts: "アカウント",
+    tabReels: "Reels",
+    tabTags: "タグ",
+    tabAudio: "音源",
+    tabPlaces: "場所",
+    clearFilter: "解除",
     editProfile: "プロフィールを編集",
     changePhoto: "写真を変更",
     bio: "自己紹介",
@@ -592,6 +639,9 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     replyAction: "返信",
     replyingTo: "返信先",
     seenBy: "回視聴",
+    viewersTitle: "閲覧者",
+    noViewersYet: "まだ閲覧者はいません",
+    reactionSent: "リアクションを送信しました",
     errorTitle: "エラー",
     successTitle: "完了",
     permissionTitle: "アクセス許可が必要です",
@@ -703,6 +753,13 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     noNotifications: "알림이 없습니다",
     noMessages: "메시지가 없습니다",
     noResults: "검색 결과가 없습니다",
+    tabTop: "인기",
+    tabAccounts: "계정",
+    tabReels: "Reels",
+    tabTags: "태그",
+    tabAudio: "오디오",
+    tabPlaces: "장소",
+    clearFilter: "지우기",
     editProfile: "프로필 편집",
     changePhoto: "사진 변경",
     bio: "소개",
@@ -721,6 +778,9 @@ export const MOBILE_MESSAGES: Record<MobileLocale, MobileMessages> = {
     replyAction: "답글 달기",
     replyingTo: "답글 남기는 중",
     seenBy: "회 조회",
+    viewersTitle: "조회한 사람",
+    noViewersYet: "아직 조회한 사람이 없습니다",
+    reactionSent: "반응을 보냈습니다",
     errorTitle: "오류",
     successTitle: "완료",
     permissionTitle: "권한 필요",

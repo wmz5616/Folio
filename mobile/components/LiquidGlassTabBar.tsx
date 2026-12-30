@@ -25,7 +25,7 @@ import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
 import { resolveMediaUrl } from "@/lib/api";
 
-const PILL_ROUTES = ["index", "reels", "messages", "explore", "profile"] as const;
+const PILL_ROUTES = ["index", "explore", "reels", "messages", "profile"] as const;
 type PillRoute = (typeof PILL_ROUTES)[number];
 const PILL_PADDING_H = 6;
 
@@ -75,7 +75,7 @@ function renderTabIcon(name: PillRoute, focused: boolean, color: string) {
 
 /**
  * Centered 5-tab Floating Liquid Glass Capsule Tab Bar
- * Matches Android Instagram order: Home, Reels, Direct/Messages, Search/Explore, Profile.
+ * Tab order: Home, Search/Explore, Reels, Direct/Messages, Profile.
  */
 export function LiquidGlassTabBar({ state, navigation }: BottomTabBarProps) {
   const { theme } = useTheme();

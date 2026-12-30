@@ -42,6 +42,7 @@ export interface UserSettingsData {
   helpRating?: number;
   lastDataExportAt?: string;
   qrTheme?: number;
+  pinnedPostIds?: string[];
   activeNote?: {
     text: string;
     audience: "mutual_followers" | "close_friends";
@@ -142,11 +143,18 @@ export interface PostDTO {
   likeCount: number;
   commentCount: number;
   shareCount?: number;
+  viewCount?: number;
+  isPinned?: boolean;
   isLiked: boolean;
   isBookmarked: boolean;
   previewComments: CommentDTO[];
   likedByPreview?: string[];
   likedByAvatars?: string[];
+  rankingMeta?: {
+    score: number;
+    reasons: string[];
+    breakdown?: Record<string, number>;
+  };
 }
 
 export interface StoryItemDTO {

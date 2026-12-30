@@ -63,6 +63,19 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
   const [confirmDeleteCommentId, setConfirmDeleteCommentId] = useState<string | null>(null);
   const [translatedIds, setTranslatedIds] = useState<Record<string, boolean>>({});
   const [commentToast, setCommentToast] = useState<string | null>(null);
+  const [postPinned, setPostPinned] = useState(false);
+
+  const handleTogglePinPost = async () => {
+    if (!post) return;
+    const res = await fetch(`/api/posts/${post.id}/pin`, { method: "POST" });
+    if (res.ok) {
+      const data = await res.json();
+      const next = Boolean(data.isPinned);
+      setPostPinned(next);
+      bumpFeedVersion();
+      flashCommentToast(next ? t.profile.pinnedToast : t.profile.unpinnedToast);
+    }
+  };
 
   const QUICK_EMOJIS = ["❤️", "🙌", "🔥", "👏", "😢", "😍", "😮", "😂"];
 
@@ -147,6 +160,7 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
     ])
       .then(([postData, commentsData]) => {
         setPost(postData.post || null);
+        setPostPinned(Boolean(postData.post?.isPinned));
         setIsFollowingAuthor(Boolean(postData.post?.author?.isFollowing));
         setIsRequestedAuthor(
           Boolean((postData.post?.author as { isRequested?: boolean } | undefined)?.isRequested)
@@ -542,6 +556,13 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
+                    onClick={handleTogglePinPost}
+                    className="text-[13px] font-semibold text-[var(--ig-primary-text)] px-2 py-1"
+                  >
+                    {postPinned ? t.profile.unpinFromProfile : t.profile.pinToProfile}
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setConfirmAction("edit")}
                     className="text-[13px] font-semibold text-[var(--ig-link-text)] px-2 py-1"
                   >
@@ -851,6 +872,13 @@ export function PostDetailModal({ postId, onClose }: PostDetailModalProps) {
                   <div className="flex items-center gap-2">
                     {user?.id === post.author.id ? (
                       <>
+                        <button
+                          type="button"
+                          onClick={handleTogglePinPost}
+                          className="text-xs font-semibold text-[var(--ig-primary-text)] hover:opacity-75 px-2 py-1"
+                        >
+                          {postPinned ? t.profile.unpinFromProfile : t.profile.pinToProfile}
+                        </button>
                         <button
                           type="button"
                           onClick={() => setConfirmAction("edit")}

@@ -32,9 +32,11 @@ interface ReelMedia {
 
 interface ReelItem {
   id: string;
+  _loopKey?: string;
   caption: string | null;
   likeCount: number;
   commentCount: number;
+  shareCount?: number;
   isLiked: boolean;
   isBookmarked: boolean;
   author: {
@@ -77,8 +79,11 @@ export default function ReelsScreen() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [muted, setMuted] = useState(true);
   const [pausedMap, setPausedMap] = useState<Record<string, boolean>>({});
+  const [progressMap, setProgressMap] = useState<Record<string, number>>({});
   const [failedCovers, setFailedCovers] = useState<Record<string, boolean>>({});
 
+  const basePoolRef = useRef<ReelItem[]>([]);
+  const cycleRef = useRef(0);
   const loadingMoreRef = useRef(false);
   const lastTapRef = useRef(0);
   const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -133,10 +138,14 @@ export default function ReelsScreen() {
         if (cursor) {
           setReels((prev) => {
             const seen = new Set(prev.map((x) => x.id));
-            return [...prev, ...hydrated.filter((x) => !seen.has(x.id))];
+            const fresh = hydrated.filter((x) => !seen.has(x.id));
+            basePoolRef.current = [...basePoolRef.current, ...fresh];
+            return [...prev, ...fresh.map((r) => ({ ...r, _loopKey: `${r.id}::c0` }))];
           });
         } else {
-          setReels(hydrated);
+          cycleRef.current = 0;
+          basePoolRef.current = hydrated;
+          setReels(hydrated.map((r) => ({ ...r, _loopKey: `${r.id}::c0` })));
           void setLocalCache("reels", hydrated);
           if (isRefresh) setFailedCovers({});
         }
@@ -321,7 +330,7 @@ export default function ReelsScreen() {
       decelerationRate="fast"
       disableIntervalMomentum
       showsVerticalScrollIndicator={false}
-      keyExtractor={(r) => r.id}
+      keyExtractor={(r) => r._loopKey || r.id}
       getItemLayout={(_data, index) => ({
         length: H,
         offset: H * index,
@@ -342,6 +351,15 @@ export default function ReelsScreen() {
       onEndReached={() => {
         if (nextCursor && !loadingMoreRef.current) {
           void loadReels(false, nextCursor);
+        } else if (basePoolRef.current.length > 0 && reels.length < 120) {
+          cycleRef.current += 1;
+          const cycle = cycleRef.current;
+          const pool = basePoolRef.current;
+          const rotated = pool.map((_, i) => {
+            const src = pool[(i + cycle) % pool.length];
+            return { ...src, _loopKey: `${src.id}::c${cycle}` };
+          });
+          setReels((prev) => [...prev, ...rotated]);
         }
       }}
       ListFooterComponent={
@@ -388,6 +406,24 @@ export default function ReelsScreen() {
                 isLooping
                 isMuted={muted}
                 shouldPlay={shouldPlay}
+                progressUpdateIntervalMillis={250}
+                onPlaybackStatusUpdate={(status) => {
+                  if (
+                    status.isLoaded &&
+                    typeof status.durationMillis === "number" &&
+                    status.durationMillis > 0
+                  ) {
+                    const ratio = Math.min(
+                      1,
+                      Math.max(0, status.positionMillis / status.durationMillis)
+                    );
+                    setProgressMap((prev) => {
+                      const prevVal = prev[item.id] ?? 0;
+                      if (Math.abs(prevVal - ratio) < 0.015) return prev;
+                      return { ...prev, [item.id]: ratio };
+                    });
+                  }
+                }}
               />
             ) : canRenderCover ? (
               <Image
@@ -436,6 +472,13 @@ export default function ReelsScreen() {
                     />
                   </TouchableOpacity>
                 ) : null}
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => router.push("/(tabs)/create")}
+                  style={styles.muteBtn}
+                >
+                  <Ionicons name="camera-outline" size={18} color="#ffffff" />
+                </TouchableOpacity>
               </View>
             </View>
 
@@ -483,6 +526,7 @@ export default function ReelsScreen() {
               </TouchableOpacity>
               <TouchableOpacity style={styles.iconBtn} onPress={() => router.push("/messages")}>
                 <Ionicons name="paper-plane-outline" size={27} color="#ffffff" />
+                <Text style={styles.countText}>{item.shareCount ?? 0}</Text>
               </TouchableOpacity>
             </View>
 
@@ -538,6 +582,29 @@ export default function ReelsScreen() {
                 </Text>
               ) : null}
             </View>
+
+            {/* Bottom Video Playback Progress Bar */}
+            {isVideo ? (
+              <View
+                pointerEvents="none"
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  bottom: Math.max(82, insets.bottom + 68),
+                  height: 2.5,
+                  backgroundColor: "rgba(255,255,255,0.28)",
+                }}
+              >
+                <View
+                  style={{
+                    height: "100%",
+                    width: `${Math.round((progressMap[item.id] ?? 0) * 100)}%`,
+                    backgroundColor: "#ffffff",
+                  }}
+                />
+              </View>
+            ) : null}
           </TouchableOpacity>
         );
       }}

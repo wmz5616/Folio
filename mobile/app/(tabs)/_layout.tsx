@@ -62,14 +62,7 @@ export default function TabsLayout() {
         name="profile"
         options={{
           title: t.profile,
-          headerRight: () => (
-            <TouchableOpacity
-              onPress={() => router.push("/settings")}
-              style={{ marginRight: 16 }}
-            >
-              <Ionicons name="menu-outline" size={26} color={theme.text} />
-            </TouchableOpacity>
-          ),
+          headerShown: false,
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons name={focused ? "person-circle" : "person-circle-outline"} size={size + 2} color={color} />
           ),

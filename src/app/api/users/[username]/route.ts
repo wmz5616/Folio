@@ -1,14 +1,16 @@
 import { NextResponse } from "next/server";
-import { PostType } from "@prisma/client";
+import { PostType, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
 import { serializePosts, getActiveStoryUserMap } from "@/lib/serializers";
 import { getVisibleNoteForViewer } from "@/lib/notes";
 import {
+  getBidirectionalBlockedIds,
   handlePrismaRouteError,
   isBlockedBetween,
   safeDecodeURIComponent,
 } from "@/lib/security";
+import type { UserSettingsData } from "@/types/instagram";
 
 export async function GET(
   _req: Request,
@@ -58,31 +60,60 @@ export async function GET(
       }
     }
 
-    const [followRow, followReqRow] =
+    const [followRow, followReqRow, blockedSet] = await Promise.all([
       currentUserId && !isSelf
-        ? await Promise.all([
-            prisma.follow.findUnique({
-              where: {
-                followerId_followingId: {
-                  followerId: currentUserId,
-                  followingId: user.id,
-                },
+        ? prisma.follow.findUnique({
+            where: {
+              followerId_followingId: {
+                followerId: currentUserId,
+                followingId: user.id,
               },
-            }),
-            prisma.followRequest.findUnique({
-              where: {
-                requesterId_targetId: {
-                  requesterId: currentUserId,
-                  targetId: user.id,
-                },
+            },
+          })
+        : Promise.resolve(null),
+      currentUserId && !isSelf
+        ? prisma.followRequest.findUnique({
+            where: {
+              requesterId_targetId: {
+                requesterId: currentUserId,
+                targetId: user.id,
               },
-            }),
-          ])
-        : [null, null];
+            },
+          })
+        : Promise.resolve(null),
+      getBidirectionalBlockedIds(currentUserId),
+    ]);
 
     const canViewContent = isSelf || !user.isPrivate || Boolean(followRow);
+    const blockedIds = Array.from(blockedSet);
 
-    const [storyMap, userPostRows, savedRows, myFollowRows, activeNote] = await Promise.all([
+    const myFollowRows = currentUserId
+      ? await prisma.follow.findMany({
+          where: { followerId: currentUserId },
+          select: { followingId: true },
+        })
+      : [];
+    const viewerFollowingIds = myFollowRows
+      .map((f) => f.followingId)
+      .filter((id) => !blockedSet.has(id));
+
+    const taggedWhere: Prisma.PostWhereInput = {
+      ...(blockedIds.length > 0 ? { authorId: { notIn: blockedIds } } : {}),
+      caption: { contains: `@${user.username}` },
+      OR: [
+        { author: { isPrivate: false } },
+        ...(currentUserId
+          ? [
+              { authorId: currentUserId },
+              ...(viewerFollowingIds.length > 0
+                ? [{ authorId: { in: viewerFollowingIds } }]
+                : []),
+            ]
+          : []),
+      ],
+    };
+
+    const [storyMap, userPostRows, savedRows, taggedRows, activeNote] = await Promise.all([
       canViewContent
         ? getActiveStoryUserMap([user.id], currentUserId)
         : Promise.resolve(new Map<string, { hasActive: boolean; hasUnread: boolean }>()),
@@ -100,10 +131,12 @@ export async function GET(
             select: { postId: true },
           })
         : Promise.resolve([]),
-      currentUserId && !isSelf
-        ? prisma.follow.findMany({
-            where: { followerId: currentUserId },
-            select: { followingId: true },
+      canViewContent
+        ? prisma.post.findMany({
+            where: taggedWhere,
+            orderBy: { createdAt: "desc" },
+            take: 60,
+            select: { id: true, caption: true },
           })
         : Promise.resolve([]),
       canViewContent
@@ -130,15 +163,40 @@ export async function GET(
       mutualFollowers = mutualRows.map((m) => m.follower);
     }
 
-    const allPostIds = userPostRows.map((p) => p.id);
+    // Apply pinned posts ordering (up to 3 pinned posts from settingsJson)
+    const userSettings = ((user.settingsJson as UserSettingsData | null) || {}) as UserSettingsData;
+    const pinnedIds = Array.isArray(userSettings.pinnedPostIds)
+      ? userSettings.pinnedPostIds.filter((id): id is string => typeof id === "string")
+      : [];
+    const pinnedSet = new Set(pinnedIds);
+
+    const existingPostIdSet = new Set(userPostRows.map((p) => p.id));
+    const orderedPinnedIds = pinnedIds.filter((id) => existingPostIdSet.has(id));
+    const nonPinnedIds = userPostRows
+      .filter((p) => !pinnedSet.has(p.id))
+      .map((p) => p.id);
+    const allPostIds = [...orderedPinnedIds, ...nonPinnedIds];
+
     const reelIds = userPostRows.filter((p) => p.type === PostType.REEL).map((p) => p.id);
     const savedIds = savedRows.map((s) => s.postId);
 
-    const [posts, reels, saved] = await Promise.all([
+    // Ensure exact @username token match (avoid @anna matching @annabelle)
+    const escapedUsername = user.username.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const mentionRegex = new RegExp(`@${escapedUsername}(?![a-zA-Z0-9._])`, "i");
+    const taggedIds = taggedRows
+      .filter((r) => r.caption && mentionRegex.test(r.caption))
+      .map((r) => r.id);
+
+    const [rawPosts, reels, saved, tagged] = await Promise.all([
       serializePosts(allPostIds, currentUserId),
       serializePosts(reelIds, currentUserId),
       isSelf ? serializePosts(savedIds, currentUserId) : Promise.resolve([]),
+      serializePosts(taggedIds, currentUserId),
     ]);
+
+    const posts = rawPosts.map((p) =>
+      pinnedSet.has(p.id) ? { ...p, isPinned: true } : p
+    );
 
     const storyInfo = storyMap.get(user.id);
 
@@ -167,6 +225,7 @@ export async function GET(
       posts,
       reels,
       saved,
+      tagged,
     });
   } catch (err) {
     return handlePrismaRouteError(err, "Failed to load profile");

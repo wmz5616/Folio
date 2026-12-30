@@ -10,6 +10,7 @@ import {
   isSafeMediaUrl,
   readJsonBody,
 } from "@/lib/security";
+import { buildUserRankingProfile, scoreStoryGroup } from "@/lib/ranking";
 import type { StoryGroupDTO, UserSettingsData } from "@/types/instagram";
 
 const createStorySchema = z.object({
@@ -122,9 +123,30 @@ export async function GET() {
       });
     }
 
+    const profile = await buildUserRankingProfile(currentUserId);
+    const nowMs = now.getTime();
+    const scoreByUser = new Map<string, number>();
+    for (const g of groupMap.values()) {
+      const latest = g.stories[g.stories.length - 1]?.createdAt;
+      const meta = scoreStoryGroup(
+        {
+          userId: g.user.id,
+          hasUnread: g.hasUnread,
+          isCloseFriend: profile.closeFriendIds.has(g.user.id),
+          latestCreatedAt: latest,
+          storyCount: g.stories.length,
+        },
+        profile,
+        { now: nowMs }
+      );
+      scoreByUser.set(g.user.id, meta.score);
+    }
+
     const groups = Array.from(groupMap.values()).sort((a, b) => {
       if (currentUserId && a.user.id === currentUserId) return -1;
       if (currentUserId && b.user.id === currentUserId) return 1;
+      const diff = (scoreByUser.get(b.user.id) ?? 0) - (scoreByUser.get(a.user.id) ?? 0);
+      if (diff !== 0) return diff;
       if (a.hasUnread !== b.hasUnread) return a.hasUnread ? -1 : 1;
       return 0;
     });

@@ -117,6 +117,20 @@ export async function serializePosts(
   const authorIds = Array.from(new Set(posts.map((p) => p.authorId)));
   const storyMap = await getActiveStoryUserMap(authorIds, currentUserId);
 
+  const viewCountMap = new Map<string, number>();
+  try {
+    const groupedViews = await prisma.postImpression.groupBy({
+      by: ["postId"],
+      where: { postId: { in: postIds } },
+      _sum: { seenCount: true },
+    });
+    for (const g of groupedViews) {
+      viewCountMap.set(g.postId, g._sum.seenCount ?? 0);
+    }
+  } catch {
+    // gracefully ignore if post_impressions table is unavailable
+  }
+
   let likedPostSet = new Set<string>();
   let bookmarkedPostSet = new Set<string>();
   let followingSet = new Set<string>();
@@ -214,6 +228,7 @@ export async function serializePosts(
       likeCount: post._count.likes,
       commentCount: post._count.comments,
       shareCount: post._count.sharedIn,
+      viewCount: viewCountMap.get(post.id) ?? 0,
       isLiked: likedPostSet.has(post.id),
       isBookmarked: bookmarkedPostSet.has(post.id),
       previewComments,

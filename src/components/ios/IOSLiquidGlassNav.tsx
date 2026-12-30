@@ -14,8 +14,8 @@ import {
 import { UserAvatar } from "@/components/common/UserAvatar";
 
 /**
- * Floating Liquid Glass 5-Tab Bar matching latest Android Instagram tab order:
- * Home | Reels | Direct | Search/Explore | Profile
+ * Floating Liquid Glass 5-Tab Bar:
+ * Home | Search/Explore | Reels | Direct | Profile
  */
 export function IOSLiquidGlassNav() {
   const pathname = usePathname();
@@ -48,11 +48,11 @@ export function IOSLiquidGlassNav() {
 
   const activeTabIndex = isHome
     ? 0
-    : isReels
-    ? 1
-    : isDirect
-    ? 2
     : isExplore
+    ? 1
+    : isReels
+    ? 2
+    : isDirect
     ? 3
     : isProfile
     ? 4
@@ -96,7 +96,7 @@ export function IOSLiquidGlassNav() {
     };
   }, [isReels]);
 
-  const tabHrefs = ["/", "/reels", "/direct/inbox", "/explore", profileHref];
+  const tabHrefs = ["/", "/explore", "/reels", "/direct/inbox", profileHref];
   const displayLensIndex =
     scrubIndex !== null
       ? scrubIndex
@@ -167,7 +167,7 @@ export function IOSLiquidGlassNav() {
         }}
       >
         <div className="w-full max-w-[360px] flex items-center justify-center">
-          {/* Single Centered 5-Tab Floating Liquid Glass Pill (Home | Reels | Direct | Search | Profile) */}
+          {/* Single Centered 5-Tab Floating Liquid Glass Pill (Home | Search | Reels | Direct | Profile) */}
           <nav
             ref={pillRef}
             aria-label="Mobile navigation"
@@ -240,9 +240,9 @@ export function IOSLiquidGlassNav() {
             </Link>
 
             <Link
-              href="/reels"
+              href="/explore"
               prefetch={true}
-              aria-label={t.nav.reels}
+              aria-label={t.nav.search}
               onClick={() => {
                 setPendingTabIndex(1);
                 triggerHaptic(6);
@@ -250,13 +250,13 @@ export function IOSLiquidGlassNav() {
               }}
               className={`relative z-10 h-full flex items-center justify-center ${iconToneClass} active:scale-90 transition-transform duration-150`}
             >
-              <ReelsIcon size={24} active={displayLensIndex === 1} />
+              <SearchIcon size={24} active={displayLensIndex === 1} />
             </Link>
 
             <Link
-              href="/direct/inbox"
+              href="/reels"
               prefetch={true}
-              aria-label={t.nav.messages}
+              aria-label={t.nav.reels}
               onClick={() => {
                 setPendingTabIndex(2);
                 triggerHaptic(6);
@@ -264,20 +264,13 @@ export function IOSLiquidGlassNav() {
               }}
               className={`relative z-10 h-full flex items-center justify-center ${iconToneClass} active:scale-90 transition-transform duration-150`}
             >
-              <span className="relative flex items-center justify-center">
-                <MessengerIcon size={24} active={displayLensIndex === 2} />
-                {unreadMessages > 0 && (
-                  <span className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full bg-[var(--ig-badge-red)] text-white text-[10px] font-bold flex items-center justify-center leading-none shadow-sm">
-                    {unreadMessages > 9 ? "9+" : unreadMessages}
-                  </span>
-                )}
-              </span>
+              <ReelsIcon size={24} active={displayLensIndex === 2} />
             </Link>
 
             <Link
-              href="/explore"
+              href="/direct/inbox"
               prefetch={true}
-              aria-label={t.nav.search}
+              aria-label={t.nav.messages}
               onClick={() => {
                 setPendingTabIndex(3);
                 triggerHaptic(6);
@@ -285,7 +278,14 @@ export function IOSLiquidGlassNav() {
               }}
               className={`relative z-10 h-full flex items-center justify-center ${iconToneClass} active:scale-90 transition-transform duration-150`}
             >
-              <SearchIcon size={24} active={displayLensIndex === 3} />
+              <span className="relative flex items-center justify-center">
+                <MessengerIcon size={24} active={displayLensIndex === 3} />
+                {unreadMessages > 0 && (
+                  <span className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full bg-[var(--ig-badge-red)] text-white text-[10px] font-bold flex items-center justify-center leading-none shadow-sm">
+                    {unreadMessages > 9 ? "9+" : unreadMessages}
+                  </span>
+                )}
+              </span>
             </Link>
 
             <Link

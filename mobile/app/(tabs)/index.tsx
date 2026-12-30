@@ -53,6 +53,7 @@ interface PostItem {
   createdAt?: string;
   likeCount: number;
   commentCount: number;
+  shareCount?: number;
   isLiked: boolean;
   isBookmarked: boolean;
   author: {
@@ -73,6 +74,7 @@ interface PostItem {
 
 function getMediaHeight(screenW: number, aspectRatio?: string | null): number {
   if (aspectRatio === "4:5") return Math.round(screenW * 1.25);
+  if (aspectRatio === "9:16") return Math.round(screenW * (16 / 9));
   if (aspectRatio === "16:9") return Math.round(screenW * 0.5625);
   return screenW;
 }
@@ -607,6 +609,14 @@ function FeedPostRow({
         </Animated.View>
 
         {mediaList.length > 1 && (
+          <View style={styles.counterBadge}>
+            <Text style={styles.counterBadgeText}>
+              {slideIdx + 1}/{mediaList.length}
+            </Text>
+          </View>
+        )}
+
+        {mediaList.length > 1 && (
           <View style={styles.dots}>
             {mediaList.map((m, i) => (
               <View
@@ -623,19 +633,37 @@ function FeedPostRow({
 
       <View style={styles.actions}>
         <View style={styles.leftActions}>
-          <TouchableOpacity onPress={() => onToggleLike(item.id)}>
+          <TouchableOpacity
+            style={styles.actionItem}
+            onPress={() => onToggleLike(item.id)}
+          >
             <HeartIcon
               size={25}
               color={theme.text}
               active={item.isLiked}
               red={item.isLiked}
             />
+            <Text style={[styles.actionCount, { color: theme.text }]}>
+              {item.likeCount}
+            </Text>
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => router.push(`/post/${item.id}`)}>
+          <TouchableOpacity
+            style={styles.actionItem}
+            onPress={() => router.push(`/post/${item.id}`)}
+          >
             <CommentIcon size={24} color={theme.text} />
+            <Text style={[styles.actionCount, { color: theme.text }]}>
+              {item.commentCount}
+            </Text>
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => onOpenShare(item)}>
+          <TouchableOpacity
+            style={styles.actionItem}
+            onPress={() => onOpenShare(item)}
+          >
             <ShareIcon size={24} color={theme.text} />
+            <Text style={[styles.actionCount, { color: theme.text }]}>
+              {item.shareCount ?? 0}
+            </Text>
           </TouchableOpacity>
         </View>
         <TouchableOpacity onPress={() => onToggleBookmark(item.id)}>
@@ -665,6 +693,14 @@ function FeedPostRow({
             </Text>
           </TouchableOpacity>
         ) : null}
+        <TouchableOpacity
+          onPress={() => router.push(`/post/${item.id}`)}
+          hitSlop={{ top: 4, bottom: 4, left: 0, right: 8 }}
+        >
+          <Text style={{ color: theme.secondaryText, fontSize: 13 }}>
+            {t.addComment}
+          </Text>
+        </TouchableOpacity>
       </View>
     </View>
   );
@@ -791,17 +827,17 @@ export default function HomeFeedScreen() {
   );
 
   const toggleLike = async (postId: string, forceLike = false) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => { });
     const snapshot = posts.find((p) => p.id === postId);
     if (!snapshot || (forceLike && snapshot.isLiked)) return;
     setPosts((prev) =>
       prev.map((p) =>
         p.id === postId
           ? {
-              ...p,
-              isLiked: !p.isLiked,
-              likeCount: Math.max(0, p.likeCount + (p.isLiked ? -1 : 1)),
-            }
+            ...p,
+            isLiked: !p.isLiked,
+            likeCount: Math.max(0, p.likeCount + (p.isLiked ? -1 : 1)),
+          }
           : p
       )
     );
@@ -818,7 +854,7 @@ export default function HomeFeedScreen() {
   };
 
   const toggleBookmark = async (postId: string) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => { });
     const snapshot = posts.find((p) => p.id === postId);
     if (!snapshot) return;
     setPosts((prev) =>
@@ -835,7 +871,7 @@ export default function HomeFeedScreen() {
   };
 
   const toggleFollow = async (username: string) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => { });
     const res = await apiFetch<{ isFollowing?: boolean; isRequested?: boolean }>(
       `/api/users/${encodeURIComponent(username)}/follow`,
       { method: "POST" }
@@ -845,13 +881,13 @@ export default function HomeFeedScreen() {
         prev.map((p) =>
           p.author.username === username
             ? {
-                ...p,
-                author: {
-                  ...p.author,
-                  isFollowing: Boolean(res.data.isFollowing),
-                  isRequested: Boolean(res.data.isRequested),
-                },
-              }
+              ...p,
+              author: {
+                ...p.author,
+                isFollowing: Boolean(res.data.isFollowing),
+                isRequested: Boolean(res.data.isRequested),
+              },
+            }
             : p
         )
       );
@@ -859,7 +895,7 @@ export default function HomeFeedScreen() {
   };
 
   const handleSelectCreateMode = (mode: "post" | "reels" | "story" | "live") => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => { });
     setCreateSheetOpen(false);
     router.push(`/(tabs)/create?mode=${mode}`);
   };
@@ -876,7 +912,7 @@ export default function HomeFeedScreen() {
             method: "DELETE",
           });
           if (res.ok) {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => { });
             setPosts((prev) => prev.filter((p) => p.id !== post.id));
           } else {
             Alert.alert(t.errorTitle, res.data.error || t.actionFailed);
@@ -917,11 +953,11 @@ export default function HomeFeedScreen() {
     label: string;
     renderIcon: () => React.ReactNode;
   }> = [
-    { mode: "post", label: t.postTab, renderIcon: () => <SmallSvgIcon name="grid" size={20} color={theme.text} /> },
-    { mode: "reels", label: t.reels, renderIcon: () => <ReelsIcon size={20} color={theme.text} /> },
-    { mode: "story", label: t.story, renderIcon: () => <CreateIcon size={20} color={theme.text} /> },
-    { mode: "live", label: t.live, renderIcon: () => <SmallSvgIcon name="live" size={20} color={theme.text} /> },
-  ];
+      { mode: "post", label: t.postTab, renderIcon: () => <SmallSvgIcon name="grid" size={20} color={theme.text} /> },
+      { mode: "reels", label: t.reels, renderIcon: () => <ReelsIcon size={20} color={theme.text} /> },
+      { mode: "story", label: t.story, renderIcon: () => <CreateIcon size={20} color={theme.text} /> },
+      { mode: "live", label: t.live, renderIcon: () => <SmallSvgIcon name="live" size={20} color={theme.text} /> },
+    ];
 
   return (
     <View style={[styles.screen, { backgroundColor: theme.bg }]}>
@@ -938,7 +974,7 @@ export default function HomeFeedScreen() {
         <TouchableOpacity
           style={styles.topHeaderBtn}
           onPress={() => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => { });
             setCreateSheetOpen(true);
           }}
           accessibilityLabel={t.create}
@@ -1452,10 +1488,26 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   heartOverlay: { position: "absolute", inset: 0, justifyContent: "center", alignItems: "center" },
+  counterBadge: {
+    position: "absolute",
+    top: 12,
+    right: 12,
+    backgroundColor: "rgba(0,0,0,0.68)",
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  counterBadgeText: {
+    color: "#ffffff",
+    fontSize: 12,
+    fontWeight: "600",
+  },
   dots: { position: "absolute", bottom: 10, left: 0, right: 0, flexDirection: "row", justifyContent: "center", gap: 5 },
   dot: { width: 6, height: 6, borderRadius: 3 },
   actions: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 14, paddingTop: 10 },
   leftActions: { flexDirection: "row", gap: 16, alignItems: "center" },
+  actionItem: { flexDirection: "row", alignItems: "center", gap: 5 },
+  actionCount: { fontSize: 14, fontWeight: "600" },
   meta: { paddingHorizontal: 14, paddingTop: 8, gap: 4 },
   likes: { fontWeight: "600", fontSize: 14 },
   caption: { fontSize: 14, lineHeight: 20 },

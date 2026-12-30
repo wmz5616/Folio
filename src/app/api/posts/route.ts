@@ -12,6 +12,15 @@ import {
   getBidirectionalBlockedIds,
   handlePrismaRouteError,
 } from "@/lib/security";
+import {
+  buildUserRankingProfile,
+  mmrRerank,
+  parseRankCursor,
+  rankPaginate,
+  scoreFeedCandidate,
+} from "@/lib/ranking";
+import type { RankingDebugMeta } from "@/lib/ranking";
+import type { PostDTO } from "@/types/instagram";
 
 const createPostSchema = z.object({
   type: z.enum(["POST", "CAROUSEL", "REEL"]).optional(),
@@ -55,8 +64,10 @@ const createPostSchema = z.object({
 export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
-    const mode = searchParams.get("mode") || "feed"; // "feed" | "following" | "all"
+    const mode = searchParams.get("mode") || "feed"; // "feed" | "for_you" | "following" | "all"
     const cursor = searchParams.get("cursor");
+    const wantDebug =
+      process.env.NODE_ENV === "development" && searchParams.get("debug") === "1";
     const parsedLimit = Number(searchParams.get("limit"));
     const limit = Number.isFinite(parsedLimit) && parsedLimit > 0
       ? Math.min(30, Math.max(1, Math.floor(parsedLimit)))
@@ -90,6 +101,8 @@ export async function GET(req: Request) {
       andClauses.push({ authorId: { notIn: blockedArr } });
     }
 
+    const isRankedMode = mode === "for_you" || mode === "all" || mode === "feed";
+
     if ((mode === "following" || mode === "feed") && currentUserId) {
       if (mode === "following" || followedIds.length > 0) {
         andClauses.push({ authorId: { in: [currentUserId, ...followedIds] } });
@@ -98,32 +111,121 @@ export async function GET(req: Request) {
 
     const where: Prisma.PostWhereInput = { AND: andClauses };
 
-    let rows: Array<{ id: string }>;
-    try {
-      rows = await prisma.post.findMany({
-        where,
-        take: limit + 1,
-        ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
-        orderBy: { createdAt: "desc" },
-        select: { id: true },
-      });
-    } catch (e) {
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2025") {
-        return NextResponse.json({ posts: [], nextCursor: null });
+    if (!isRankedMode) {
+      // Strictly chronological mode ("following")
+      let rows: Array<{ id: string }>;
+      try {
+        rows = await prisma.post.findMany({
+          where,
+          take: limit + 1,
+          ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
+          orderBy: { createdAt: "desc" },
+          select: { id: true },
+        });
+      } catch (e) {
+        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2025") {
+          return NextResponse.json({ posts: [], nextCursor: null });
+        }
+        throw e;
       }
-      throw e;
+
+      const hasMore = rows.length > limit;
+      const pageRows = hasMore ? rows.slice(0, limit) : rows;
+      const posts = await serializePosts(
+        pageRows.map((r) => r.id),
+        currentUserId
+      );
+
+      return NextResponse.json({
+        posts,
+        nextCursor: hasMore ? pageRows[pageRows.length - 1]?.id : null,
+      });
     }
 
-    const hasMore = rows.length > limit;
-    const pageRows = hasMore ? rows.slice(0, limit) : rows;
-    const posts = await serializePosts(
-      pageRows.map((r) => r.id),
-      currentUserId
-    );
+    // Ranked multi-stage pipeline: bounded recall -> affinity/scoring -> MMR rerank -> stable cursor paginate
+    const parsedCursor = parseRankCursor(cursor);
+    const hourBucket = Math.floor(Date.now() / 3_600_000);
+    const seed = parsedCursor.seed ?? `f:${currentUserId || "anon"}:${hourBucket}`;
+
+    const [profile, candidates] = await Promise.all([
+      buildUserRankingProfile(currentUserId),
+      prisma.post.findMany({
+        where,
+        take: 160,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: {
+          id: true,
+          authorId: true,
+          type: true,
+          createdAt: true,
+          author: { select: { isVerified: true } },
+          _count: {
+            select: {
+              likes: true,
+              comments: true,
+              bookmarks: true,
+              sharedIn: true,
+            },
+          },
+          hashtags: {
+            select: { hashtag: { select: { name: true } } },
+          },
+        },
+      }),
+    ]);
+
+    const nowMs = Date.now();
+    const filtered = candidates.filter((c) => !profile.negativePostIds.has(c.id));
+
+    const scored = filtered.map((c) => {
+      const tags = c.hashtags.map((h) => h.hashtag.name.toLowerCase());
+      const meta = scoreFeedCandidate(
+        {
+          id: c.id,
+          authorId: c.authorId,
+          type: c.type,
+          createdAt: c.createdAt,
+          isVerified: c.author.isVerified,
+          counts: {
+            likes: c._count.likes,
+            comments: c._count.comments,
+            bookmarks: c._count.bookmarks,
+            shares: c._count.sharedIn,
+          },
+          hashtags: tags,
+        },
+        profile,
+        { now: nowMs, seed }
+      );
+      return {
+        item: { id: c.id, authorId: c.authorId, tags },
+        meta,
+      };
+    });
+
+    const reranked = mmrRerank(scored, {
+      lambda: 0.72,
+      authorRepeatPenalty: 0.45,
+      maxPerAuthorWindow: 1,
+      windowSize: 3,
+      getAuthorId: (x) => x.authorId,
+      getTags: (x) => new Set(x.tags),
+    });
+
+    const paginated = rankPaginate(reranked, cursor, limit, seed);
+    const pageIds = paginated.page.map((entry) => entry.item.id);
+    const serializedPosts = await serializePosts(pageIds, currentUserId);
+
+    const posts: PostDTO[] = wantDebug
+      ? serializedPosts.map((p, idx) => {
+          const meta: RankingDebugMeta | undefined = paginated.page[idx]?.meta;
+          return meta ? { ...p, rankingMeta: meta } : p;
+        })
+      : serializedPosts;
 
     return NextResponse.json({
       posts,
-      nextCursor: hasMore ? pageRows[pageRows.length - 1]?.id : null,
+      nextCursor: paginated.nextCursor,
     });
   } catch (err) {
     return handlePrismaRouteError(err, "Failed to load posts");

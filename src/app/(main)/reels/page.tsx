@@ -21,16 +21,19 @@ import {
   VerifiedBadgeIcon,
 } from "@/components/icons/InstagramIcons";
 import { formatCount } from "@/lib/format";
+import { recordImpression } from "@/lib/telemetry-client";
 import type { PostDTO } from "@/types/instagram";
 
 function ReelItem({
   reel,
   muted,
   onToggleMute,
+  onNotInterested,
 }: {
   reel: PostDTO;
   muted: boolean;
   onToggleMute: () => void;
+  onNotInterested?: (reel: PostDTO) => void;
 }) {
   const router = useRouter();
   const { user, isIOS, openPostModal, openShareModal, t, locale } = useApp();
@@ -54,6 +57,10 @@ function ReelItem({
 
   const [paused, setPaused] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [isSeeking, setIsSeeking] = useState(false);
+  const progressBarRef = useRef<HTMLDivElement>(null);
   const [isLiked, setIsLiked] = useState(reel.isLiked);
   const [likeCount, setLikeCount] = useState(reel.likeCount);
   const [isBookmarked, setIsBookmarked] = useState(reel.isBookmarked);
@@ -97,34 +104,121 @@ function ReelItem({
 
   const media = reel.media[0];
   const isLandscape = Boolean(media && media.width > media.height);
+  const isVideo = media?.mediaType === "VIDEO";
+  const isAuthor = user?.id === reel.author.id;
+
+  const visibleSinceRef = useRef<number | null>(null);
+  const totalDwellRef = useRef(0);
+  const maxWatchRatioRef = useRef(0);
+  const isActiveRef = useRef(false);
+
+  useEffect(() => {
+    totalDwellRef.current = 0;
+    visibleSinceRef.current = null;
+    maxWatchRatioRef.current = 0;
+    isActiveRef.current = false;
+  }, [reel.id]);
 
   useEffect(() => {
     const el = containerRef.current;
-    const vid = videoRef.current;
-    if (!el || !vid) return;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+
+    const updateWatchMetrics = () => {
+      const vid = videoRef.current;
+      if (isVideo && vid && vid.duration > 0 && Number.isFinite(vid.duration)) {
+        const ratio = Math.min(1, Math.max(0, vid.currentTime / vid.duration));
+        maxWatchRatioRef.current = Math.max(maxWatchRatioRef.current, ratio);
+      } else if (!isVideo) {
+        const estimated = Math.min(1, Math.max(0, totalDwellRef.current / 5000));
+        maxWatchRatioRef.current = Math.max(maxWatchRatioRef.current, estimated);
+      }
+    };
+
+    const flushTelemetry = () => {
+      if (visibleSinceRef.current !== null) {
+        totalDwellRef.current += performance.now() - visibleSinceRef.current;
+        visibleSinceRef.current = null;
+      }
+      updateWatchMetrics();
+      const dwellMs = Math.round(totalDwellRef.current);
+      const watchRatio = Math.min(1, Math.max(0, maxWatchRatioRef.current));
+      const completed = watchRatio >= 0.85;
+      if (dwellMs >= 300 || watchRatio > 0) {
+        recordImpression({
+          postId: reel.id,
+          source: "reels",
+          dwellMs,
+          watchRatio,
+          completed,
+        });
+      }
+    };
 
     const observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
+          const vid = videoRef.current;
           if (entry.isIntersecting && entry.intersectionRatio > 0.65) {
-            vid.play().catch(() => { });
-            setPaused(false);
+            isActiveRef.current = true;
+            if (document.visibilityState === "visible" && visibleSinceRef.current === null) {
+              visibleSinceRef.current = performance.now();
+            }
+            if (vid) {
+              vid.play().catch(() => { });
+              setPaused(false);
+            }
           } else {
+            isActiveRef.current = false;
             if (tapTimerRef.current) {
               clearTimeout(tapTimerRef.current);
               tapTimerRef.current = null;
             }
             lastCleanTapRef.current = null;
-            vid.pause();
+            if (vid) {
+              vid.pause();
+            }
+            flushTelemetry();
           }
         });
       },
       { threshold: [0.65] }
     );
 
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        flushTelemetry();
+      } else if (isActiveRef.current && visibleSinceRef.current === null) {
+        visibleSinceRef.current = performance.now();
+      }
+    };
+
     observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      observer.disconnect();
+      flushTelemetry();
+    };
+  }, [reel.id, isVideo]);
+
+  const formatVideoTime = (sec: number) => {
+    if (!Number.isFinite(sec) || sec < 0) return "0:00";
+    const total = Math.floor(sec);
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return `${m}:${s < 10 ? "0" : ""}${s}`;
+  };
+
+  const seekToClientX = (clientX: number) => {
+    const bar = progressBarRef.current;
+    const vid = videoRef.current;
+    if (!bar || !vid || !duration || !Number.isFinite(duration)) return;
+    const rect = bar.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / Math.max(1, rect.width)));
+    const nextTime = ratio * duration;
+    vid.currentTime = nextTime;
+    setCurrentTime(nextTime);
+  };
 
   const togglePlay = () => {
     const vid = videoRef.current;
@@ -427,12 +521,30 @@ function ReelItem({
               loop
               playsInline
               preload="metadata"
+              onLoadedMetadata={(e) => {
+                const d = e.currentTarget.duration;
+                if (Number.isFinite(d) && d > 0) setDuration(d);
+              }}
               onLoadedData={() => setVideoReady(true)}
               onPlaying={() => setVideoReady(true)}
               onTimeUpdate={(e) => {
-                if (!videoReady && e.currentTarget.readyState >= 2) {
+                const v = e.currentTarget;
+                if (!videoReady && v.readyState >= 2) {
                   setVideoReady(true);
                 }
+                if (v.duration > 0 && Number.isFinite(v.duration)) {
+                  if (!isSeeking) {
+                    setDuration(v.duration);
+                    setCurrentTime(v.currentTime);
+                  }
+                  const ratio = Math.min(1, Math.max(0, v.currentTime / v.duration));
+                  if (ratio > maxWatchRatioRef.current) {
+                    maxWatchRatioRef.current = ratio;
+                  }
+                }
+              }}
+              onEnded={() => {
+                maxWatchRatioRef.current = 1;
               }}
               onTouchStart={handleMediaTouchStart}
               onTouchMove={handleMediaTouchMove}
@@ -491,10 +603,69 @@ function ReelItem({
               type="button"
               onClick={onToggleMute}
               aria-label={muted ? "Unmute" : "Mute"}
-              className="absolute top-[calc(16px+env(safe-area-inset-top,0px))] right-4 md:top-auto md:bottom-3.5 md:right-3.5 z-10 w-8 h-8 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-black/80"
+              className="absolute top-[calc(58px+env(safe-area-inset-top,0px))] right-4 md:top-auto md:bottom-4 md:right-3.5 z-10 w-8 h-8 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-black/80"
             >
               {muted ? <AudioOffIcon size={14} /> : <AudioOnIcon size={14} />}
             </button>
+          )}
+
+          {/* Interactive Video Playback Progress Bar */}
+          {media?.mediaType === "VIDEO" && (
+            <div
+              ref={progressBarRef}
+              onClick={(e) => {
+                e.stopPropagation();
+                seekToClientX(e.clientX);
+              }}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                setIsSeeking(true);
+                seekToClientX(e.clientX);
+              }}
+              onPointerMove={(e) => {
+                if (!isSeeking) return;
+                e.stopPropagation();
+                seekToClientX(e.clientX);
+              }}
+              onPointerUp={(e) => {
+                if (!isSeeking) return;
+                e.stopPropagation();
+                setIsSeeking(false);
+              }}
+              onPointerCancel={() => setIsSeeking(false)}
+              className={`group/prog absolute left-0 right-0 z-[15] h-6 flex items-end cursor-pointer touch-none ${
+                isIOS
+                  ? "bottom-[calc(70px+env(safe-area-inset-bottom,0px))] md:bottom-0"
+                  : "bottom-0"
+              }`}
+            >
+              {isSeeking && duration > 0 && (
+                <div className="absolute -top-7 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-black/75 text-white text-[11px] font-semibold tabular-nums pointer-events-none">
+                  {formatVideoTime(currentTime)} / {formatVideoTime(duration)}
+                </div>
+              )}
+              <div
+                className={`w-full bg-white/30 transition-[height] duration-150 ${
+                  isSeeking ? "h-[4px]" : "h-[2px] group-hover/prog:h-[4px]"
+                }`}
+              >
+                <div
+                  className="h-full bg-white relative"
+                  style={{
+                    width: `${
+                      duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
+                    }%`,
+                  }}
+                >
+                  <span
+                    className={`absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 w-2.5 h-2.5 rounded-full bg-white shadow transition-opacity ${
+                      isSeeking ? "opacity-100" : "opacity-0 group-hover/prog:opacity-100"
+                    }`}
+                  />
+                </div>
+              </div>
+            </div>
           )}
 
           {/* Official Mobile / Tablet Bottom-Left Info Overlay */}
@@ -729,6 +900,22 @@ function ReelItem({
             >
               {t.feed.report}
             </button>
+            {!isAuthor && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  if (!user) {
+                    router.push("/login");
+                    return;
+                  }
+                  onNotInterested?.(reel);
+                }}
+                className="w-full h-[50px] text-[15px] hover:bg-[var(--ig-hover-bg)]"
+              >
+                {t.feed.notInterested}
+              </button>
+            )}
             <button
               type="button"
               onClick={async () => {
@@ -830,13 +1017,17 @@ function ReelItem({
 }
 
 export default function ReelsPage() {
-  const { isIOS, feedVersion, t } = useApp();
-  const [reels, setReels] = useState<PostDTO[]>([]);
+  const { isIOS, feedVersion, openCreateModal, t } = useApp();
+  const [reelEntries, setReelEntries] = useState<Array<{ key: string; reel: PostDTO }>>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [muted, setMuted] = useState(true);
+  const [feedbackUndo, setFeedbackUndo] = useState<{ reel: PostDTO; index: number } | null>(null);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const basePoolRef = useRef<PostDTO[]>([]);
+  const cycleRef = useRef(0);
 
   const [pullDistance, setPullDistance] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -862,8 +1053,98 @@ export default function ReelsPage() {
     }
     return () => {
       if (pullRafRef.current !== null) cancelAnimationFrame(pullRafRef.current);
+      if (feedbackTimerRef.current !== null) clearTimeout(feedbackTimerRef.current);
     };
   }, []);
+
+  const handleReelNotInterested = useCallback(async (target: PostDTO) => {
+    let removedIndex = -1;
+    basePoolRef.current = basePoolRef.current.filter((r) => r.id !== target.id);
+    setReelEntries((prev) => {
+      const idx = prev.findIndex((entry) => entry.reel.id === target.id);
+      if (idx === -1) return prev;
+      removedIndex = idx;
+      return prev.filter((entry) => entry.reel.id !== target.id);
+    });
+
+    setFeedbackUndo({ reel: target, index: Math.max(0, removedIndex) });
+    if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    feedbackTimerRef.current = setTimeout(() => {
+      feedbackTimerRef.current = null;
+      setFeedbackUndo(null);
+    }, 4500);
+
+    try {
+      const res = await fetch(`/api/posts/${target.id}/feedback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "NOT_INTERESTED" }),
+      });
+      if (!res.ok) {
+        if (feedbackTimerRef.current) {
+          clearTimeout(feedbackTimerRef.current);
+          feedbackTimerRef.current = null;
+        }
+        setFeedbackUndo(null);
+        basePoolRef.current = [target, ...basePoolRef.current];
+        setReelEntries((prev) => {
+          if (prev.some((e) => e.reel.id === target.id)) return prev;
+          const next = [...prev];
+          next.splice(Math.min(Math.max(0, removedIndex), next.length), 0, {
+            key: `${target.id}::restore`,
+            reel: target,
+          });
+          return next;
+        });
+      }
+    } catch {
+      if (feedbackTimerRef.current) {
+        clearTimeout(feedbackTimerRef.current);
+        feedbackTimerRef.current = null;
+      }
+      setFeedbackUndo(null);
+      basePoolRef.current = [target, ...basePoolRef.current];
+      setReelEntries((prev) => {
+        if (prev.some((e) => e.reel.id === target.id)) return prev;
+        const next = [...prev];
+        next.splice(Math.min(Math.max(0, removedIndex), next.length), 0, {
+          key: `${target.id}::restore`,
+          reel: target,
+        });
+        return next;
+      });
+    }
+  }, []);
+
+  const handleUndoReelFeedback = useCallback(async () => {
+    const current = feedbackUndo;
+    if (!current) return;
+    if (feedbackTimerRef.current) {
+      clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
+    setFeedbackUndo(null);
+    if (!basePoolRef.current.some((r) => r.id === current.reel.id)) {
+      basePoolRef.current = [...basePoolRef.current, current.reel];
+    }
+    setReelEntries((prev) => {
+      if (prev.some((e) => e.reel.id === current.reel.id)) return prev;
+      const next = [...prev];
+      next.splice(Math.min(current.index, next.length), 0, {
+        key: `${current.reel.id}::undo`,
+        reel: current.reel,
+      });
+      return next;
+    });
+
+    try {
+      await fetch(`/api/posts/${current.reel.id}/feedback`, {
+        method: "DELETE",
+      });
+    } catch {
+      // ignore undo network failure
+    }
+  }, [feedbackUndo]);
 
   const handleToggleMute = () => {
     setMuted((m) => {
@@ -895,12 +1176,16 @@ export default function ReelsPage() {
       const hm = Boolean(data.hasMore && nc);
 
       if (cursor && !replace) {
-        setReels((prev) => {
-          const seen = new Set(prev.map((r) => r.id));
-          return [...prev, ...items.filter((r) => !seen.has(r.id))];
+        setReelEntries((prev) => {
+          const seen = new Set(prev.map((e) => e.reel.id));
+          const fresh = items.filter((r) => !seen.has(r.id));
+          basePoolRef.current = [...basePoolRef.current, ...fresh];
+          return [...prev, ...fresh.map((r) => ({ key: `${r.id}::c0`, reel: r }))];
         });
       } else {
-        setReels(items);
+        cycleRef.current = 0;
+        basePoolRef.current = items;
+        setReelEntries(items.map((r) => ({ key: `${r.id}::c0`, reel: r })));
       }
       setNextCursor(nc);
       setHasMore(hm);
@@ -925,16 +1210,33 @@ export default function ReelsPage() {
     };
   }, [feedVersion, loadReels]);
 
+  const appendEndlessCycle = useCallback(() => {
+    const pool = basePoolRef.current;
+    if (pool.length === 0) return;
+    cycleRef.current += 1;
+    const cycle = cycleRef.current;
+    const rotated = pool.map((_, idx) => pool[(idx + cycle) % pool.length]);
+    setReelEntries((prev) => {
+      if (prev.length >= 120) return prev;
+      return [...prev, ...rotated.map((r) => ({ key: `${r.id}::c${cycle}`, reel: r }))];
+    });
+  }, []);
+
   useEffect(() => {
-    if (loading || !hasMore || !nextCursor) return;
+    if (loading || reelEntries.length === 0) return;
     const root = scrollerRef.current;
     const sentinel = sentinelRef.current;
     if (!root || !sentinel) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting) && !loadingMoreRef.current) {
-          void loadReels(nextCursor, false);
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        if (hasMore && nextCursor) {
+          if (!loadingMoreRef.current) {
+            void loadReels(nextCursor, false);
+          }
+        } else {
+          appendEndlessCycle();
         }
       },
       { root, rootMargin: "600px 0px" }
@@ -942,7 +1244,7 @@ export default function ReelsPage() {
 
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [loading, hasMore, nextCursor, loadReels]);
+  }, [loading, hasMore, nextCursor, reelEntries.length, loadReels, appendEndlessCycle]);
 
   const schedulePullDistance = (next: number) => {
     pullDistanceRef.current = next;
@@ -1033,7 +1335,7 @@ export default function ReelsPage() {
     );
   }
 
-  if (reels.length === 0) {
+  if (reelEntries.length === 0) {
     return (
       <div className="h-screen flex flex-col items-center justify-center text-center px-6">
         <p className="text-lg font-semibold mb-1">{t.reels.emptyTitle}</p>
@@ -1049,6 +1351,36 @@ export default function ReelsPage() {
 
   return (
     <div className="relative">
+      {/* Official Mobile Top Overlay: Reels Title + Camera Create Entry */}
+      <header
+        className="md:hidden fixed top-0 left-0 right-0 z-20 pointer-events-none bg-gradient-to-b from-black/60 via-black/20 to-transparent px-4 pb-5 flex items-center justify-between"
+        style={{ paddingTop: "calc(12px + env(safe-area-inset-top, 0px))" }}
+      >
+        <h1 className="text-[22px] font-bold text-white tracking-tight drop-shadow">
+          {t.nav.reels}
+        </h1>
+        <button
+          type="button"
+          onClick={() => openCreateModal("post")}
+          aria-label={t.nav.create}
+          className="pointer-events-auto p-1.5 text-white drop-shadow active:opacity-70"
+        >
+          <svg
+            width="25"
+            height="25"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+            <circle cx="12" cy="13" r="4" />
+          </svg>
+        </button>
+      </header>
       {showPullIndicator && (
         <div
           aria-hidden="true"
@@ -1087,26 +1419,25 @@ export default function ReelsPage() {
           isIOS ? "h-[100dvh]" : "h-[calc(100dvh-49px)]"
         } md:h-screen overflow-y-scroll snap-y snap-mandatory no-scrollbar`}
       >
-        {reels.map((reel) => (
+        {reelEntries.map((entry) => (
           <ReelItem
-            key={reel.id}
-            reel={reel}
+            key={entry.key}
+            reel={entry.reel}
             muted={muted}
             onToggleMute={handleToggleMute}
+            onNotInterested={handleReelNotInterested}
           />
         ))}
 
-        {/* Infinite scroll sentinel & bottom loader */}
-        {hasMore && (
-          <div
-            ref={sentinelRef}
-            className="h-16 w-full flex items-center justify-center shrink-0"
-          >
-            {loadingMore && (
-              <div className="w-6 h-6 rounded-full border-2 border-[var(--ig-stroke)] border-t-[var(--ig-primary-text)] animate-spin" />
-            )}
-          </div>
-        )}
+        {/* Infinite scroll & endless loop sentinel */}
+        <div
+          ref={sentinelRef}
+          className="h-16 w-full flex items-center justify-center shrink-0"
+        >
+          {loadingMore && (
+            <div className="w-6 h-6 rounded-full border-2 border-[var(--ig-stroke)] border-t-[var(--ig-primary-text)] animate-spin" />
+          )}
+        </div>
       </div>
 
       <div className="hidden md:flex flex-col gap-4 fixed right-8 top-1/2 -translate-y-1/2 z-20">
@@ -1127,6 +1458,19 @@ export default function ReelsPage() {
           <ChevronDownIcon size={20} />
         </button>
       </div>
+
+      {feedbackUndo && (
+        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[95] flex items-center gap-3 px-4 py-2.5 rounded-full bg-black/85 text-white text-[13px] font-medium shadow-lg whitespace-nowrap">
+          <span>{t.feed.notInterestedNotice}</span>
+          <button
+            type="button"
+            onClick={handleUndoReelFeedback}
+            className="font-semibold text-[#60a5fa] hover:opacity-80"
+          >
+            {t.feed.undo}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

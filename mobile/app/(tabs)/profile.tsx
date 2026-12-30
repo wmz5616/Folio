@@ -16,6 +16,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  Share,
   useWindowDimensions,
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
@@ -46,6 +47,7 @@ interface ProfileData {
 interface GridPost {
   id: string;
   type?: "POST" | "REEL";
+  isPinned?: boolean;
   media?: Array<{
     mediaUrl: string;
     thumbnailUrl?: string | null;
@@ -83,6 +85,9 @@ type LocalStrings = {
   noteDeleted: string;
   noReels: string;
   noSaved: string;
+  noTagged: string;
+  shareProfile: string;
+  changeColor: string;
   noConnections: string;
   searchUsers: string;
   websitePlaceholder: string;
@@ -105,6 +110,9 @@ const LOCAL_I18N: Record<MobileLocale, LocalStrings> = {
     noteDeleted: "便利贴已删除",
     noReels: "暂无 Reels",
     noSaved: "暂无收藏帖子",
+    noTagged: "暂无标记你的照片",
+    shareProfile: "分享主页",
+    changeColor: "切换配色",
     noConnections: "暂无用户",
     searchUsers: "搜索用户...",
     websitePlaceholder: "https://example.com",
@@ -125,6 +133,9 @@ const LOCAL_I18N: Record<MobileLocale, LocalStrings> = {
     noteDeleted: "便利貼已刪除",
     noReels: "尚無 Reels",
     noSaved: "尚無珍藏貼文",
+    noTagged: "尚無標註你的相片",
+    shareProfile: "分享個人檔案",
+    changeColor: "切換配色",
     noConnections: "尚無用戶",
     searchUsers: "搜尋用戶...",
     websitePlaceholder: "https://example.com",
@@ -145,6 +156,9 @@ const LOCAL_I18N: Record<MobileLocale, LocalStrings> = {
     noteDeleted: "Note deleted",
     noReels: "No Reels yet",
     noSaved: "No saved posts yet",
+    noTagged: "No photos of you yet",
+    shareProfile: "Share profile",
+    changeColor: "Color",
     noConnections: "No users found",
     searchUsers: "Search...",
     websitePlaceholder: "https://example.com",
@@ -165,6 +179,9 @@ const LOCAL_I18N: Record<MobileLocale, LocalStrings> = {
     noteDeleted: "ノートを削除しました",
     noReels: "リールはまだありません",
     noSaved: "保存済みの投稿はありません",
+    noTagged: "タグ付けされた写真はありません",
+    shareProfile: "プロフィールをシェア",
+    changeColor: "カラー",
     noConnections: "ユーザーがいません",
     searchUsers: "検索...",
     websitePlaceholder: "https://example.com",
@@ -185,6 +202,9 @@ const LOCAL_I18N: Record<MobileLocale, LocalStrings> = {
     noteDeleted: "메모가 삭제되었습니다",
     noReels: "릴스가 없습니다",
     noSaved: "저장된 게시물이 없습니다",
+    noTagged: "태그된 사진이 없습니다",
+    shareProfile: "프로필 공유",
+    changeColor: "색상",
     noConnections: "사용자가 없습니다",
     searchUsers: "검색...",
     websitePlaceholder: "https://example.com",
@@ -243,8 +263,11 @@ export default function ProfileScreen() {
   const [posts, setPosts] = useState<GridPost[]>([]);
   const [reels, setReels] = useState<GridPost[]>([]);
   const [saved, setSaved] = useState<GridPost[]>([]);
+  const [tagged, setTagged] = useState<GridPost[]>([]);
   const [myNote, setMyNote] = useState<NoteData | null>(null);
-  const [activeTab, setActiveTab] = useState<"posts" | "reels" | "saved">("posts");
+  const [activeTab, setActiveTab] = useState<"posts" | "reels" | "saved" | "tagged">("posts");
+  const [shareQrVisible, setShareQrVisible] = useState(false);
+  const [qrColorIdx, setQrColorIdx] = useState(0);
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -285,6 +308,7 @@ export default function ProfileScreen() {
             posts?: GridPost[];
             reels?: GridPost[];
             saved?: GridPost[];
+            tagged?: GridPost[];
           }>(`/api/users/${encodeURIComponent(user.username)}`),
           apiFetch<{ myNote?: NoteData | null }>("/api/notes"),
         ]);
@@ -293,6 +317,7 @@ export default function ProfileScreen() {
           if (Array.isArray(profileRes.data.posts)) setPosts(profileRes.data.posts);
           if (Array.isArray(profileRes.data.reels)) setReels(profileRes.data.reels);
           if (Array.isArray(profileRes.data.saved)) setSaved(profileRes.data.saved);
+          if (Array.isArray(profileRes.data.tagged)) setTagged(profileRes.data.tagged);
         }
         if (notesRes.ok) {
           setMyNote(notesRes.data.myNote ?? null);
@@ -458,7 +483,14 @@ export default function ProfileScreen() {
 
   const avatarUri = resolveMediaUrl(profile?.avatarUrl || user?.avatarUrl);
   const editAvatarPreviewUri = resolveMediaUrl(editAvatarUrl);
-  const activeList = activeTab === "posts" ? posts : activeTab === "reels" ? reels : saved;
+  const activeList =
+    activeTab === "posts"
+      ? posts
+      : activeTab === "reels"
+      ? reels
+      : activeTab === "saved"
+      ? saved
+      : tagged;
   const isVerified = Boolean(profile?.isVerified ?? user?.isVerified);
 
   const filteredConnUsers = connQuery.trim()
@@ -490,6 +522,38 @@ export default function ProfileScreen() {
         keyExtractor={(p) => p.id}
         ListHeaderComponent={
           <View>
+            {/* Official Profile Top Bar: username left | + and hamburger right */}
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                paddingHorizontal: 16,
+                paddingTop: Math.max(8, insets.top + 4),
+                paddingBottom: 6,
+              }}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flex: 1 }}>
+                <Text
+                  style={{ color: theme.text, fontSize: 20, fontWeight: "700" }}
+                  numberOfLines={1}
+                >
+                  {profile?.username || user?.username}
+                </Text>
+                {isVerified && (
+                  <Ionicons name="checkmark-circle" size={16} color="#0095F6" />
+                )}
+              </View>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
+                <TouchableOpacity onPress={() => router.push("/(tabs)/create")}>
+                  <Ionicons name="add-circle-outline" size={26} color={theme.text} />
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => router.push("/settings")}>
+                  <Ionicons name="menu-outline" size={27} color={theme.text} />
+                </TouchableOpacity>
+              </View>
+            </View>
+
             <View style={styles.header}>
               <View style={styles.topRow}>
                 <View style={styles.avatarColumn}>
@@ -616,9 +680,11 @@ export default function ProfileScreen() {
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[styles.actionBtn, { backgroundColor: theme.secondaryBg }]}
-                  onPress={() => router.push("/settings")}
+                  onPress={() => setShareQrVisible(true)}
                 >
-                  <Text style={[styles.actionBtnText, { color: theme.text }]}>{t.settings}</Text>
+                  <Text style={[styles.actionBtnText, { color: theme.text }]}>
+                    {loc.shareProfile}
+                  </Text>
                 </TouchableOpacity>
               </View>
 
@@ -670,6 +736,19 @@ export default function ProfileScreen() {
                   color={activeTab === "saved" ? theme.text : theme.secondaryText}
                 />
               </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.tabBtn,
+                  activeTab === "tagged" && { borderBottomWidth: 2, borderBottomColor: theme.text },
+                ]}
+                onPress={() => setActiveTab("tagged")}
+              >
+                <Ionicons
+                  name={activeTab === "tagged" ? "person" : "person-outline"}
+                  size={22}
+                  color={activeTab === "tagged" ? theme.text : theme.secondaryText}
+                />
+              </TouchableOpacity>
             </View>
           </View>
         }
@@ -694,6 +773,8 @@ export default function ProfileScreen() {
                   ? loc.noReels
                   : activeTab === "saved"
                   ? loc.noSaved
+                  : activeTab === "tagged"
+                  ? loc.noTagged
                   : t.noPosts}
               </Text>
             </View>
@@ -732,20 +813,135 @@ export default function ProfileScreen() {
                   }}
                 />
               )}
-              {(isReel || isCarousel) && (
-                <View style={styles.tileBadge} pointerEvents="none">
-                  <Ionicons
-                    name={isReel ? "film" : "copy"}
-                    size={16}
-                    color="#ffffff"
-                    style={styles.tileBadgeIcon}
-                  />
+              {(item.isPinned && activeTab === "posts") || isReel || isCarousel ? (
+                <View style={[styles.tileBadge, { flexDirection: "row", gap: 4 }]} pointerEvents="none">
+                  {item.isPinned && activeTab === "posts" && (
+                    <Ionicons
+                      name="pin"
+                      size={15}
+                      color="#ffffff"
+                      style={styles.tileBadgeIcon}
+                    />
+                  )}
+                  {(isReel || isCarousel) && (
+                    <Ionicons
+                      name={isReel ? "film" : "copy"}
+                      size={16}
+                      color="#ffffff"
+                      style={styles.tileBadgeIcon}
+                    />
+                  )}
                 </View>
-              )}
+              ) : null}
             </TouchableOpacity>
           );
         }}
       />
+
+      {/* Share Profile QR Modal */}
+      <Modal
+        visible={shareQrVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShareQrVisible(false)}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: "rgba(0,0,0,0.72)",
+            justifyContent: "center",
+            alignItems: "center",
+            padding: 24,
+          }}
+        >
+          <View
+            style={{
+              width: "100%",
+              maxWidth: 340,
+              borderRadius: 22,
+              padding: 20,
+              backgroundColor: ["#dd2a7b", "#3b82f6", "#10b981", "#8b5cf6", "#1f2937"][
+                qrColorIdx % 5
+              ],
+            }}
+          >
+            <View
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 14,
+              }}
+            >
+              <TouchableOpacity
+                onPress={() => setQrColorIdx((i) => (i + 1) % 5)}
+                style={{
+                  paddingHorizontal: 12,
+                  paddingVertical: 6,
+                  borderRadius: 16,
+                  backgroundColor: "rgba(255,255,255,0.22)",
+                }}
+              >
+                <Text style={{ color: "#ffffff", fontSize: 12, fontWeight: "700" }}>
+                  {loc.changeColor}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => setShareQrVisible(false)}>
+                <Ionicons name="close" size={24} color="#ffffff" />
+              </TouchableOpacity>
+            </View>
+
+            <View
+              style={{
+                backgroundColor: "#ffffff",
+                borderRadius: 18,
+                padding: 22,
+                alignItems: "center",
+              }}
+            >
+              <Ionicons
+                name="qr-code"
+                size={156}
+                color={
+                  ["#dd2a7b", "#3b82f6", "#10b981", "#8b5cf6", "#1f2937"][qrColorIdx % 5]
+                }
+              />
+              <Text
+                style={{
+                  marginTop: 12,
+                  fontSize: 17,
+                  fontWeight: "800",
+                  color:
+                    ["#dd2a7b", "#3b82f6", "#10b981", "#8b5cf6", "#1f2937"][qrColorIdx % 5],
+                }}
+              >
+                @{(profile?.username || user?.username || "").toUpperCase()}
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              style={{
+                marginTop: 14,
+                height: 44,
+                borderRadius: 12,
+                backgroundColor: "#ffffff",
+                justifyContent: "center",
+                alignItems: "center",
+              }}
+              onPress={() => {
+                const uname = profile?.username || user?.username || "";
+                Share.share({
+                  message: `@${uname} · Folio`,
+                }).catch(() => {});
+              }}
+            >
+              <Text style={{ color: "#111111", fontSize: 14, fontWeight: "700" }}>
+                {loc.shareProfile}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
 
       {/* 24h Note Composer Modal */}
       <Modal

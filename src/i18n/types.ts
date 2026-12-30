@@ -54,6 +54,10 @@ export interface Messages {
     replyPlaceholder: string;
     replySent: string;
     seenBy: string;
+    viewersTitle: string;
+    noViewersYet: string;
+    quickReactions: string;
+    reactionSent: string;
   };
   feed: {
     follow: string;
@@ -96,6 +100,9 @@ export interface Messages {
     profileLinkCopied: string;
     blockUser: string;
     userBlocked: string;
+    notInterested: string;
+    notInterestedNotice: string;
+    undo: string;
   };
   rightSidebar: {
     switch: string;
@@ -239,6 +246,15 @@ export interface Messages {
     postCount: string;
     followingTag: string;
     clearFilter: string;
+    allTopics: string;
+    tabTop: string;
+    tabAccounts: string;
+    tabReels: string;
+    tabTags: string;
+    tabAudio: string;
+    tabPlaces: string;
+    trendingTags: string;
+    viewsCount: string;
     noPosts: string;
   };
   reels: {
@@ -318,6 +334,11 @@ export interface Messages {
     filterVerified: string;
     today: string;
     earlier: string;
+    yesterday: string;
+    thisWeek: string;
+    thisMonth: string;
+    andSingle: string;
+    andOthers: string;
     loginPrompt: string;
     emptyTitle: string;
     emptyDesc: string;
@@ -339,6 +360,12 @@ export interface Messages {
     followingCount: string;
     editProfile: string;
     shareNewPost: string;
+    shareProfile: string;
+    changeColor: string;
+    pinToProfile: string;
+    unpinFromProfile: string;
+    pinnedToast: string;
+    unpinnedToast: string;
     message: string;
     recommended: string;
     tabPosts: string;

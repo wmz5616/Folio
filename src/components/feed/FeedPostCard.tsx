@@ -19,6 +19,7 @@ import {
   VerifiedBadgeIcon,
 } from "@/components/icons/InstagramIcons";
 import { formatRelativeTime, formatCount, truncateAtWord } from "@/lib/format";
+import { recordImpression } from "@/lib/telemetry-client";
 import type { PostDTO } from "@/types/instagram";
 
 interface FeedPostCardProps {
@@ -28,11 +29,12 @@ interface FeedPostCardProps {
 
 export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
   const router = useRouter();
-  const { user, openPostModal, openShareModal, t, locale } = useApp();
+  const { user, openPostModal, openShareModal, bumpFeedVersion, t, locale } = useApp();
 
   const [isLiked, setIsLiked] = useState(post.isLiked);
   const [likeCount, setLikeCount] = useState(post.likeCount);
   const [isBookmarked, setIsBookmarked] = useState(post.isBookmarked);
+  const [isPinned, setIsPinned] = useState(Boolean(post.isPinned));
   const authorIsRequested = Boolean(
     (post.author as { isRequested?: boolean }).isRequested
   );
@@ -53,16 +55,84 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
   const [confirmAction, setConfirmAction] = useState<"delete" | "edit" | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [noticeText, setNoticeText] = useState<string | null>(null);
+  const [hiddenByFeedback, setHiddenByFeedback] = useState(false);
+  const [feedbackPending, setFeedbackPending] = useState(false);
+  const [showUndoToast, setShowUndoToast] = useState(false);
+  const cardRef = useRef<HTMLElement>(null);
   const optionsRef = useRef<HTMLDivElement>(null);
   const heartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const likeAnimTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const visibleSinceRef = useRef<number | null>(null);
+  const totalDwellRef = useRef(0);
+  const isVisibleRef = useRef(false);
 
   useEffect(() => {
     return () => {
       if (heartTimerRef.current) clearTimeout(heartTimerRef.current);
       if (likeAnimTimerRef.current) clearTimeout(likeAnimTimerRef.current);
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+      if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    totalDwellRef.current = 0;
+    visibleSinceRef.current = null;
+    isVisibleRef.current = false;
+  }, [post.id]);
+
+  useEffect(() => {
+    if (hiddenByFeedback) return;
+    const el = cardRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+
+    const flushDwell = () => {
+      if (visibleSinceRef.current !== null) {
+        totalDwellRef.current += performance.now() - visibleSinceRef.current;
+        visibleSinceRef.current = null;
+      }
+      const dwellMs = Math.round(totalDwellRef.current);
+      if (dwellMs >= 1000) {
+        recordImpression({ postId: post.id, source: "feed", dwellMs });
+      }
+    };
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        if (entry.isIntersecting && entry.intersectionRatio >= 0.5) {
+          isVisibleRef.current = true;
+          if (document.visibilityState === "visible" && visibleSinceRef.current === null) {
+            visibleSinceRef.current = performance.now();
+          }
+        } else {
+          isVisibleRef.current = false;
+          flushDwell();
+        }
+      },
+      { threshold: [0.5] }
+    );
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        flushDwell();
+      } else if (isVisibleRef.current && visibleSinceRef.current === null) {
+        visibleSinceRef.current = performance.now();
+      }
+    };
+
+    observer.observe(el);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      observer.disconnect();
+      flushDwell();
+    };
+  }, [post.id, hiddenByFeedback]);
 
   useEffect(() => {
     if (!optionsOpen) return;
@@ -85,7 +155,11 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
   const flashNotice = (msg: string) => {
     setNoticeText(msg);
     setOptionsOpen(false);
-    setTimeout(() => setNoticeText(null), 1800);
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => {
+      setNoticeText(null);
+      noticeTimerRef.current = null;
+    }, 1800);
   };
 
   const isAuthor = user?.id === post.author.id;
@@ -219,8 +293,81 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
     flashNotice(nextState ? t.feed.addedToFavorites : t.feed.removedFromFavorites);
   };
 
+  const handleNotInterested = async () => {
+    if (requireLogin() || feedbackPending) return;
+    setOptionsOpen(false);
+    setFeedbackPending(true);
+    setHiddenByFeedback(true);
+    setShowUndoToast(true);
+
+    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+    undoTimerRef.current = setTimeout(() => {
+      undoTimerRef.current = null;
+      setShowUndoToast(false);
+      onDeleted?.(post.id);
+    }, 4500);
+
+    try {
+      const res = await fetch(`/api/posts/${post.id}/feedback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "NOT_INTERESTED" }),
+      });
+      if (!res.ok) {
+        if (undoTimerRef.current) {
+          clearTimeout(undoTimerRef.current);
+          undoTimerRef.current = null;
+        }
+        setHiddenByFeedback(false);
+        setShowUndoToast(false);
+      }
+    } catch {
+      if (undoTimerRef.current) {
+        clearTimeout(undoTimerRef.current);
+        undoTimerRef.current = null;
+      }
+      setHiddenByFeedback(false);
+      setShowUndoToast(false);
+    } finally {
+      setFeedbackPending(false);
+    }
+  };
+
+  const handleUndoNotInterested = async () => {
+    if (undoTimerRef.current) {
+      clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    setShowUndoToast(false);
+    setHiddenByFeedback(false);
+
+    try {
+      await fetch(`/api/posts/${post.id}/feedback`, {
+        method: "DELETE",
+      });
+    } catch {
+      // ignore undo network failure
+    }
+  };
+
+  if (hiddenByFeedback) {
+    if (!showUndoToast) return null;
+    return (
+      <div className="fixed bottom-[calc(84px+env(safe-area-inset-bottom,0px))] md:bottom-6 left-1/2 -translate-x-1/2 z-[60] flex items-center gap-3 px-4 py-2.5 rounded-[10px] bg-[var(--ig-menu-bg)] text-[var(--ig-primary-text)] text-[14px] font-medium shadow-lg border border-[var(--ig-subtle-border)] whitespace-nowrap">
+        <span>{t.feed.notInterestedNotice}</span>
+        <button
+          type="button"
+          onClick={handleUndoNotInterested}
+          className="font-semibold text-[var(--ig-link-text)] hover:text-[var(--ig-link-hover)]"
+        >
+          {t.feed.undo}
+        </button>
+      </div>
+    );
+  }
+
   return (
-    <article className="w-full max-w-[470px] mx-auto pb-4 mb-5">
+    <article ref={cardRef} className="w-full max-w-[470px] mx-auto pb-4 mb-5">
       {/* Header */}
       <div className="flex items-center justify-between py-2.5 px-3 md:px-1">
         <div className="flex items-center gap-3 min-w-0">
@@ -304,6 +451,30 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
                     <button
                       type="button"
                       role="menuitem"
+                      onClick={async () => {
+                        setOptionsOpen(false);
+                        const res = await fetch(`/api/posts/${post.id}/pin`, {
+                          method: "POST",
+                        });
+                        if (res.ok) {
+                          const data = await res.json();
+                          const nextPinned = Boolean(data.isPinned);
+                          setIsPinned(nextPinned);
+                          bumpFeedVersion();
+                          setNoticeText(
+                            nextPinned ? t.profile.pinnedToast : t.profile.unpinnedToast
+                          );
+                          if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+                          noticeTimerRef.current = setTimeout(() => setNoticeText(null), 2000);
+                        }
+                      }}
+                      className="flex items-center w-full h-[50px] px-4 rounded-[8px] text-[15px] leading-[18px] font-medium text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
+                    >
+                      {isPinned ? t.profile.unpinFromProfile : t.profile.pinToProfile}
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
                       onClick={() => {
                         setOptionsOpen(false);
                         setConfirmAction("edit");
@@ -336,6 +507,14 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
                       className="flex items-center w-full h-[50px] px-4 rounded-[8px] text-[15px] leading-[18px] font-semibold text-[var(--ig-destructive)] hover:bg-[var(--ig-hover-bg)] transition-colors"
                     >
                       {t.feed.report}
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleNotInterested}
+                      className="flex items-center w-full h-[50px] px-4 rounded-[8px] text-[15px] leading-[18px] text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
+                    >
+                      {t.feed.notInterested}
                     </button>
                     <button
                       type="button"
@@ -536,7 +715,7 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
         !(user?.hideLikeAndShareCounts && user?.id !== post.author.id) &&
         likeCount > 0 &&
         firstLiker && (
-          <div className="flex items-center gap-2 text-[15px] leading-[18px] mb-1.5 px-3 text-[var(--ig-primary-text)]">
+          <div className="flex items-center gap-2 text-[15px] leading-[18px] mb-1.5 px-3 md:px-1 text-[var(--ig-primary-text)]">
             {post.likedByAvatars && post.likedByAvatars.length > 0 && (
               <span className="flex items-center -space-x-1.5 shrink-0">
                 {post.likedByAvatars.slice(0, 2).map((av, idx) => (
@@ -564,7 +743,7 @@ export function FeedPostCard({ post, onDeleted }: FeedPostCardProps) {
         )}
 
       {post.caption && (
-        <div className="text-[15px] leading-[20px] px-3 break-words">
+        <div className="text-[15px] leading-[20px] px-3 md:px-1 break-words">
           <Link
             href={`/${encodeURIComponent(post.author.username)}`}
             className="font-semibold hover:opacity-70 inline-flex items-center gap-1 mr-1.5 align-baseline"

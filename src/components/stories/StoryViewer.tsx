@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useApp } from "@/context/AppContext";
 import { fmt } from "@/i18n";
 import { UserAvatar } from "@/components/common/UserAvatar";
+import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import {
   InstagramWordmark,
   CloseIcon,
@@ -26,6 +27,27 @@ interface StoryViewerProps {
   onStoryUpdated: () => void;
 }
 
+interface StoryViewerItem {
+  user: {
+    id: string;
+    username: string;
+    fullName: string;
+    avatarUrl: string;
+    isVerified: boolean;
+  };
+  liked: boolean;
+  viewedAt: string;
+}
+
+interface FloatingReaction {
+  id: number;
+  emoji: string;
+  offsetX: number;
+  delayMs: number;
+}
+
+const QUICK_REACTIONS = ["❤️", "😂", "😮", "😍", "👏", "🔥"];
+
 export function StoryViewer({
   groups,
   initialGroupIndex,
@@ -36,26 +58,75 @@ export function StoryViewer({
   const [groupIdx, setGroupIdx] = useState(initialGroupIndex);
   const [storyIdx, setStoryIdx] = useState(0);
   const [progress, setProgress] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [isHolding, setIsHolding] = useState(false);
+  const [inputFocused, setInputFocused] = useState(false);
+  const [showQuickReactions, setShowQuickReactions] = useState(false);
   const [muted, setMuted] = useState(true);
   const [replyText, setReplyText] = useState("");
-  const [replySent, setReplySent] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [likedMap, setLikedMap] = useState<Record<string, boolean>>({});
   const [deletingStory, setDeletingStory] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [swipeX, setSwipeX] = useState(0);
   const [swipeY, setSwipeY] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [floatingReactions, setFloatingReactions] = useState<FloatingReaction[]>([]);
+
+  const [viewersOpen, setViewersOpen] = useState(false);
+  const [viewersLoading, setViewersLoading] = useState(false);
+  const [viewersCache, setViewersCache] = useState<
+    Record<string, { viewCount: number; viewers: StoryViewerItem[] }>
+  >({});
+
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const touchStartRef = useRef<{ x: number; y: number; wasPaused: boolean; held: boolean } | null>(null);
+  const mouseHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mouseHeldRef = useRef(false);
+  const suppressNextClickRef = useRef(false);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reactionIdRef = useRef(0);
+  const touchStartRef = useRef<{
+    x: number;
+    y: number;
+    held: boolean;
+    moved: boolean;
+    axis: "x" | "y" | null;
+  } | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const currentGroup = groups[groupIdx];
   const currentStory = currentGroup?.stories[storyIdx];
+  const isOwnStory = Boolean(user && currentGroup && currentGroup.user.id === user.id);
 
   const isLiked = currentStory
     ? likedMap[currentStory.id] ?? currentStory.isLiked
     : false;
 
+  const effectivePaused =
+    isHolding ||
+    inputFocused ||
+    showQuickReactions ||
+    viewersOpen ||
+    deleteConfirmOpen ||
+    isDragging;
+
+  const showToast = useCallback((message: string) => {
+    setToastMessage(message);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastMessage(null), 2000);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+      if (mouseHoldTimerRef.current) clearTimeout(mouseHoldTimerRef.current);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
   const goNext = useCallback(() => {
     if (!currentGroup) return;
+    setShowQuickReactions(false);
+    setViewersOpen(false);
     if (storyIdx < currentGroup.stories.length - 1) {
       setStoryIdx((i) => i + 1);
       setProgress(0);
@@ -69,6 +140,8 @@ export function StoryViewer({
   }, [currentGroup, storyIdx, groupIdx, groups.length, onClose]);
 
   const goPrev = useCallback(() => {
+    setShowQuickReactions(false);
+    setViewersOpen(false);
     if (storyIdx > 0) {
       setStoryIdx((i) => i - 1);
       setProgress(0);
@@ -80,26 +153,42 @@ export function StoryViewer({
     }
   }, [storyIdx, groupIdx, groups]);
 
+  const switchGroup = useCallback(
+    (delta: number) => {
+      const targetIdx = groupIdx + delta;
+      setShowQuickReactions(false);
+      setViewersOpen(false);
+      if (targetIdx >= 0 && targetIdx < groups.length) {
+        setGroupIdx(targetIdx);
+        setStoryIdx(0);
+        setProgress(0);
+      } else if (targetIdx >= groups.length) {
+        onClose();
+      }
+    },
+    [groupIdx, groups.length, onClose]
+  );
+
   useEffect(() => {
     if (!currentStory || !user) return;
     fetch(`/api/stories/${currentStory.id}/view`, { method: "POST" })
       .then(() => onStoryUpdated())
-      .catch(() => { });
+      .catch(() => {});
   }, [currentStory?.id, user]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const vid = videoRef.current;
     if (!vid) return;
     vid.muted = muted;
-    if (paused) {
+    if (effectivePaused) {
       vid.pause();
     } else {
-      vid.play().catch(() => { });
+      vid.play().catch(() => {});
     }
-  }, [paused, muted, currentStory?.id]);
+  }, [effectivePaused, muted, currentStory?.id]);
 
   useEffect(() => {
-    if (paused || !currentStory) return;
+    if (effectivePaused || !currentStory) return;
     const stepMs = 50;
     const increment = (stepMs / 5500) * 100;
     const timer = setInterval(() => {
@@ -112,22 +201,58 @@ export function StoryViewer({
       });
     }, stepMs);
     return () => clearInterval(timer);
-  }, [paused, currentStory, goNext]);
+  }, [effectivePaused, currentStory, goNext]);
 
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-      if (e.key === "ArrowRight") goNext();
-      if (e.key === "ArrowLeft") goPrev();
+      if (deleteConfirmOpen) return;
+      if (e.key === "Escape") {
+        if (viewersOpen) {
+          setViewersOpen(false);
+        } else {
+          onClose();
+        }
+      }
+      if (!inputFocused && !viewersOpen) {
+        if (e.key === "ArrowRight") goNext();
+        if (e.key === "ArrowLeft") goPrev();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKey);
     };
-  }, [onClose, goNext, goPrev]);
+  }, [onClose, goNext, goPrev, inputFocused, viewersOpen, deleteConfirmOpen]);
+
+  const loadViewers = useCallback(async (storyId: string) => {
+    setViewersLoading(true);
+    try {
+      const res = await fetch(`/api/stories/${storyId}/viewers`);
+      if (res.ok) {
+        const data = await res.json();
+        setViewersCache((prev) => ({
+          ...prev,
+          [storyId]: {
+            viewCount: typeof data.viewCount === "number" ? data.viewCount : 0,
+            viewers: Array.isArray(data.viewers) ? data.viewers : [],
+          },
+        }));
+      }
+    } catch {
+      // ignore network error
+    } finally {
+      setViewersLoading(false);
+    }
+  }, []);
+
+  const openViewersSheet = () => {
+    if (!currentStory || !isOwnStory) return;
+    setViewersOpen(true);
+    loadViewers(currentStory.id);
+  };
 
   const toggleLike = async () => {
     if (!currentStory || !user) return;
@@ -137,33 +262,90 @@ export function StoryViewer({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ toggleLike: true }),
-    });
+    }).catch(() => {});
   };
 
-  const handleReply = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!replyText.trim() || !user || !currentGroup || !currentStory) return;
-    if (currentGroup.user.id === user.id) return;
-
+  const sendStoryMessage = async (content: string) => {
+    if (!user || !currentGroup || !currentStory || isOwnStory) return false;
     const convRes = await fetch("/api/conversations", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ targetUserId: currentGroup.user.id }),
     });
-    if (convRes.ok) {
-      const { conversationId } = await convRes.json();
-      await fetch(`/api/conversations/${conversationId}/messages`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          content: replyText.trim(),
-          storyId: currentStory.id,
-          messageType: "STORY_REPLY",
-        }),
-      });
+    if (!convRes.ok) return false;
+    const { conversationId } = await convRes.json();
+    const msgRes = await fetch(`/api/conversations/${conversationId}/messages`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        content,
+        storyId: currentStory.id,
+        messageType: "STORY_REPLY",
+      }),
+    });
+    return msgRes.ok;
+  };
+
+  const handleReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = replyText.trim();
+    if (!trimmed || !user || !currentGroup || !currentStory || isOwnStory) return;
+
+    const ok = await sendStoryMessage(trimmed);
+    if (ok) {
       setReplyText("");
-      setReplySent(true);
-      setTimeout(() => setReplySent(false), 2000);
+      setShowQuickReactions(false);
+      showToast(fmt(t.stories.replySent, { username: currentGroup.user.username }));
+    }
+  };
+
+  const triggerFloatingEmoji = (emoji: string) => {
+    const batch: FloatingReaction[] = [
+      { id: ++reactionIdRef.current, emoji, offsetX: -28, delayMs: 0 },
+      { id: ++reactionIdRef.current, emoji, offsetX: 4, delayMs: 70 },
+      { id: ++reactionIdRef.current, emoji, offsetX: 30, delayMs: 140 },
+    ];
+    setFloatingReactions((prev) => [...prev, ...batch]);
+    setTimeout(() => {
+      const ids = new Set(batch.map((b) => b.id));
+      setFloatingReactions((prev) => prev.filter((item) => !ids.has(item.id)));
+    }, 1150);
+  };
+
+  const handleQuickReaction = async (emoji: string) => {
+    if (!user || !currentGroup || !currentStory || isOwnStory) return;
+    triggerFloatingEmoji(emoji);
+    setShowQuickReactions(false);
+
+    if (emoji === "❤️" && !isLiked) {
+      toggleLike();
+    }
+
+    const ok = await sendStoryMessage(emoji);
+    if (ok) {
+      showToast(
+        fmt(t.stories.reactionSent, {
+          username: currentGroup.user.username,
+          emoji,
+        })
+      );
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!currentStory || deletingStory) return;
+    setDeletingStory(true);
+    try {
+      const res = await fetch(`/api/stories/${currentStory.id}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setDeleteConfirmOpen(false);
+        onStoryUpdated();
+        goNext();
+      }
+    } finally {
+      setDeletingStory(false);
     }
   };
 
@@ -171,9 +353,42 @@ export function StoryViewer({
 
   const prevGroup = groupIdx > 0 ? groups[groupIdx - 1] : null;
   const nextGroup = groupIdx < groups.length - 1 ? groups[groupIdx + 1] : null;
+  const cachedViewers = viewersCache[currentStory.id];
+  const displayViewCount = cachedViewers?.viewCount ?? currentStory.viewCount;
+  const previewViewers = cachedViewers?.viewers.slice(0, 3) ?? [];
+
+  const cardTransform =
+    swipeY > 0
+      ? {
+          transform: `translateY(${swipeY}px) scale(${Math.max(0.88, 1 - swipeY / 1000)})`,
+          borderRadius: "16px",
+        }
+      : swipeX !== 0
+        ? {
+            transform: `translateX(${swipeX}px) scale(${Math.max(0.94, 1 - Math.abs(swipeX) / 2400)})`,
+            borderRadius: "12px",
+          }
+        : undefined;
 
   return (
     <div className="fixed inset-0 z-[60] bg-[#1a1a1a] ig-backdrop-in flex items-center justify-center select-none">
+      <style>{`
+        @keyframes igStoryFloatUp {
+          0% {
+            opacity: 0;
+            transform: translate(-50%, 0) scale(0.6);
+          }
+          18% {
+            opacity: 1;
+            transform: translate(-50%, -26px) scale(1.22);
+          }
+          100% {
+            opacity: 0;
+            transform: translate(-50%, -190px) scale(0.95);
+          }
+        }
+      `}</style>
+
       <div className="hidden md:block fixed top-5 left-6 text-white z-20">
         <InstagramWordmark height={30} />
       </div>
@@ -192,11 +407,7 @@ export function StoryViewer({
           {prevGroup && (
             <button
               type="button"
-              onClick={() => {
-                setGroupIdx(groupIdx - 1);
-                setStoryIdx(0);
-                setProgress(0);
-              }}
+              onClick={() => switchGroup(-1)}
               className="relative w-[170px] h-[300px] rounded-xl overflow-hidden opacity-60 hover:opacity-80 transition-opacity"
             >
               {prevGroup.stories[0]?.mediaType === "VIDEO" ? (
@@ -242,29 +453,56 @@ export function StoryViewer({
         <div
           onTouchStart={(e) => {
             const target = e.target as HTMLElement | null;
-            if (target?.closest("button, a, input, form")) return;
+            if (viewersOpen || target?.closest("button, a, input, form, [data-story-interactive]")) {
+              return;
+            }
             const t0 = e.touches[0];
-            touchStartRef.current = { x: t0.clientX, y: t0.clientY, wasPaused: paused, held: false };
+            touchStartRef.current = {
+              x: t0.clientX,
+              y: t0.clientY,
+              held: false,
+              moved: false,
+              axis: null,
+            };
             holdTimerRef.current = setTimeout(() => {
-              if (touchStartRef.current) {
+              if (touchStartRef.current && !touchStartRef.current.moved) {
                 touchStartRef.current.held = true;
-                setPaused(true);
+                setIsHolding(true);
               }
             }, 180);
           }}
           onTouchMove={(e) => {
-            if (!touchStartRef.current) return;
+            const start = touchStartRef.current;
+            if (!start) return;
             const t0 = e.touches[0];
-            const dx = t0.clientX - touchStartRef.current.x;
-            const dy = t0.clientY - touchStartRef.current.y;
-            if (Math.abs(dx) > 12 || Math.abs(dy) > 12) {
+            const dx = t0.clientX - start.x;
+            const dy = t0.clientY - start.y;
+            if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+              start.moved = true;
               if (holdTimerRef.current) {
                 clearTimeout(holdTimerRef.current);
                 holdTimerRef.current = null;
               }
             }
-            if (dy > 16 && Math.abs(dy) > Math.abs(dx)) {
+            if (start.held) return;
+
+            if (!start.axis) {
+              if (dy > 14 && Math.abs(dy) > Math.abs(dx) * 1.15) {
+                start.axis = "y";
+                setIsDragging(true);
+              } else if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+                start.axis = "x";
+                setIsDragging(true);
+              }
+            }
+
+            if (start.axis === "y" && dy > 0) {
               setSwipeY(Math.min(240, dy));
+              setSwipeX(0);
+            } else if (start.axis === "x") {
+              const resisted = dx > 0 && groupIdx === 0 ? dx * 0.28 : dx;
+              setSwipeX(Math.max(-180, Math.min(180, resisted)));
+              setSwipeY(0);
             }
           }}
           onTouchEnd={(e) => {
@@ -274,46 +512,85 @@ export function StoryViewer({
             }
             const start = touchStartRef.current;
             touchStartRef.current = null;
+            setIsDragging(false);
             if (!start) return;
+
             if (start.held) {
-              setPaused(start.wasPaused);
+              setIsHolding(false);
+              suppressNextClickRef.current = true;
+              setSwipeX(0);
               setSwipeY(0);
               return;
             }
+
             const t0 = e.changedTouches[0];
             const dx = t0.clientX - start.x;
             const dy = t0.clientY - start.y;
-            if (dy > 90 && Math.abs(dy) > Math.abs(dx)) {
-              setSwipeY(0);
+            setSwipeX(0);
+            setSwipeY(0);
+
+            if (start.axis === "y" && dy > 90 && Math.abs(dy) > Math.abs(dx)) {
+              suppressNextClickRef.current = true;
               onClose();
               return;
             }
-            setSwipeY(0);
-            if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) {
-              if (dx < 0) {
-                if (groupIdx < groups.length - 1) {
-                  setGroupIdx((g) => g + 1);
-                  setStoryIdx(0);
-                  setProgress(0);
-                } else {
-                  onClose();
+            if (start.axis === "x") {
+              suppressNextClickRef.current = true;
+              if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy)) {
+                if (dx < 0) {
+                  switchGroup(1);
+                } else if (groupIdx > 0) {
+                  switchGroup(-1);
                 }
-              } else if (groupIdx > 0) {
-                setGroupIdx((g) => g - 1);
-                setStoryIdx(0);
-                setProgress(0);
               }
             }
           }}
-          style={
-            swipeY > 0
-              ? {
-                  transform: `translateY(${swipeY}px) scale(${Math.max(0.88, 1 - swipeY / 1000)})`,
-                  borderRadius: "16px",
-                }
-              : undefined
-          }
-          className="relative w-full md:max-w-[420px] h-[100dvh] md:h-[92vh] md:max-h-[780px] rounded-none md:rounded-xl overflow-hidden bg-black shadow-2xl flex flex-col transition-transform duration-150 ig-modal-in"
+          onTouchCancel={() => {
+            if (holdTimerRef.current) {
+              clearTimeout(holdTimerRef.current);
+              holdTimerRef.current = null;
+            }
+            touchStartRef.current = null;
+            setIsHolding(false);
+            setIsDragging(false);
+            setSwipeX(0);
+            setSwipeY(0);
+          }}
+          onMouseDown={(e) => {
+            if (e.button !== 0 || viewersOpen) return;
+            const target = e.target as HTMLElement | null;
+            if (target?.closest("button, a, input, form, [data-story-interactive]")) return;
+            mouseHeldRef.current = false;
+            mouseHoldTimerRef.current = setTimeout(() => {
+              mouseHeldRef.current = true;
+              setIsHolding(true);
+            }, 180);
+          }}
+          onMouseUp={() => {
+            if (mouseHoldTimerRef.current) {
+              clearTimeout(mouseHoldTimerRef.current);
+              mouseHoldTimerRef.current = null;
+            }
+            if (mouseHeldRef.current) {
+              mouseHeldRef.current = false;
+              suppressNextClickRef.current = true;
+              setIsHolding(false);
+            }
+          }}
+          onMouseLeave={() => {
+            if (mouseHoldTimerRef.current) {
+              clearTimeout(mouseHoldTimerRef.current);
+              mouseHoldTimerRef.current = null;
+            }
+            if (mouseHeldRef.current) {
+              mouseHeldRef.current = false;
+              setIsHolding(false);
+            }
+          }}
+          style={cardTransform}
+          className={`relative w-full md:max-w-[420px] h-[100dvh] md:h-[92vh] md:max-h-[780px] rounded-none md:rounded-xl overflow-hidden bg-black shadow-2xl flex flex-col ig-modal-in ${
+            isDragging ? "" : "transition-transform duration-200 ease-out"
+          }`}
         >
           {currentStory.mediaType === "VIDEO" ? (
             <video
@@ -333,8 +610,11 @@ export function StoryViewer({
             />
           )}
 
+          {/* Top bar (fades out while holding to view cleanly) */}
           <div
-            className="absolute top-0 left-0 right-0 px-3.5 pb-3.5 bg-gradient-to-b from-black/70 via-black/30 to-transparent z-10"
+            className={`absolute top-0 left-0 right-0 px-3.5 pb-3.5 bg-gradient-to-b from-black/70 via-black/30 to-transparent z-20 transition-opacity duration-200 ${
+              isHolding ? "opacity-0 pointer-events-none" : "opacity-100"
+            }`}
             style={{ paddingTop: "calc(14px + env(safe-area-inset-top, 0px))" }}
           >
             <div className="flex gap-1 mb-3">
@@ -389,37 +669,16 @@ export function StoryViewer({
                     {muted ? <AudioOffIcon size={15} /> : <AudioOnIcon size={15} />}
                   </button>
                 )}
-                {user?.id === currentGroup.user.id && (
+                {isOwnStory && (
                   <button
                     type="button"
                     disabled={deletingStory}
-                    onClick={async () => {
-                      if (!currentStory || deletingStory) return;
-                      setDeletingStory(true);
-                      try {
-                        const res = await fetch(`/api/stories/${currentStory.id}`, {
-                          method: "DELETE",
-                        });
-                        if (res.ok) {
-                          onStoryUpdated();
-                          goNext();
-                        }
-                      } finally {
-                        setDeletingStory(false);
-                      }
-                    }}
+                    onClick={() => setDeleteConfirmOpen(true)}
                     className="text-xs font-semibold px-2.5 py-1 rounded bg-red-500/80 hover:bg-red-500 text-white disabled:opacity-50"
                   >
                     {t.auth.deleteStory}
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setPaused((p) => !p)}
-                  className="text-xs font-semibold px-2.5 py-1 rounded bg-white/15 hover:bg-white/25"
-                >
-                  {paused ? t.stories.play : t.stories.pause}
-                </button>
                 <button
                   type="button"
                   onClick={onClose}
@@ -432,17 +691,61 @@ export function StoryViewer({
             </div>
           </div>
 
+          {/* Left 30% / Right 70% tap zones (hold anywhere pauses without tap conflict) */}
           <div className="absolute inset-y-20 inset-x-0 flex z-10">
-            <div className="w-1/3 h-full cursor-pointer" onClick={goPrev} />
             <div
-              className="w-1/3 h-full cursor-pointer"
-              onClick={() => setPaused((p) => !p)}
+              className="w-[30%] h-full cursor-pointer"
+              onClick={() => {
+                if (suppressNextClickRef.current) {
+                  suppressNextClickRef.current = false;
+                  return;
+                }
+                if (showQuickReactions) {
+                  setShowQuickReactions(false);
+                  return;
+                }
+                goPrev();
+              }}
             />
-            <div className="w-1/3 h-full cursor-pointer" onClick={goNext} />
+            <div
+              className="w-[70%] h-full cursor-pointer"
+              onClick={() => {
+                if (suppressNextClickRef.current) {
+                  suppressNextClickRef.current = false;
+                  return;
+                }
+                if (showQuickReactions) {
+                  setShowQuickReactions(false);
+                  return;
+                }
+                goNext();
+              }}
+            />
           </div>
 
+          {/* Floating quick reaction particles */}
+          <div className="pointer-events-none absolute inset-0 z-30 overflow-hidden">
+            {floatingReactions.map((item) => (
+              <span
+                key={item.id}
+                className="absolute bottom-24 text-[34px] select-none"
+                style={{
+                  left: `calc(50% + ${item.offsetX}px)`,
+                  animation: `igStoryFloatUp 1s ease-out ${item.delayMs}ms forwards`,
+                  opacity: 0,
+                }}
+              >
+                {item.emoji}
+              </span>
+            ))}
+          </div>
+
+          {/* Bottom bar (fades out while holding) */}
           <div
-            className="absolute bottom-0 left-0 right-0 px-4 pt-4 bg-gradient-to-t from-black/80 via-black/35 to-transparent z-20"
+            data-story-interactive
+            className={`absolute bottom-0 left-0 right-0 px-4 pt-4 bg-gradient-to-t from-black/80 via-black/35 to-transparent z-20 transition-opacity duration-200 ${
+              isHolding ? "opacity-0 pointer-events-none" : "opacity-100"
+            }`}
             style={{ paddingBottom: "calc(16px + env(safe-area-inset-bottom, 0px))" }}
           >
             {currentStory.caption && (
@@ -451,47 +754,215 @@ export function StoryViewer({
               </p>
             )}
 
-            {replySent && (
-              <div className="text-center text-xs text-emerald-300 font-medium mb-2">
-                {fmt(t.stories.replySent, { username: currentGroup.user.username })}
+            {toastMessage && (
+              <div className="text-center text-xs text-emerald-300 font-medium mb-2 drop-shadow">
+                {toastMessage}
               </div>
             )}
 
-            {user && currentGroup.user.id !== user.id ? (
-              <form onSubmit={handleReply} className="flex items-center gap-3">
-                <input
-                  type="text"
-                  name="story-reply"
-                  value={replyText}
-                  onFocus={() => setPaused(true)}
-                  onBlur={() => setPaused(false)}
-                  onChange={(e) => setReplyText(e.target.value)}
-                  placeholder={fmt(t.stories.replyPlaceholder, {
-                    username: currentGroup.user.username,
-                  })}
-                  className="flex-1 h-[42px] rounded-full border border-white/60 bg-black/25 px-4 text-sm text-white placeholder:text-white/75 outline-none focus:border-white"
-                />
+            {user && !isOwnStory ? (
+              <div className="flex flex-col gap-2.5">
+                {(inputFocused || showQuickReactions) && (
+                  <div
+                    className="flex flex-col items-center gap-1.5 pb-1"
+                    onMouseDown={(e) => e.preventDefault()}
+                  >
+                    <span className="text-[11px] font-medium text-white/70">
+                      {t.stories.quickReactions}
+                    </span>
+                    <div className="flex items-center justify-center gap-2.5 px-3 py-1.5 rounded-full bg-black/55 backdrop-blur-md border border-white/15">
+                      {QUICK_REACTIONS.map((emoji) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          onClick={() => handleQuickReaction(emoji)}
+                          className="text-[24px] leading-none hover:scale-125 active:scale-95 transition-transform px-1 py-0.5"
+                          aria-label={emoji}
+                        >
+                          {emoji}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <form onSubmit={handleReply} className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickReactions((v) => !v)}
+                    aria-label={t.stories.quickReactions}
+                    className={`w-9 h-9 rounded-full flex items-center justify-center text-[18px] transition-colors shrink-0 ${
+                      showQuickReactions
+                        ? "bg-white/25"
+                        : "bg-white/10 hover:bg-white/20"
+                    }`}
+                  >
+                    😊
+                  </button>
+                  <input
+                    type="text"
+                    name="story-reply"
+                    value={replyText}
+                    onFocus={() => setInputFocused(true)}
+                    onBlur={() => setInputFocused(false)}
+                    onChange={(e) => setReplyText(e.target.value)}
+                    placeholder={fmt(t.stories.replyPlaceholder, {
+                      username: currentGroup.user.username,
+                    })}
+                    className="flex-1 h-[42px] rounded-full border border-white/60 bg-black/25 px-4 text-sm text-white placeholder:text-white/75 outline-none focus:border-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={toggleLike}
+                    className="text-white hover:scale-110 transition-transform"
+                  >
+                    <HeartIcon size={24} active={isLiked} red={isLiked} />
+                  </button>
+                  <button
+                    type="submit"
+                    className="text-white hover:opacity-80 disabled:opacity-40"
+                    disabled={!replyText.trim()}
+                  >
+                    <ShareIcon size={22} />
+                  </button>
+                </form>
+              </div>
+            ) : (
+              <div className="flex justify-center">
                 <button
                   type="button"
-                  onClick={toggleLike}
-                  className="text-white hover:scale-110 transition-transform"
+                  onClick={openViewersSheet}
+                  className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 active:scale-95 text-white transition-all"
                 >
-                  <HeartIcon size={24} active={isLiked} red={isLiked} />
+                  {previewViewers.length > 0 ? (
+                    <span className="flex -space-x-1.5">
+                      {previewViewers.map((v) => (
+                        <img
+                          key={v.user.id}
+                          src={v.user.avatarUrl}
+                          alt={v.user.username}
+                          className="w-5 h-5 rounded-full object-cover ring-1 ring-black/60"
+                        />
+                      ))}
+                    </span>
+                  ) : (
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                  )}
+                  <span className="text-xs font-semibold">
+                    {fmt(t.stories.seenBy, { count: displayViewCount })}
+                  </span>
                 </button>
-                <button
-                  type="submit"
-                  className="text-white hover:opacity-80 disabled:opacity-40"
-                  disabled={!replyText.trim()}
-                >
-                  <ShareIcon size={22} />
-                </button>
-              </form>
-            ) : (
-              <div className="text-xs text-white/75 text-center">
-                {fmt(t.stories.seenBy, { count: currentStory.viewCount })}
               </div>
             )}
           </div>
+
+          {/* Owner Viewers Bottom Sheet */}
+          {viewersOpen && isOwnStory && (
+            <div
+              data-story-interactive
+              className="absolute inset-0 z-30 bg-black/55 flex flex-col justify-end"
+              onClick={() => setViewersOpen(false)}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-h-[65%] bg-[var(--ig-elevated-bg)] text-[var(--ig-primary-text)] rounded-t-2xl flex flex-col overflow-hidden shadow-2xl"
+              >
+                <div className="flex justify-center pt-2.5 pb-1">
+                  <div className="w-9 h-1 rounded-full bg-[var(--ig-secondary-text)]/35" />
+                </div>
+                <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--ig-separator)]">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[15px] font-semibold">
+                      {t.stories.viewersTitle}
+                    </span>
+                    <span className="text-xs text-[var(--ig-secondary-text)]">
+                      {displayViewCount}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setViewersOpen(false)}
+                    aria-label={t.feed.cancel}
+                    className="p-1 text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)]"
+                  >
+                    <CloseIcon size={18} />
+                  </button>
+                </div>
+
+                <div
+                  className="flex-1 overflow-y-auto px-4 py-2"
+                  style={{
+                    paddingBottom: "calc(16px + env(safe-area-inset-bottom, 0px))",
+                  }}
+                >
+                  {viewersLoading && !cachedViewers ? (
+                    <div className="py-10 flex justify-center">
+                      <div className="w-6 h-6 rounded-full border-2 border-[var(--ig-secondary-text)]/30 border-t-[var(--ig-primary-text)] animate-spin" />
+                    </div>
+                  ) : !cachedViewers || cachedViewers.viewers.length === 0 ? (
+                    <div className="py-10 text-center text-sm text-[var(--ig-secondary-text)]">
+                      {t.stories.noViewersYet}
+                    </div>
+                  ) : (
+                    <ul className="divide-y divide-[var(--ig-separator)]/50">
+                      {cachedViewers.viewers.map((v) => (
+                        <li key={v.user.id}>
+                          <Link
+                            href={`/${encodeURIComponent(v.user.username)}`}
+                            onClick={onClose}
+                            className="flex items-center justify-between py-2.5 gap-3 hover:opacity-85"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="relative shrink-0">
+                                <UserAvatar
+                                  src={v.user.avatarUrl}
+                                  alt={v.user.username}
+                                  size={40}
+                                />
+                                {v.liked && (
+                                  <span className="absolute -bottom-0.5 -right-0.5 w-[18px] h-[18px] rounded-full bg-[var(--ig-elevated-bg)] flex items-center justify-center shadow">
+                                    <HeartIcon size={11} active red />
+                                  </span>
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1">
+                                  <span className="text-sm font-semibold truncate">
+                                    {v.user.username}
+                                  </span>
+                                  {v.user.isVerified && <VerifiedBadgeIcon size={12} />}
+                                </div>
+                                {v.user.fullName && (
+                                  <p className="text-xs text-[var(--ig-secondary-text)] truncate">
+                                    {v.user.fullName}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                            <span className="text-xs text-[var(--ig-secondary-text)] shrink-0">
+                              {formatRelativeTime(v.viewedAt, locale)}
+                            </span>
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         <button
@@ -506,11 +977,7 @@ export function StoryViewer({
           {nextGroup && (
             <button
               type="button"
-              onClick={() => {
-                setGroupIdx(groupIdx + 1);
-                setStoryIdx(0);
-                setProgress(0);
-              }}
+              onClick={() => switchGroup(1)}
               className="relative w-[170px] h-[300px] rounded-xl overflow-hidden opacity-60 hover:opacity-80 transition-opacity"
             >
               {nextGroup.stories[0]?.mediaType === "VIDEO" ? (
@@ -544,6 +1011,17 @@ export function StoryViewer({
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={deleteConfirmOpen}
+        title={t.auth.deleteStory}
+        confirmLabel={t.feed.delete}
+        cancelLabel={t.feed.cancel}
+        destructive
+        loading={deletingStory}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeleteConfirmOpen(false)}
+      />
     </div>
   );
 }

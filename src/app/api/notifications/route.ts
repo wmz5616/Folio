@@ -22,7 +22,7 @@ export async function GET() {
       prisma.notification.findMany({
         where: baseWhere,
         orderBy: { createdAt: "desc" },
-        take: 40,
+        take: 80,
         include: {
           actor: {
             select: {

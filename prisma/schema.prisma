@@ -37,6 +37,11 @@ enum NotificationType {
   MENTION
 }
 
+enum FeedbackType {
+  NOT_INTERESTED
+  SEE_LESS_AUTHOR
+}
+
 model User {
   id                     String   @id @default(cuid())
   username               String   @unique
@@ -80,6 +85,8 @@ model User {
   sentFollowReqs    FollowRequest[]           @relation("FollowReqSender")
   recvFollowReqs    FollowRequest[]           @relation("FollowReqTarget")
   highlights        Highlight[]
+  postImpressions   PostImpression[]
+  userFeedbacks     UserFeedback[]
 
   @@index([username])
   @@index([fullName])
@@ -122,6 +129,7 @@ model Post {
   hashtags      PostHashtag[]
   notifications Notification[]
   sharedIn      Message[]
+  impressions   PostImpression[]
 
   @@index([authorId, createdAt(sort: Desc)])
   @@index([type, createdAt(sort: Desc)])
@@ -435,4 +443,41 @@ model FollowRequest {
   @@unique([requesterId, targetId])
   @@index([targetId, createdAt(sort: Desc)])
   @@map("follow_requests")
+}
+
+model PostImpression {
+  id         String   @id @default(cuid())
+  userId     String   @map("user_id")
+  postId     String   @map("post_id")
+  source     String   @default("feed") @db.VarChar(24)
+  dwellMs    Int      @default(0) @map("dwell_ms")
+  watchRatio Float    @default(0) @map("watch_ratio")
+  completed  Boolean  @default(false)
+  seenCount  Int      @default(1) @map("seen_count")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, postId, source])
+  @@index([userId, updatedAt(sort: Desc)])
+  @@index([postId])
+  @@map("post_impressions")
+}
+
+model UserFeedback {
+  id        String       @id @default(cuid())
+  userId    String       @map("user_id")
+  postId    String?      @map("post_id")
+  authorId  String?      @map("author_id")
+  type      FeedbackType @default(NOT_INTERESTED)
+  createdAt DateTime     @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([userId, postId, type])
+  @@index([userId, authorId])
+  @@map("user_feedback")
 }

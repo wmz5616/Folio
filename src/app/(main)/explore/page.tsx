@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useRef, Suspense } from "react";
+import React, { useState, useEffect, useCallback, useRef, useMemo, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useApp } from "@/context/AppContext";
@@ -22,6 +22,8 @@ import { formatCount } from "@/lib/format";
 import { getCached, setCached } from "@/lib/client-cache";
 import type { PostDTO } from "@/types/instagram";
 
+type SearchTab = "top" | "accounts" | "reels" | "tags" | "audio" | "places";
+
 interface SearchUser {
   id: string;
   username: string;
@@ -37,11 +39,145 @@ interface SearchHashtag {
   postCount: number;
 }
 
+interface SearchReel {
+  id: string;
+  caption: string | null;
+  audioName: string | null;
+  location: string | null;
+  author: {
+    id: string;
+    username: string;
+    avatarUrl: string;
+    isVerified: boolean;
+  };
+  thumbnailUrl: string;
+  mediaUrl: string;
+  likeCount: number;
+  commentCount: number;
+  viewCount: number;
+}
+
+interface SearchAudio {
+  name: string;
+  postCount: number;
+  authorUsername: string;
+  coverUrl: string;
+}
+
+interface SearchPlace {
+  name: string;
+  postCount: number;
+  coverUrl: string;
+}
+
+interface TrendingTag {
+  name: string;
+  postCount: number;
+}
+
 interface HistoryEntry {
   id: string;
   query: string;
   type: string;
   user: SearchUser | null;
+}
+
+interface ExploreCachePayload {
+  posts: PostDTO[];
+  nextCursor: string | null;
+  trendingTags: TrendingTag[];
+}
+
+type ExploreBlock =
+  | {
+      kind: "bento";
+      key: string;
+      tall: PostDTO;
+      smalls: PostDTO[];
+      tallOnRight: boolean;
+    }
+  | {
+      kind: "row";
+      key: string;
+      items: PostDTO[];
+    };
+
+function buildExploreBlocks(posts: PostDTO[]): ExploreBlock[] {
+  const blocks: ExploreBlock[] = [];
+  let blockIdx = 0;
+  for (let i = 0; i < posts.length; i += 5) {
+    const chunk = posts.slice(i, i + 5);
+    if (chunk.length === 5) {
+      const reelPos = chunk.findIndex(
+        (p) => p.type === "REEL" || p.media[0]?.mediaType === "VIDEO"
+      );
+      const tallIdx = reelPos >= 0 ? reelPos : 0;
+      const tall = chunk[tallIdx];
+      const smalls = chunk.filter((_, idx) => idx !== tallIdx);
+      blocks.push({
+        kind: "bento",
+        key: `bento-${blockIdx}-${tall.id}`,
+        tall,
+        smalls,
+        tallOnRight: blockIdx % 2 === 0,
+      });
+      blockIdx++;
+    } else if (chunk.length > 0) {
+      blocks.push({
+        kind: "row",
+        key: `row-${i}-${chunk[0].id}`,
+        items: chunk,
+      });
+    }
+  }
+  return blocks;
+}
+
+function PlayTriangleIcon({ size = 12 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M5.888 22.5a3.46 3.46 0 0 1-1.721-.46l-.003-.002a3.451 3.451 0 0 1-1.72-2.982V4.943a3.445 3.445 0 0 1 5.163-2.987l12.226 7.059a3.444 3.444 0 0 1-.001 5.967l-12.22 7.056a3.462 3.462 0 0 1-1.724.462Z" />
+    </svg>
+  );
+}
+
+function MusicNoteIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9 18V5l12-2v13" />
+      <circle cx="6" cy="18" r="3" />
+      <circle cx="18" cy="16" r="3" />
+    </svg>
+  );
+}
+
+function LocationPinIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+      <circle cx="12" cy="10" r="3" />
+    </svg>
+  );
 }
 
 function ExploreContent() {
@@ -50,10 +186,18 @@ function ExploreContent() {
   const { openPostModal, feedVersion, user, isIOS, t, locale } = useApp();
 
   const activeTag = searchParams.get("tag");
-  const exploreCacheKey = `explore:${activeTag || "all"}`;
-  const cachedExplore = getCached<{ posts: PostDTO[]; nextCursor: string | null }>(exploreCacheKey);
+  const activeAudio = searchParams.get("audio");
+  const activeLocation = searchParams.get("location");
+  const exploreCacheKey = `explore:${activeTag || ""}:${activeAudio || ""}:${activeLocation || ""}`;
+  const cachedExplore = getCached<ExploreCachePayload>(exploreCacheKey);
+
   const [posts, setPosts] = useState<PostDTO[]>(() => cachedExplore?.posts ?? []);
-  const [nextCursor, setNextCursor] = useState<string | null>(() => cachedExplore?.nextCursor ?? null);
+  const [trendingTags, setTrendingTags] = useState<TrendingTag[]>(
+    () => cachedExplore?.trendingTags ?? []
+  );
+  const [nextCursor, setNextCursor] = useState<string | null>(
+    () => cachedExplore?.nextCursor ?? null
+  );
   const [loading, setLoading] = useState(() => !cachedExplore);
   const [loadingMore, setLoadingMore] = useState(false);
   const loadingMoreRef = useRef(false);
@@ -61,10 +205,14 @@ function ExploreContent() {
   const requestIdRef = useRef(0);
 
   const [searchFocused, setSearchFocused] = useState(false);
+  const [searchTab, setSearchTab] = useState<SearchTab>("top");
   const [query, setQuery] = useState("");
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchUsers, setSearchUsers] = useState<SearchUser[]>([]);
   const [searchTags, setSearchTags] = useState<SearchHashtag[]>([]);
+  const [searchReels, setSearchReels] = useState<SearchReel[]>([]);
+  const [searchAudio, setSearchAudio] = useState<SearchAudio[]>([]);
+  const [searchPlaces, setSearchPlaces] = useState<SearchPlace[]>([]);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
 
   const loadExplore = useCallback(
@@ -84,8 +232,10 @@ function ExploreContent() {
       }
 
       try {
-        const params = new URLSearchParams({ limit: "24" });
+        const params = new URLSearchParams({ limit: "25" });
         if (activeTag) params.set("tag", activeTag);
+        if (activeAudio) params.set("audio", activeAudio);
+        if (activeLocation) params.set("location", activeLocation);
         if (cursor) params.set("cursor", cursor);
 
         const res = await fetch(`/api/explore?${params.toString()}`, {
@@ -97,11 +247,21 @@ function ExploreContent() {
 
         const nextPosts: PostDTO[] = data.posts || [];
         const cursorVal: string | null = data.nextCursor ?? null;
+        const nextTrending: TrendingTag[] = Array.isArray(data.trendingTags)
+          ? data.trendingTags
+          : [];
 
         if (isInitial) {
           setPosts(nextPosts);
           setNextCursor(cursorVal);
-          setCached(exploreCacheKey, { posts: nextPosts, nextCursor: cursorVal });
+          if (nextTrending.length > 0) {
+            setTrendingTags(nextTrending);
+          }
+          setCached(exploreCacheKey, {
+            posts: nextPosts,
+            nextCursor: cursorVal,
+            trendingTags: nextTrending.length > 0 ? nextTrending : trendingTags,
+          });
         } else {
           setPosts((prev) => {
             const seen = new Set(prev.map((p) => p.id));
@@ -121,14 +281,15 @@ function ExploreContent() {
         }
       }
     },
-    [activeTag, exploreCacheKey]
+    [activeTag, activeAudio, activeLocation, exploreCacheKey] // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   useEffect(() => {
-    const hit = getCached<{ posts: PostDTO[]; nextCursor: string | null }>(exploreCacheKey);
+    const hit = getCached<ExploreCachePayload>(exploreCacheKey);
     if (hit && feedVersion === 0) {
       setPosts(hit.posts);
       setNextCursor(hit.nextCursor);
+      if (hit.trendingTags?.length) setTrendingTags(hit.trendingTags);
       setLoading(false);
       void loadExplore(null, true);
     } else {
@@ -172,23 +333,31 @@ function ExploreContent() {
     if (!trimmed) {
       setSearchUsers([]);
       setSearchTags([]);
+      setSearchReels([]);
+      setSearchAudio([]);
+      setSearchPlaces([]);
       return;
     }
     const timer = setTimeout(async () => {
       setSearchLoading(true);
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}`);
+        const res = await fetch(
+          `/api/search?q=${encodeURIComponent(trimmed)}&type=${searchTab}`
+        );
         if (res.ok) {
           const data = await res.json();
           setSearchUsers(data.users || []);
           setSearchTags(data.hashtags || []);
+          setSearchReels(data.reels || []);
+          setSearchAudio(data.audio || []);
+          setSearchPlaces(data.places || []);
         }
       } finally {
         setSearchLoading(false);
       }
     }, 180);
     return () => clearTimeout(timer);
-  }, [query, searchFocused]);
+  }, [query, searchFocused, searchTab]);
 
   const recordHistory = (q: string, type: "user" | "hashtag", targetId?: string) => {
     if (!user) return;
@@ -211,6 +380,88 @@ function ExploreContent() {
     await fetch("/api/search/history", { method: "DELETE" });
   };
 
+  const blocks = useMemo(() => buildExploreBlocks(posts), [posts]);
+
+  const searchTabs: Array<{ id: SearchTab; label: string }> = [
+    { id: "top", label: t.explore.tabTop },
+    { id: "accounts", label: t.explore.tabAccounts },
+    { id: "reels", label: t.explore.tabReels },
+    { id: "tags", label: t.explore.tabTags },
+    { id: "audio", label: t.explore.tabAudio },
+    { id: "places", label: t.explore.tabPlaces },
+  ];
+
+  const hasAnySearchResults =
+    searchUsers.length > 0 ||
+    searchTags.length > 0 ||
+    searchReels.length > 0 ||
+    searchAudio.length > 0 ||
+    searchPlaces.length > 0;
+
+  const renderExploreTile = (post: PostDTO, isTall: boolean) => {
+    const media = post.media[0];
+    const thumb = media?.thumbnailUrl || media?.mediaUrl;
+    const isReel = post.type === "REEL" || media?.mediaType === "VIDEO";
+
+    return (
+      <button
+        key={post.id}
+        type="button"
+        onClick={() => openPostModal(post.id)}
+        className={`group relative overflow-hidden bg-[var(--ig-secondary-bg)] block w-full ${
+          isTall ? "h-full min-h-0" : "aspect-square"
+        }`}
+      >
+        {media?.mediaType === "VIDEO" && !media.thumbnailUrl ? (
+          <video
+            src={media.mediaUrl}
+            muted
+            playsInline
+            preload="metadata"
+            className="absolute inset-0 w-full h-full object-cover"
+          />
+        ) : (
+          <img
+            src={thumb}
+            alt={post.caption || post.author.username}
+            className="absolute inset-0 w-full h-full object-cover"
+            style={{ filter: media?.filterCss || undefined }}
+          />
+        )}
+
+        {isReel ? (
+          <span className="absolute top-2 right-2 text-white drop-shadow">
+            <ReelsIcon size={18} active />
+          </span>
+        ) : post.media.length > 1 ? (
+          <span className="absolute top-2 right-2 text-white drop-shadow">
+            <CarouselIcon size={18} />
+          </span>
+        ) : null}
+
+        {isReel && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-black/65 via-black/20 to-transparent flex items-end px-2 pb-1.5">
+            <span className="inline-flex items-center gap-1 text-white text-[12px] font-semibold drop-shadow">
+              <PlayTriangleIcon size={11} />
+              {formatCount(post.viewCount ?? 0, locale)}
+            </span>
+          </div>
+        )}
+
+        <div className="hidden lg:flex absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity items-center justify-center gap-5 text-white font-bold text-[15px]">
+          <span className="flex items-center gap-1.5">
+            <HeartIcon size={19} active />
+            {formatCount(post.likeCount, locale)}
+          </span>
+          <span className="flex items-center gap-1.5">
+            <CommentIcon size={19} />
+            {formatCount(post.commentCount, locale)}
+          </span>
+        </div>
+      </button>
+    );
+  };
+
   const searchBarControls = (
     <>
       {searchFocused && (
@@ -219,6 +470,7 @@ function ExploreContent() {
           onClick={() => {
             setSearchFocused(false);
             setQuery("");
+            setSearchTab("top");
           }}
           className="p-1.5 rounded-full hover:bg-[var(--ig-hover-bg)] shrink-0"
           aria-label={t.explore.backToExplore}
@@ -245,7 +497,10 @@ function ExploreContent() {
             type="button"
             onClick={() => {
               if (query) setQuery("");
-              else setSearchFocused(false);
+              else {
+                setSearchFocused(false);
+                setSearchTab("top");
+              }
             }}
             className="absolute right-3.5 w-4 h-4 rounded-full bg-[var(--ig-secondary-text)] text-[var(--ig-primary-bg)] flex items-center justify-center hover:opacity-80"
           >
@@ -256,13 +511,21 @@ function ExploreContent() {
     </>
   );
 
+  const activeFilterLabel = activeTag
+    ? `#${activeTag}`
+    : activeAudio
+      ? `♪ ${activeAudio}`
+      : activeLocation
+        ? activeLocation
+        : null;
+
   return (
     <div
       className={`w-full max-w-[1440px] mx-auto px-0 md:px-6 pt-0 md:pt-6 ${
         isIOS ? "pb-12 md:pb-20" : "pb-8 md:pb-20"
       }`}
     >
-      {/* Mobile Sticky Search Header (Liquid Glass on iOS + safe-area top padding) */}
+      {/* Mobile Sticky Search Header */}
       <header
         className={`md:hidden sticky top-0 z-20 border-b border-[var(--ig-separator)]/35 mb-2 ${
           isIOS
@@ -276,7 +539,7 @@ function ExploreContent() {
       </header>
 
       {/* Desktop Search Bar */}
-      <div className="hidden md:flex w-full max-w-[591px] mx-auto px-0 mb-6 items-center gap-3">
+      <div className="hidden md:flex w-full max-w-[591px] mx-auto px-0 mb-5 items-center gap-3">
         {searchBarControls}
       </div>
 
@@ -375,68 +638,229 @@ function ExploreContent() {
                   </div>
                 )}
               </div>
-            ) : searchLoading ? (
-              <div className="space-y-4 py-4">
-                {[1, 2, 3].map((i) => (
-                  <div key={i} className="flex items-center gap-3">
-                    <div className="w-11 h-11 rounded-full ig-skeleton" />
-                    <div className="flex-1 space-y-2">
-                      <div className="h-3.5 w-32 rounded ig-skeleton" />
-                      <div className="h-3 w-24 rounded ig-skeleton" />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : searchUsers.length === 0 && searchTags.length === 0 ? (
-              <div className="py-20 text-center text-sm text-[var(--ig-secondary-text)]">
-                {t.explore.noResults}
-              </div>
             ) : (
-              <div className="space-y-1">
-                {searchTags.map((tag) => (
-                  <button
-                    key={tag.id}
-                    type="button"
-                    onClick={() => {
-                      recordHistory(tag.name, "hashtag");
-                      setSearchFocused(false);
-                      setQuery("");
-                      router.push(`/explore/tags/${encodeURIComponent(tag.name)}`);
-                    }}
-                    className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-[var(--ig-hover-bg)] text-left"
-                  >
-                    <div className="w-11 h-11 rounded-full border border-[var(--ig-separator)] flex items-center justify-center text-lg font-medium shrink-0">
-                      #
-                    </div>
-                    <div className="min-w-0">
-                      <div className="font-semibold text-sm truncate">#{tag.name}</div>
-                      <div className="text-xs text-[var(--ig-secondary-text)]">
-                        {fmt(t.explore.postCount, { count: formatCount(tag.postCount, locale) })}
-                      </div>
-                    </div>
-                  </button>
-                ))}
+              <div>
+                {/* 6 Category Tabs */}
+                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar border-b border-[var(--ig-separator)] mb-3 -mx-1 px-1">
+                  {searchTabs.map((tab) => {
+                    const active = searchTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setSearchTab(tab.id)}
+                        className={`relative px-3.5 py-2.5 text-[14px] font-semibold whitespace-nowrap transition-colors shrink-0 ${
+                          active
+                            ? "text-[var(--ig-primary-text)]"
+                            : "text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)]"
+                        }`}
+                      >
+                        {tab.label}
+                        {active && (
+                          <span className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full bg-[var(--ig-primary-text)]" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
 
-                {searchUsers.map((u) => (
-                  <Link
-                    key={u.id}
-                    href={`/${encodeURIComponent(u.username)}`}
-                    onClick={() => recordHistory(u.username, "user", u.id)}
-                    className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-[var(--ig-hover-bg)]"
-                  >
-                    <UserAvatar src={u.avatarUrl} alt={u.username} size={44} />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1 font-semibold text-sm truncate">
-                        <span className="truncate">{u.username}</span>
-                        {u.isVerified && <VerifiedBadgeIcon size={12} />}
+                {searchLoading ? (
+                  <div className="space-y-4 py-4">
+                    {[1, 2, 3].map((i) => (
+                      <div key={i} className="flex items-center gap-3">
+                        <div className="w-11 h-11 rounded-full ig-skeleton" />
+                        <div className="flex-1 space-y-2">
+                          <div className="h-3.5 w-32 rounded ig-skeleton" />
+                          <div className="h-3 w-24 rounded ig-skeleton" />
+                        </div>
                       </div>
-                      <div className="text-sm text-[var(--ig-secondary-text)] truncate">
-                        {u.fullName}
-                        {u.isFollowing ? ` · ${t.explore.followingTag}` : ""}
-                      </div>
-                    </div>
-                  </Link>
-                ))}
+                    ))}
+                  </div>
+                ) : !hasAnySearchResults ? (
+                  <div className="py-20 text-center text-sm text-[var(--ig-secondary-text)]">
+                    {t.explore.noResults}
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {/* Accounts */}
+                    {(searchTab === "top" || searchTab === "accounts") &&
+                      searchUsers.length > 0 && (
+                        <div className="space-y-1">
+                          {searchUsers.map((u) => (
+                            <Link
+                              key={u.id}
+                              href={`/${encodeURIComponent(u.username)}`}
+                              onClick={() => recordHistory(u.username, "user", u.id)}
+                              className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-[var(--ig-hover-bg)]"
+                            >
+                              <UserAvatar src={u.avatarUrl} alt={u.username} size={44} />
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1 font-semibold text-sm truncate">
+                                  <span className="truncate">{u.username}</span>
+                                  {u.isVerified && <VerifiedBadgeIcon size={12} />}
+                                </div>
+                                <div className="text-sm text-[var(--ig-secondary-text)] truncate">
+                                  {u.fullName}
+                                  {u.isFollowing ? ` · ${t.explore.followingTag}` : ""}
+                                </div>
+                              </div>
+                            </Link>
+                          ))}
+                        </div>
+                      )}
+
+                    {/* Reels */}
+                    {(searchTab === "top" || searchTab === "reels") &&
+                      searchReels.length > 0 && (
+                        <div>
+                          {searchTab === "top" && (
+                            <div className="px-3 mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--ig-secondary-text)]">
+                              {t.explore.tabReels}
+                            </div>
+                          )}
+                          <div className="grid grid-cols-3 gap-[2px] rounded-lg overflow-hidden">
+                            {searchReels.map((r) => (
+                              <button
+                                key={r.id}
+                                type="button"
+                                onClick={() => openPostModal(r.id)}
+                                className="relative aspect-[9/16] bg-[var(--ig-secondary-bg)] overflow-hidden group"
+                              >
+                                {r.thumbnailUrl ? (
+                                  <img
+                                    src={r.thumbnailUrl}
+                                    alt={r.caption || r.author.username}
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <video
+                                    src={r.mediaUrl}
+                                    muted
+                                    playsInline
+                                    preload="metadata"
+                                    className="w-full h-full object-cover"
+                                  />
+                                )}
+                                <span className="absolute top-2 right-2 text-white drop-shadow">
+                                  <ReelsIcon size={16} active />
+                                </span>
+                                <div className="absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-black/70 to-transparent flex items-end px-2 pb-1.5">
+                                  <span className="inline-flex items-center gap-1 text-white text-[12px] font-semibold">
+                                    <PlayTriangleIcon size={11} />
+                                    {formatCount(r.viewCount ?? 0, locale)}
+                                  </span>
+                                </div>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                    {/* Hashtags */}
+                    {(searchTab === "top" || searchTab === "tags") &&
+                      searchTags.length > 0 && (
+                        <div className="space-y-1">
+                          {searchTags.map((tag) => (
+                            <button
+                              key={tag.id}
+                              type="button"
+                              onClick={() => {
+                                recordHistory(tag.name, "hashtag");
+                                setSearchFocused(false);
+                                setQuery("");
+                                router.push(`/explore/tags/${encodeURIComponent(tag.name)}`);
+                              }}
+                              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-[var(--ig-hover-bg)] text-left"
+                            >
+                              <div className="w-11 h-11 rounded-full border border-[var(--ig-separator)] flex items-center justify-center text-lg font-medium shrink-0">
+                                #
+                              </div>
+                              <div className="min-w-0">
+                                <div className="font-semibold text-sm truncate">#{tag.name}</div>
+                                <div className="text-xs text-[var(--ig-secondary-text)]">
+                                  {fmt(t.explore.postCount, {
+                                    count: formatCount(tag.postCount, locale),
+                                  })}
+                                </div>
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                    {/* Audio */}
+                    {(searchTab === "top" || searchTab === "audio") &&
+                      searchAudio.length > 0 && (
+                        <div className="space-y-1">
+                          {searchAudio.map((a) => (
+                            <button
+                              key={a.name}
+                              type="button"
+                              onClick={() => {
+                                setSearchFocused(false);
+                                setQuery("");
+                                router.push(`/explore?audio=${encodeURIComponent(a.name)}`);
+                              }}
+                              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-[var(--ig-hover-bg)] text-left"
+                            >
+                              <div className="w-11 h-11 rounded-lg overflow-hidden border border-[var(--ig-separator)] bg-[var(--ig-secondary-bg)] flex items-center justify-center shrink-0 relative">
+                                {a.coverUrl ? (
+                                  <img
+                                    src={a.coverUrl}
+                                    alt={a.name}
+                                    className="w-full h-full object-cover opacity-80"
+                                  />
+                                ) : null}
+                                <span className="absolute inset-0 flex items-center justify-center text-[var(--ig-primary-text)] bg-black/25 text-white">
+                                  <MusicNoteIcon size={18} />
+                                </span>
+                              </div>
+                              <div className="min-w-0">
+                                <div className="font-semibold text-sm truncate">{a.name}</div>
+                                <div className="text-xs text-[var(--ig-secondary-text)] truncate">
+                                  {a.authorUsername} ·{" "}
+                                  {fmt(t.explore.postCount, {
+                                    count: formatCount(a.postCount, locale),
+                                  })}
+                                </div>
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                    {/* Places */}
+                    {(searchTab === "top" || searchTab === "places") &&
+                      searchPlaces.length > 0 && (
+                        <div className="space-y-1">
+                          {searchPlaces.map((pl) => (
+                            <button
+                              key={pl.name}
+                              type="button"
+                              onClick={() => {
+                                setSearchFocused(false);
+                                setQuery("");
+                                router.push(`/explore?location=${encodeURIComponent(pl.name)}`);
+                              }}
+                              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-[var(--ig-hover-bg)] text-left"
+                            >
+                              <div className="w-11 h-11 rounded-full border border-[var(--ig-separator)] flex items-center justify-center text-[var(--ig-primary-text)] shrink-0">
+                                <LocationPinIcon size={18} />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="font-semibold text-sm truncate">{pl.name}</div>
+                                <div className="text-xs text-[var(--ig-secondary-text)]">
+                                  {fmt(t.explore.postCount, {
+                                    count: formatCount(pl.postCount, locale),
+                                  })}
+                                </div>
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -456,7 +880,7 @@ function ExploreContent() {
           </footer>
         </div>
       ) : (
-        <div {...pullHandlers} className="w-full max-w-[1060px] mx-auto">
+        <div {...pullHandlers} className="w-full max-w-[975px] mx-auto">
           {(pullDistance > 4 || refreshing) && (
             <div
               className="md:hidden w-full flex items-center justify-center overflow-hidden transition-[height] duration-150"
@@ -472,10 +896,49 @@ function ExploreContent() {
               />
             </div>
           )}
-          {activeTag && (
-            <div className="flex items-center justify-between mb-4 px-4 md:px-1">
-              <div>
-                <h1 className="text-xl font-bold">#{activeTag}</h1>
+
+          {/* Trending Hashtags Horizontal Strip */}
+          {trendingTags.length > 0 && (
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar px-3 md:px-0 pb-3">
+              <button
+                type="button"
+                onClick={() => router.push("/explore")}
+                className={`px-3.5 py-1.5 rounded-full text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                  !activeTag && !activeAudio && !activeLocation
+                    ? "bg-[var(--ig-primary-text)] text-[var(--ig-primary-bg)]"
+                    : "bg-[var(--ig-secondary-bg)] text-[var(--ig-primary-text)] hover:bg-[var(--ig-highlight-hover)]"
+                }`}
+              >
+                {t.explore.allTopics}
+              </button>
+              {trendingTags.map((tg) => {
+                const isSelected = activeTag?.toLowerCase() === tg.name.toLowerCase();
+                return (
+                  <button
+                    key={tg.name}
+                    type="button"
+                    onClick={() =>
+                      router.push(`/explore?tag=${encodeURIComponent(tg.name)}`)
+                    }
+                    className={`px-3.5 py-1.5 rounded-full text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                      isSelected
+                        ? "bg-[var(--ig-primary-text)] text-[var(--ig-primary-bg)]"
+                        : "bg-[var(--ig-secondary-bg)] text-[var(--ig-primary-text)] hover:bg-[var(--ig-highlight-hover)]"
+                    }`}
+                  >
+                    #{tg.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {activeFilterLabel && (
+            <div className="flex items-center justify-between mb-3 px-4 md:px-1">
+              <div className="min-w-0">
+                <h1 className="text-lg md:text-xl font-bold truncate">
+                  {activeFilterLabel}
+                </h1>
                 <p className="text-xs text-[var(--ig-secondary-text)]">
                   {fmt(t.explore.postCount, { count: formatCount(posts.length, locale) })}
                 </p>
@@ -483,7 +946,7 @@ function ExploreContent() {
               <button
                 type="button"
                 onClick={() => router.push("/explore")}
-                className="flex items-center gap-1.5 text-xs font-semibold px-3.5 py-1.5 rounded-lg bg-[var(--ig-secondary-bg)] hover:bg-[var(--ig-highlight-hover)]"
+                className="flex items-center gap-1.5 text-xs font-semibold px-3.5 py-1.5 rounded-lg bg-[var(--ig-secondary-bg)] hover:bg-[var(--ig-highlight-hover)] shrink-0"
               >
                 <CloseIcon size={12} />
                 {t.explore.clearFilter}
@@ -492,9 +955,16 @@ function ExploreContent() {
           )}
 
           {loading ? (
-            <div className="grid grid-cols-3 lg:grid-cols-4 gap-[2px] rounded-t-[12px] overflow-hidden">
-              {Array.from({ length: 12 }).map((_, i) => (
-                <div key={i} className="aspect-[3/4] ig-skeleton" />
+            <div className="space-y-[2px] md:space-y-[3px]">
+              {[0, 1].map((b) => (
+                <div key={b} className="grid grid-cols-3 gap-[2px] md:gap-[3px]">
+                  <div className="col-span-2 grid grid-cols-2 gap-[2px] md:gap-[3px]">
+                    {[0, 1, 2, 3].map((i) => (
+                      <div key={i} className="aspect-square ig-skeleton" />
+                    ))}
+                  </div>
+                  <div className="col-span-1 ig-skeleton" />
+                </div>
               ))}
             </div>
           ) : posts.length === 0 ? (
@@ -503,101 +973,57 @@ function ExploreContent() {
             </div>
           ) : (
             <>
-              <div className="grid lg:hidden grid-cols-3 gap-[1.5px]">
-                {posts.map((post) => {
-                  const media = post.media[0];
-                  const thumb = media?.thumbnailUrl || media?.mediaUrl;
-
-                  return (
-                    <button
-                      key={post.id}
-                      type="button"
-                      onClick={() => openPostModal(post.id)}
-                      className="group relative aspect-[3/4] overflow-hidden bg-[var(--ig-secondary-bg)] block w-full"
-                    >
-                      {media?.mediaType === "VIDEO" && !media.thumbnailUrl ? (
-                        <video
-                          src={media.mediaUrl}
-                          muted
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <img
-                          src={thumb}
-                          alt={post.caption || post.author.username}
-                          className="w-full h-full object-cover"
-                          style={{ filter: media?.filterCss || undefined }}
-                        />
-                      )}
-
-                      {post.type === "REEL" ? (
-                        <span className="absolute top-2 right-2 text-white drop-shadow">
-                          <ReelsIcon size={18} active />
-                        </span>
-                      ) : post.media.length > 1 ? (
-                        <span className="absolute top-2 right-2 text-white drop-shadow">
-                          <CarouselIcon size={18} />
-                        </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="hidden lg:grid lg:grid-cols-4 gap-[2px] rounded-t-[12px] overflow-hidden">
-                {posts.map((post) => {
-                  const media = post.media[0];
-                  const thumb = media?.thumbnailUrl || media?.mediaUrl;
-
-                  return (
-                    <button
-                      key={post.id}
-                      type="button"
-                      onClick={() => openPostModal(post.id)}
-                      className="group relative aspect-[3/4] overflow-hidden bg-[var(--ig-secondary-bg)] block w-full"
-                    >
-                      {media?.mediaType === "VIDEO" && !media.thumbnailUrl ? (
-                        <video
-                          src={media.mediaUrl}
-                          muted
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <img
-                          src={thumb}
-                          alt={post.caption || post.author.username}
-                          className="w-full h-full object-cover"
-                          style={{ filter: media?.filterCss || undefined }}
-                        />
-                      )}
-
-                      {post.type === "REEL" ? (
-                        <span className="absolute top-2.5 right-2.5 text-white drop-shadow">
-                          <ReelsIcon size={22} active />
-                        </span>
-                      ) : post.media.length > 1 ? (
-                        <span className="absolute top-2.5 right-2.5 text-white drop-shadow">
-                          <CarouselIcon size={22} />
-                        </span>
-                      ) : null}
-
-                      <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-6 text-white font-bold text-[15px]">
-                        <span className="flex items-center gap-1.5">
-                          <HeartIcon size={20} active />
-                          {formatCount(post.likeCount, locale)}
-                        </span>
-                        <span className="flex items-center gap-1.5">
-                          <CommentIcon size={20} />
-                          {formatCount(post.commentCount, locale)}
-                        </span>
+              {/* Instagram-style Mixed-Size Bento Grid (4 squares + 1 tall 2x1 tile alternating right/left) */}
+              <div className="space-y-[2px] md:space-y-[3px] md:rounded-t-[12px] overflow-hidden">
+                {blocks.map((block) => {
+                  if (block.kind === "row") {
+                    return (
+                      <div
+                        key={block.key}
+                        className="grid grid-cols-3 gap-[2px] md:gap-[3px]"
+                      >
+                        {block.items.map((post) => renderExploreTile(post, false))}
                       </div>
-                    </button>
+                    );
+                  }
+
+                  const smallsGrid = (
+                    <div className="col-span-2 grid grid-cols-2 gap-[2px] md:gap-[3px]">
+                      {block.smalls.map((post) => renderExploreTile(post, false))}
+                    </div>
+                  );
+                  const tallTile = (
+                    <div className="col-span-1 relative">
+                      {renderExploreTile(block.tall, true)}
+                    </div>
+                  );
+
+                  return (
+                    <div
+                      key={block.key}
+                      className="grid grid-cols-3 gap-[2px] md:gap-[3px]"
+                    >
+                      {block.tallOnRight ? (
+                        <>
+                          {smallsGrid}
+                          {tallTile}
+                        </>
+                      ) : (
+                        <>
+                          {tallTile}
+                          {smallsGrid}
+                        </>
+                      )}
+                    </div>
                   );
                 })}
               </div>
 
               {nextCursor && (
-                <div ref={sentinelRef} className="flex justify-center items-center py-6 min-h-[56px]">
+                <div
+                  ref={sentinelRef}
+                  className="flex justify-center items-center py-6 min-h-[56px]"
+                >
                   {loadingMore && (
                     <div
                       className="w-6 h-6 rounded-full border-2 border-[var(--ig-secondary-text)] border-t-[var(--ig-primary-text)] animate-spin"
@@ -618,9 +1044,9 @@ export default function ExplorePage() {
   return (
     <Suspense
       fallback={
-        <div className="w-full max-w-[1060px] mx-auto px-6 py-6 grid grid-cols-3 lg:grid-cols-4 gap-[2px] rounded-t-[12px] overflow-hidden">
-          {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="aspect-[3/4] ig-skeleton" />
+        <div className="w-full max-w-[975px] mx-auto px-0 md:px-6 py-6 grid grid-cols-3 gap-[2px] md:gap-[3px]">
+          {Array.from({ length: 9 }).map((_, i) => (
+            <div key={i} className="aspect-square ig-skeleton" />
           ))}
         </div>
       }

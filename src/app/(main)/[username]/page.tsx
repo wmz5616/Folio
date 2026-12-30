@@ -16,6 +16,8 @@ import { useModalEffect } from "@/hooks/useModalEffect";
 import {
   VerifiedBadgeIcon,
   SettingsGearIcon,
+  CreateIcon,
+  MoreMenuIcon,
   EllipsisIcon,
   GridIcon,
   ReelsIcon,
@@ -33,6 +35,7 @@ import {
 import { SettingsBackChevronIcon } from "@/components/icons/SettingsIcons";
 import { formatCount } from "@/lib/format";
 import { CreateHighlightModal, HighlightViewerModal } from "@/components/profile/HighlightModals";
+import { ShareProfileModal } from "@/components/profile/ShareProfileModal";
 import type { PostDTO, UserSummary, UserNoteDTO, StoryGroupDTO, HighlightDTO } from "@/types/instagram";
 
 function getSafeExternalUrl(raw: string | null | undefined): string | null {
@@ -83,6 +86,8 @@ function ProfileContent() {
   const [posts, setPosts] = useState<PostDTO[]>([]);
   const [reels, setReels] = useState<PostDTO[]>([]);
   const [saved, setSaved] = useState<PostDTO[]>([]);
+  const [tagged, setTagged] = useState<PostDTO[]>([]);
+  const [shareProfileOpen, setShareProfileOpen] = useState(false);
   const [tab, setTab] = useState<"posts" | "reels" | "saved" | "tagged">(initialTab);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
@@ -188,6 +193,7 @@ function ProfileContent() {
           setPosts(data.posts || []);
           setReels(data.reels || []);
           setSaved(data.saved || []);
+          setTagged(data.tagged || []);
         }
       } finally {
         if (!silent) setLoading(false);
@@ -377,7 +383,7 @@ function ProfileContent() {
       ? reels
       : tab === "saved"
       ? saved
-      : [];
+      : tagged;
 
   return (
     <div
@@ -389,22 +395,31 @@ function ProfileContent() {
         <div className="h-[44px] px-4 flex items-center justify-between">
         {profile.isSelf ? (
           <>
-            <Link
-              href="/accounts/settings"
-              aria-label={t.more.settings}
-              className="w-8 h-8 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
-            >
-              <SettingsGearIcon size={24} />
-            </Link>
             <button
               type="button"
               onClick={() => setSwitcherOpen(true)}
-              className="flex items-center gap-1 font-semibold text-[16px] leading-[22px] max-w-[60%] min-w-0 active:opacity-65"
+              className="flex items-center gap-1 font-bold text-[20px] leading-[24px] max-w-[65%] min-w-0 active:opacity-65"
             >
-              <span className="truncate leading-[22px]">{profile.username}</span>
-              <ChevronDownIcon size={12} className="shrink-0" />
+              <span className="truncate leading-[24px]">{profile.username}</span>
+              <ChevronDownIcon size={13} className="shrink-0" />
             </button>
-            <span className="w-8" aria-hidden="true" />
+            <div className="flex items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => openCreateModal("post")}
+                aria-label={t.nav.create}
+                className="w-8 h-8 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
+              >
+                <CreateIcon size={24} />
+              </button>
+              <Link
+                href="/accounts/settings"
+                aria-label={t.more.settings}
+                className="w-8 h-8 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
+              >
+                <MoreMenuIcon size={24} />
+              </Link>
+            </div>
           </>
         ) : (
           <>
@@ -607,10 +622,10 @@ function ProfileContent() {
               </Link>
               <button
                 type="button"
-                onClick={() => setTab("saved")}
+                onClick={() => setShareProfileOpen(true)}
                 className="flex-1 h-[32px] rounded-[8px] bg-[var(--ig-secondary-bg)] hover:bg-[var(--ig-highlight-hover)] flex items-center justify-center text-[14px] font-semibold"
               >
-                {t.profile.shareNewPost}
+                {t.profile.shareProfile}
               </button>
             </>
           ) : (
@@ -883,10 +898,10 @@ function ProfileContent() {
               </Link>
               <button
                 type="button"
-                onClick={() => setTab("saved")}
+                onClick={() => setShareProfileOpen(true)}
                 className="flex-1 h-[44px] rounded-[12px] bg-[var(--ig-secondary-bg)] hover:bg-[var(--ig-highlight-hover)] flex items-center justify-center text-[15px] font-semibold transition-colors"
               >
-                {t.profile.shareNewPost}
+                {t.profile.shareProfile}
               </button>
             </>
           ) : (
@@ -1100,15 +1115,20 @@ function ProfileContent() {
                     />
                   )}
 
-                  {post.type === "REEL" ? (
-                    <span className="absolute top-2.5 right-2.5 text-white drop-shadow">
-                      <ReelsIcon size={22} active />
-                    </span>
-                  ) : post.media.length > 1 ? (
-                    <span className="absolute top-2.5 right-2.5 text-white drop-shadow">
-                      <CarouselIcon size={22} />
-                    </span>
-                  ) : null}
+                  <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 text-white drop-shadow">
+                    {post.isPinned && tab === "posts" && (
+                      <span aria-label="Pinned" className="inline-flex">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <path d="M16 3a1 1 0 0 1 .707.293l4 4a1 1 0 0 1-.217 1.594l-3.09 1.545-.71 4.26a1 1 0 0 1-1.693.543L12.12 12.36l-5.414 5.414a1 1 0 0 1-1.414-1.414l5.414-5.414-2.875-2.875a1 1 0 0 1 .543-1.693l4.26-.71 1.545-3.09A1 1 0 0 1 16 3Z" />
+                        </svg>
+                      </span>
+                    )}
+                    {post.type === "REEL" ? (
+                      <ReelsIcon size={20} active />
+                    ) : post.media.length > 1 ? (
+                      <CarouselIcon size={20} />
+                    ) : null}
+                  </div>
 
                   <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-6 text-white font-bold text-[15px]">
                     <span className="flex items-center gap-1.5">
@@ -1411,6 +1431,14 @@ function ProfileContent() {
           </div>
         </div>
       )}
+
+      <ShareProfileModal
+        open={shareProfileOpen}
+        username={profile.username}
+        fullName={profile.fullName}
+        avatarUrl={profile.avatarUrl}
+        onClose={() => setShareProfileOpen(false)}
+      />
 
       {profileToast && (
         <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[95] px-4 py-2 rounded-full bg-black/80 text-white text-[13px] font-medium shadow-lg">

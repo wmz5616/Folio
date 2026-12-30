@@ -234,6 +234,15 @@ export function MobileNav() {
             </Link>
 
             <Link
+              href="/explore"
+              aria-label={t.nav.search}
+              onClick={() => setActiveDrawer(null)}
+              className="w-12 h-12 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
+            >
+              <SearchIcon size={24} active={isExplore} />
+            </Link>
+
+            <Link
               href="/reels"
               aria-label={t.nav.reels}
               onClick={() => setActiveDrawer(null)}
@@ -254,15 +263,6 @@ export function MobileNav() {
                   {unreadMessages > 9 ? "9+" : unreadMessages}
                 </span>
               )}
-            </Link>
-
-            <Link
-              href="/explore"
-              aria-label={t.nav.search}
-              onClick={() => setActiveDrawer(null)}
-              className="w-12 h-12 flex items-center justify-center text-[var(--ig-primary-text)] active:opacity-60"
-            >
-              <SearchIcon size={24} active={isExplore} />
             </Link>
 
             <Link
