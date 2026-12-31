@@ -1,7 +1,19 @@
+import crypto from "crypto";
 import type { Locale } from "@/i18n/types";
 import { getAuthError } from "@/lib/auth-errors";
 
 const RESEND_API_URL = "https://api.resend.com/emails";
+
+const EMAIL_LOGO_URL =
+  process.env.EMAIL_LOGO_URL?.trim() ||
+  "https://wf9v5ovt2q.ufs.sh/f/PbjzYV7BFeNxicCC4JvPsgGilfqhvHALMYJBznjcuZtEaF8p";
+const EMAIL_WORDMARK_URL =
+  process.env.EMAIL_WORDMARK_URL?.trim() ||
+  "https://wf9v5ovt2q.ufs.sh/f/PbjzYV7BFeNxHlemvXW8xr6zKVhTCyWPuN4kwoatnUMEbDeJ";
+
+function stripHtmlTags(html: string): string {
+  return html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+}
 
 function escapeHtml(str: string): string {
   return str
@@ -52,7 +64,7 @@ const EMAIL_COPY: Record<Locale, EmailCopy> = {
     title: "Folio Verification Code",
     heading: "Confirm your email address",
     intro: (email) =>
-      `Hi, you're creating an Folio account with <strong style="color:#262626;font-weight:600;">${email}</strong>. Enter the 6-digit code below on the sign-up page:`,
+      `Hi, you're creating a Folio account with <strong style="color:#262626;font-weight:600;">${email}</strong>. Enter the 6-digit code below on the sign-up page:`,
     expiry: `This code expires in <strong style="color:#262626;">10 minutes</strong>. Please don't share it with anyone.`,
     ignore: "If you didn't request this, you can safely ignore this email.",
     footer: (year) => `© ${year} Folio · This is an automated message, please do not reply.`,
@@ -93,32 +105,35 @@ export function buildVerificationEmailHtml(code: string, email: string, locale: 
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${copy.title}</title>
+  <style>
+    a[x-apple-data-detectors], u + .body a, .no-link a {
+      color: #262626 !important;
+      text-decoration: none !important;
+      font-weight: 600 !important;
+    }
+  </style>
 </head>
-<body style="margin:0;padding:0;background-color:#fafafa;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#262626;-webkit-font-smoothing:antialiased;">
+<body class="body" style="margin:0;padding:0;background-color:#fafafa;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#262626;-webkit-font-smoothing:antialiased;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#fafafa;padding:40px 16px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:480px;background-color:#ffffff;border:1px solid #dbdbdb;border-radius:12px;overflow:hidden;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:480px;background-color:#ffffff;border:1px solid #dbdbdb;border-radius:16px;overflow:hidden;">
           <!-- Top Gradient Bar -->
           <tr>
-            <td style="height:4px;background:linear-gradient(90deg,#FFD600 0%,#FF7A00 30%,#FF0169 65%,#D300C5 100%);font-size:0;line-height:0;">&nbsp;</td>
+            <td style="height:4px;background:linear-gradient(90deg,#9B6BFF 0%,#FF5E9C 50%,#FFC86B 100%);font-size:0;line-height:0;">&nbsp;</td>
           </tr>
 
           <!-- Header Brand -->
           <tr>
-            <td align="center" style="padding:36px 32px 16px;">
-              <div style="display:inline-block;width:44px;height:44px;border-radius:12px;background:linear-gradient(45deg,#FFD600 0%,#FF7A00 28%,#FF0169 62%,#D300C5 100%);text-align:center;line-height:44px;margin-bottom:14px;">
-                <span style="display:inline-block;width:22px;height:22px;border:2.5px solid #ffffff;border-radius:6px;vertical-align:middle;box-sizing:border-box;"></span>
-              </div>
-              <div style="font-size:24px;font-weight:700;letter-spacing:-0.4px;color:#111111;">
-                Folio
-              </div>
+            <td align="center" style="padding:36px 32px 18px;">
+              <img src="${EMAIL_LOGO_URL}" width="52" height="52" alt="Folio" style="display:block;width:52px;height:52px;border-radius:13px;margin:0 auto 12px;border:0;outline:none;" />
+              <img src="${EMAIL_WORDMARK_URL}" width="84" height="33" alt="Folio" style="display:block;width:84px;height:33px;margin:0 auto;border:0;outline:none;" />
             </td>
           </tr>
 
           <!-- Body Copy -->
           <tr>
-            <td style="padding:8px 36px 0;text-align:center;">
+            <td class="no-link" style="padding:6px 36px 0;text-align:center;">
               <h1 style="margin:0 0 12px;font-size:20px;font-weight:600;color:#111111;line-height:1.35;">
                 ${copy.heading}
               </h1>
@@ -161,10 +176,8 @@ export function buildVerificationEmailHtml(code: string, email: string, locale: 
           <!-- Footer -->
           <tr>
             <td align="center" style="padding:20px 36px 28px;">
-              <div style="font-size:12px;color:#8e8e8e;margin-bottom:4px;">from</div>
-              <div style="font-size:14px;font-weight:600;letter-spacing:0.3px;color:#262626;margin-bottom:10px;">
-                Meta
-              </div>
+              <div style="font-size:12px;color:#8e8e8e;margin-bottom:6px;letter-spacing:0.2px;">from</div>
+              <img src="${EMAIL_WORDMARK_URL}" width="66" height="26" alt="Folio" style="display:block;width:66px;height:26px;margin:0 auto 12px;border:0;outline:none;" />
               <div style="font-size:11px;color:#a8a8a8;line-height:1.5;">
                 ${copy.footer(year)}
               </div>
@@ -180,13 +193,28 @@ export function buildVerificationEmailHtml(code: string, email: string, locale: 
 
 export async function sendVerificationEmail(to: string, code: string, locale: Locale = "zh-CN") {
   const apiKey = process.env.RESEND_API_KEY?.trim();
-  const from = process.env.RESEND_FROM?.trim() || "Instagram <onboarding@resend.dev>";
+  const from = process.env.RESEND_FROM?.trim() || "Folio <Folio@supernanyuan.com>";
 
   if (!apiKey) {
     throw new Error(getAuthError(locale, "RESEND_KEY_MISSING"));
   }
 
   const copy = EMAIL_COPY[locale] || EMAIL_COPY["zh-CN"];
+  const year = new Date().getFullYear();
+  const text = [
+    "Folio",
+    "",
+    copy.heading,
+    stripHtmlTags(copy.intro(to)),
+    "",
+    code,
+    "",
+    stripHtmlTags(copy.expiry),
+    copy.ignore,
+    "",
+    "from Folio",
+    copy.footer(year),
+  ].join("\n");
 
   const res = await fetch(RESEND_API_URL, {
     method: "POST",
@@ -199,6 +227,10 @@ export async function sendVerificationEmail(to: string, code: string, locale: Lo
       to: [to],
       subject: copy.subject(code),
       html: buildVerificationEmailHtml(code, to, locale),
+      text,
+      headers: {
+        "X-Entity-Ref-ID": crypto.randomUUID(),
+      },
     }),
   });
 
@@ -274,7 +306,7 @@ const RESET_EMAIL_COPY: Record<Locale, EmailCopy> = {
 
 export async function sendPasswordResetEmail(to: string, code: string, locale: Locale = "zh-CN") {
   const apiKey = process.env.RESEND_API_KEY?.trim();
-  const from = process.env.RESEND_FROM?.trim() || "Instagram <onboarding@resend.dev>";
+  const from = process.env.RESEND_FROM?.trim() || "Folio <Folio@supernanyuan.com>";
 
   if (!apiKey) {
     throw new Error(getAuthError(locale, "RESEND_KEY_MISSING"));
@@ -292,6 +324,21 @@ export async function sendPasswordResetEmail(to: string, code: string, locale: L
     .replace((EMAIL_COPY[locale] || EMAIL_COPY["zh-CN"]).ignore, copy.ignore)
     .replace((EMAIL_COPY[locale] || EMAIL_COPY["zh-CN"]).footer(year), copy.footer(year));
 
+  const text = [
+    "Folio",
+    "",
+    copy.heading,
+    stripHtmlTags(copy.intro(to)),
+    "",
+    code,
+    "",
+    stripHtmlTags(copy.expiry),
+    copy.ignore,
+    "",
+    "from Folio",
+    copy.footer(year),
+  ].join("\n");
+
   const res = await fetch(RESEND_API_URL, {
     method: "POST",
     headers: {
@@ -303,6 +350,10 @@ export async function sendPasswordResetEmail(to: string, code: string, locale: L
       to: [to],
       subject: copy.subject(code),
       html,
+      text,
+      headers: {
+        "X-Entity-Ref-ID": crypto.randomUUID(),
+      },
     }),
   });
 

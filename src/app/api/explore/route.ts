@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
 import { serializePosts } from "@/lib/serializers";
 import { getBidirectionalBlockedIds, handlePrismaRouteError } from "@/lib/security";
-import { publishedPostWhere } from "@/lib/post-visibility";
+import { promoteDueScheduledPosts, publishedPostWhere } from "@/lib/post-visibility";
 import { getUserSensitiveLevel, isSensitiveText } from "@/lib/settings-enforcer";
 import {
   buildUserRankingProfile,
@@ -17,6 +17,7 @@ import {
 
 export async function GET(req: Request) {
   try {
+    await promoteDueScheduledPosts();
     const { searchParams } = new URL(req.url);
     const tag = searchParams.get("tag")?.trim().toLowerCase();
     const audio = searchParams.get("audio")?.trim() || null;

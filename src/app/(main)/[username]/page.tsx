@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, Suspense } from "react";
+import React, { useState, useEffect, useCallback, useRef, Suspense } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams, useRouter } from "next/navigation";
 import { useApp } from "@/context/AppContext";
@@ -11,6 +11,11 @@ import { AccountSwitcherModal } from "@/components/common/AccountSwitcherModal";
 import { NoteComposerModal } from "@/components/direct/NoteComposerModal";
 import { NotFoundView } from "@/components/common/NotFoundView";
 import { SettingsFooter } from "@/components/settings/SettingsFooter";
+import { IgSwitch } from "@/components/settings/IgSwitch";
+import {
+  ScheduleDateTimePicker,
+  formatLocalDateTimeValue,
+} from "@/components/create/ScheduleDateTimePicker";
 import { StoryViewer } from "@/components/stories/StoryViewer";
 import { useModalEffect } from "@/hooks/useModalEffect";
 import {
@@ -88,6 +93,81 @@ function ProfileContent() {
   const [reels, setReels] = useState<PostDTO[]>([]);
   const [saved, setSaved] = useState<PostDTO[]>([]);
   const [tagged, setTagged] = useState<PostDTO[]>([]);
+  const [scheduled, setScheduled] = useState<PostDTO[]>([]);
+  const [drafts, setDrafts] = useState<PostDTO[]>([]);
+  const [scheduledBusyId, setScheduledBusyId] = useState<string | null>(null);
+  const [pendingSheetOpen, setPendingSheetOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const saved = sessionStorage.getItem("ig-profile-pending-sheet");
+      if (saved === username) {
+        setPendingSheetOpen(true);
+      }
+    } catch {
+      // ignore
+    }
+  }, [username]);
+
+  const setPendingSheetOpenPersisted = (open: boolean) => {
+    setPendingSheetOpen(open);
+    try {
+      if (open) sessionStorage.setItem("ig-profile-pending-sheet", username);
+      else sessionStorage.removeItem("ig-profile-pending-sheet");
+    } catch {
+      // ignore
+    }
+  };
+  const [pendingFilter, setPendingFilter] = useState<"all" | "scheduled" | "draft">("all");
+  const [confirmDeletePending, setConfirmDeletePending] = useState<PostDTO | null>(null);
+  const [pendingInfoTipOpen, setPendingInfoTipOpen] = useState(false);
+  const pendingInfoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [editingPendingPost, setEditingPendingPost] = useState<PostDTO | null>(null);
+  const [editPendingCaption, setEditPendingCaption] = useState("");
+  const [editPendingLocation, setEditPendingLocation] = useState("");
+  const [editPendingLocFocused, setEditPendingLocFocused] = useState(false);
+  const [editPendingLocSearching, setEditPendingLocSearching] = useState(false);
+  const [editPendingLocResults, setEditPendingLocResults] = useState<
+    Array<{ id: string; name: string; subtitle: string; fullLabel: string }>
+  >([]);
+  const editPendingLocTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [editPendingScheduled, setEditPendingScheduled] = useState(false);
+  const [editPendingAtLocal, setEditPendingAtLocal] = useState("");
+  const [editPendingSaving, setEditPendingSaving] = useState(false);
+  const [editPendingError, setEditPendingError] = useState("");
+
+  const startEditingPending = (post: PostDTO) => {
+    setEditingPendingPost(post);
+    setEditPendingCaption(post.caption || "");
+    setEditPendingLocation(post.location || "");
+    setEditPendingLocFocused(false);
+    setEditPendingLocResults([]);
+    const isSched = post.status === "SCHEDULED" && Boolean(post.scheduledAt);
+    setEditPendingScheduled(isSched);
+    setEditPendingAtLocal(
+      isSched && post.scheduledAt
+        ? formatLocalDateTimeValue(new Date(post.scheduledAt))
+        : formatLocalDateTimeValue(new Date(Date.now() + 10 * 60_000))
+    );
+    setEditPendingError("");
+  };
+
+  useEffect(() => {
+    if (!editingPendingPost || !editPendingLocFocused) return;
+    if (editPendingLocTimerRef.current) clearTimeout(editPendingLocTimerRef.current);
+    editPendingLocTimerRef.current = setTimeout(() => {
+      setEditPendingLocSearching(true);
+      fetch(`/api/locations/search?q=${encodeURIComponent(editPendingLocation.trim())}`)
+        .then((r) => (r.ok ? r.json() : { places: [] }))
+        .then((d) => setEditPendingLocResults(Array.isArray(d.places) ? d.places : []))
+        .catch(() => setEditPendingLocResults([]))
+        .finally(() => setEditPendingLocSearching(false));
+    }, 220);
+    return () => {
+      if (editPendingLocTimerRef.current) clearTimeout(editPendingLocTimerRef.current);
+    };
+  }, [editingPendingPost, editPendingLocFocused, editPendingLocation]);
   const [shareProfileOpen, setShareProfileOpen] = useState(false);
   const [tab, setTab] = useState<"posts" | "reels" | "saved" | "tagged">(initialTab);
   const [loading, setLoading] = useState(true);
@@ -223,6 +303,8 @@ function ProfileContent() {
           setReels(data.reels || []);
           setSaved(data.saved || []);
           setTagged(data.tagged || []);
+          setScheduled(Array.isArray(data.scheduled) ? data.scheduled : []);
+          setDrafts(Array.isArray(data.drafts) ? data.drafts : []);
         }
       } finally {
         if (!silent) setLoading(false);
@@ -234,6 +316,22 @@ function ProfileContent() {
   useEffect(() => {
     void loadProfile(false);
   }, [loadProfile, feedVersion, user?.id]);
+
+  // Auto-refresh profile right when the earliest scheduled post becomes due
+  useEffect(() => {
+    if (!profile?.isSelf || scheduled.length === 0) return;
+    const dueTimes = scheduled
+      .map((p) => (p.scheduledAt ? new Date(p.scheduledAt).getTime() : NaN))
+      .filter((ms) => Number.isFinite(ms));
+    if (dueTimes.length === 0) return;
+    const nextMs = Math.min(...dueTimes);
+    const delayMs = nextMs - Date.now() + 800;
+    if (delayMs > 24 * 60 * 60 * 1000) return;
+    const timer = window.setTimeout(() => {
+      void loadProfile(true);
+    }, Math.max(1000, delayMs));
+    return () => window.clearTimeout(timer);
+  }, [profile?.isSelf, scheduled, loadProfile]);
 
   const { pullDistance, refreshing, pullHandlers } = usePullToRefresh(async () => {
     await Promise.all([
@@ -1238,76 +1336,186 @@ function ProfileContent() {
             <span />
           </div>
         )}
-        {(tab === "saved" && activeCollectionName
-          ? saved.filter((p) => {
-              const col = collections.find((c) => c.name === activeCollectionName);
-              return col ? col.postIds.includes(p.id) : true;
-            })
-          : activeItems
-        ).length === 0 ? (
-          <div className="py-14 md:py-20 px-6 text-center flex flex-col items-center">
-            <div className="w-[62px] h-[62px] rounded-full border-[1.8px] border-[var(--ig-primary-text)]/80 flex items-center justify-center mb-4">
-              <svg
-                width="30"
-                height="30"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-                <circle cx="12" cy="13" r="4" />
-              </svg>
-            </div>
-            <p className="text-[22px] sm:text-[24px] font-bold mb-2">
-              {tab === "saved"
-                ? t.profile.emptySavedTitle
-                : tab === "reels"
-                ? t.profile.emptyReelsTitle
-                : tab === "tagged"
-                ? t.profile.emptyTaggedTitle
-                : t.profile.emptyPostsTitle}
-            </p>
-            <p className="text-[13px] text-[var(--ig-secondary-text)] max-w-[280px] leading-relaxed">
-              {tab === "saved"
-                ? t.profile.emptySavedDesc
-                : tab === "posts" && profile.isSelf
-                ? t.profile.emptySelfPostsDesc
-                : t.profile.emptyOtherDesc}
-            </p>
-            {tab === "posts" && profile.isSelf && (
-              <button
-                type="button"
-                onClick={() => openCreateModal("post")}
-                className="mt-4 text-[14px] font-semibold text-[var(--ig-link-text)] hover:opacity-75 transition-opacity"
-              >
-                {locale === "en" ? "Share your first photo" : "分享你的首张照片"}
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="grid grid-cols-3 gap-[2px] rounded-none md:rounded-t-[12px] overflow-hidden">
-            {(tab === "saved" && activeCollectionName
+        {(() => {
+          const gridPosts =
+            tab === "saved" && activeCollectionName
               ? saved.filter((p) => {
                   const col = collections.find((c) => c.name === activeCollectionName);
                   return col ? col.postIds.includes(p.id) : true;
                 })
-              : activeItems
-            ).map((post) => {
-              const m = post.media[0];
-              const thumb = m?.thumbnailUrl || m?.mediaUrl;
-              return (
+              : activeItems;
+          const visibleScheduled =
+            profile.isSelf && (tab === "posts" || tab === "reels")
+              ? tab === "reels"
+                ? scheduled.filter((p) => p.type === "REEL")
+                : scheduled
+              : [];
+          const visibleDrafts =
+            profile.isSelf && (tab === "posts" || tab === "reels")
+              ? tab === "reels"
+                ? drafts.filter((p) => p.type === "REEL")
+                : drafts
+              : [];
+          const pendingItems = [...visibleScheduled, ...visibleDrafts];
+          const hasPendingTile = pendingItems.length > 0;
+
+          if (gridPosts.length === 0 && !hasPendingTile) {
+            return (
+              <div className="py-14 md:py-20 px-6 text-center flex flex-col items-center">
+                <div className="w-[62px] h-[62px] rounded-full border-[1.8px] border-[var(--ig-primary-text)]/80 flex items-center justify-center mb-4">
+                  <svg
+                    width="30"
+                    height="30"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                    <circle cx="12" cy="13" r="4" />
+                  </svg>
+                </div>
+                <p className="text-[22px] sm:text-[24px] font-bold mb-2">
+                  {tab === "saved"
+                    ? t.profile.emptySavedTitle
+                    : tab === "reels"
+                    ? t.profile.emptyReelsTitle
+                    : tab === "tagged"
+                    ? t.profile.emptyTaggedTitle
+                    : t.profile.emptyPostsTitle}
+                </p>
+                <p className="text-[13px] text-[var(--ig-secondary-text)] max-w-[280px] leading-relaxed">
+                  {tab === "saved"
+                    ? t.profile.emptySavedDesc
+                    : tab === "posts" && profile.isSelf
+                    ? t.profile.emptySelfPostsDesc
+                    : t.profile.emptyOtherDesc}
+                </p>
+                {tab === "posts" && profile.isSelf && (
+                  <button
+                    type="button"
+                    onClick={() => openCreateModal("post")}
+                    className="mt-4 text-[14px] font-semibold text-[var(--ig-link-text)] hover:opacity-75 transition-opacity"
+                  >
+                    {locale === "en" ? "Share your first photo" : "分享你的首张照片"}
+                  </button>
+                )}
+              </div>
+            );
+          }
+
+          const coverPost = pendingItems[0];
+          const coverMedia = coverPost?.media[0];
+          const coverThumb = coverMedia?.thumbnailUrl || coverMedia?.mediaUrl;
+          const hasSched = visibleScheduled.length > 0;
+          const hasDraft = visibleDrafts.length > 0;
+          const folderTitle =
+            hasSched && hasDraft
+              ? locale === "zh-TW"
+                ? "草稿與定時"
+                : locale.startsWith("zh")
+                ? "草稿与定时"
+                : locale === "ja"
+                ? "下書き・予約"
+                : locale === "ko"
+                ? "임시·예약"
+                : "Drafts"
+              : hasSched
+              ? locale === "zh-TW"
+                ? "定時發布"
+                : locale.startsWith("zh")
+                ? "定时发布"
+                : locale === "ja"
+                ? "予約投稿"
+                : locale === "ko"
+                ? "예약 게시물"
+                : "Scheduled"
+              : locale === "zh-TW"
+              ? "草稿箱"
+              : locale.startsWith("zh")
+              ? "草稿箱"
+              : locale === "ja"
+              ? "下書き"
+              : locale === "ko"
+              ? "임시 저장"
+              : "Drafts";
+
+          return (
+            <div className="grid grid-cols-3 gap-[2px] rounded-none md:rounded-t-[12px] overflow-hidden">
+              {hasPendingTile && (
                 <button
-                  key={post.id}
                   type="button"
-                  onClick={() => openPostModal(post.id)}
-                  className="group relative aspect-[3/4] overflow-hidden bg-[var(--ig-secondary-bg)] block w-full"
+                  onClick={() => {
+                    setPendingFilter("all");
+                    setPendingSheetOpenPersisted(true);
+                  }}
+                  className="group relative aspect-[3/4] overflow-hidden bg-[#18181b] block w-full text-left"
                 >
-                  {m?.mediaType === "VIDEO" && !m.thumbnailUrl ? (
-                    <video src={m.mediaUrl} muted className="w-full h-full object-cover" />
+                  {coverMedia?.mediaType === "VIDEO" && !coverMedia.thumbnailUrl ? (
+                    <video
+                      src={coverMedia.mediaUrl}
+                      muted
+                      className="w-full h-full object-cover scale-[1.03] group-hover:scale-[1.07] transition-transform duration-300"
+                    />
+                  ) : coverThumb ? (
+                    <img
+                      src={coverThumb}
+                      alt=""
+                      className="w-full h-full object-cover scale-[1.03] group-hover:scale-[1.07] transition-transform duration-300"
+                    />
+                  ) : null}
+                  <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-black/40 to-black/55 group-hover:from-black/20 group-hover:via-black/35 group-hover:to-black/50 transition-colors" />
+                  {/* Top-right private lock indicator (+ subtle count when > 1) */}
+                  <span
+                    className="absolute top-2 right-2 h-[22px] px-1.5 rounded-full bg-black/45 backdrop-blur-md flex items-center gap-1 text-white/90"
+                    title={locale.startsWith("zh") ? "仅自己可见" : "Only visible to you"}
+                  >
+                    <svg width="10.5" height="10.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                      <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                    </svg>
+                    {pendingItems.length > 1 && (
+                      <span className="text-[10.5px] font-semibold leading-none tabular-nums">
+                        {pendingItems.length}
+                      </span>
+                    )}
+                  </span>
+                  {/* Center clean icon + single title */}
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-2 text-center text-white">
+                    <span className="w-9 h-9 rounded-full bg-black/35 backdrop-blur-md border border-white/25 flex items-center justify-center shadow-sm">
+                      {hasSched && !hasDraft ? (
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <circle cx="12" cy="12" r="10" />
+                          <polyline points="12 6 12 12 16 14" />
+                        </svg>
+                      ) : (
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <rect x="4" y="4" width="13" height="13" rx="2" />
+                          <path d="M9 20h9a2 2 0 0 0 2-2V9" />
+                        </svg>
+                      )}
+                    </span>
+                    <span className="text-[13px] font-semibold tracking-wide leading-tight drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)]">
+                      {folderTitle}
+                    </span>
+                  </div>
+                </button>
+              )}
+              {gridPosts.map((post) => {
+                const m = post.media[0];
+                const thumb = m?.thumbnailUrl || m?.mediaUrl;
+                return (
+                  <button
+                    key={post.id}
+                    type="button"
+                    onClick={() => openPostModal(post.id)}
+                    className="group relative aspect-[3/4] overflow-hidden bg-[var(--ig-secondary-bg)] block w-full"
+                  >
+                    {m?.mediaType === "VIDEO" && !m.thumbnailUrl ? (
+                      <video src={m.mediaUrl} muted className="w-full h-full object-cover" />
                   ) : (
                     <img
                       src={thumb}
@@ -1345,8 +1553,9 @@ function ProfileContent() {
                 </button>
               );
             })}
-          </div>
-        )}
+            </div>
+          );
+        })()}
         </>
         )}
       </div>
@@ -1657,6 +1866,830 @@ function ProfileContent() {
         onClose={() => setProfileReportOpen(false)}
         onReported={() => flashProfileToast(t.feed.reportedNotice)}
       />
+
+      {pendingSheetOpen && profile.isSelf && (() => {
+        const scopedScheduled =
+          tab === "reels"
+            ? scheduled.filter((p) => p.type === "REEL")
+            : scheduled;
+        const scopedDrafts =
+          tab === "reels"
+            ? drafts.filter((p) => p.type === "REEL")
+            : drafts;
+        const allPending = [...scopedScheduled, ...scopedDrafts];
+        const filteredPending =
+          pendingFilter === "scheduled"
+            ? scopedScheduled
+            : pendingFilter === "draft"
+            ? scopedDrafts
+            : allPending;
+        const showTabs = scopedScheduled.length > 0 && scopedDrafts.length > 0;
+
+        const privacyNoticeText =
+          locale === "zh-TW"
+            ? "僅自己可見，發布前不會對外展示"
+            : locale.startsWith("zh")
+            ? "仅自己可见，发布前不会对外展示"
+            : locale === "ja"
+            ? "自分のみ表示され、公開前は他のユーザーに表示されません"
+            : locale === "ko"
+            ? "나만 볼 수 있으며 게시 전까지 다른 사람에게 표시되지 않습니다"
+            : "Only visible to you and hidden from others until published";
+
+        const closePendingSheet = () => {
+          setPendingSheetOpenPersisted(false);
+          setEditingPendingPost(null);
+          setPendingInfoTipOpen(false);
+          setEditPendingError("");
+        };
+
+        const savePendingEdits = async (publishAfter = false) => {
+          if (!editingPendingPost || editPendingSaving) return;
+          setEditPendingError("");
+
+          if (!publishAfter && editPendingScheduled) {
+            const dt = editPendingAtLocal ? new Date(editPendingAtLocal) : null;
+            if (!dt || !Number.isFinite(dt.getTime()) || dt.getTime() <= Date.now()) {
+              setEditPendingError(
+                locale === "zh-TW"
+                  ? "請選擇晚於目前時間的定時發布時間"
+                  : locale.startsWith("zh")
+                  ? "请选择晚于当前时间的定时发布时间"
+                  : locale === "ja"
+                  ? "現在より後の予約日時を選択してください"
+                  : locale === "ko"
+                  ? "현재 시간 이후의 예약 시간을 선택하세요"
+                  : "Please select a future date and time"
+              );
+              return;
+            }
+          }
+
+          setEditPendingSaving(true);
+          try {
+            const patchRes = await fetch(`/api/posts/${editingPendingPost.id}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                caption: editPendingCaption,
+                location: editPendingLocation,
+                ...(publishAfter
+                  ? {}
+                  : editPendingScheduled
+                  ? {
+                      status: "SCHEDULED",
+                      scheduledAt: new Date(editPendingAtLocal).toISOString(),
+                    }
+                  : {
+                      status: "DRAFT",
+                      scheduledAt: null,
+                    }),
+              }),
+            });
+            if (!patchRes.ok) {
+              const errBody = await patchRes.json().catch(() => null);
+              setEditPendingError(
+                typeof errBody?.error === "string"
+                  ? errBody.error
+                  : locale.startsWith("zh")
+                  ? "保存失败，请重试"
+                  : "Failed to save"
+              );
+              return;
+            }
+
+            if (publishAfter) {
+              const pubRes = await fetch(`/api/posts/${editingPendingPost.id}/publish`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({}),
+              });
+              if (pubRes.ok) {
+                flashProfileToast(
+                  locale.startsWith("zh") ? "已立即发布" : "Published now"
+                );
+                setEditingPendingPost(null);
+                await loadProfile(true);
+                if (allPending.length <= 1) {
+                  closePendingSheet();
+                }
+              }
+            } else {
+              flashProfileToast(
+                locale === "zh-TW"
+                  ? "已儲存修改"
+                  : locale.startsWith("zh")
+                  ? "已保存修改"
+                  : locale === "ja"
+                  ? "変更を保存しました"
+                  : locale === "ko"
+                  ? "변경 사항이 저장되었습니다"
+                  : "Changes saved"
+              );
+              setEditingPendingPost(null);
+              await loadProfile(true);
+            }
+          } finally {
+            setEditPendingSaving(false);
+          }
+        };
+
+        return (
+          <div
+            className="fixed inset-0 z-[85] bg-black/60 backdrop-blur-[2px] flex items-end md:items-center justify-center p-0 md:p-4"
+            onClick={closePendingSheet}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full md:max-w-[460px] max-h-[85dvh] rounded-t-[20px] md:rounded-[16px] bg-[var(--ig-elevated-bg)] border-t md:border border-[var(--ig-subtle-border)] flex flex-col overflow-hidden shadow-2xl ig-sheet-up md:ig-modal-in"
+            >
+              {/* Mobile drag handle */}
+              <div className="md:hidden pt-2.5 pb-1 flex justify-center shrink-0">
+                <span className="w-9 h-1 rounded-full bg-[var(--ig-secondary-text)]/35" />
+              </div>
+
+              {/* Header */}
+              <div className="px-4 py-3 border-b border-[var(--ig-separator)] flex items-center justify-between gap-2 shrink-0">
+                {editingPendingPost ? (
+                  <div className="w-full grid grid-cols-[1fr_auto_1fr] items-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingPendingPost(null);
+                        setEditPendingError("");
+                      }}
+                      className="justify-self-start inline-flex items-center gap-0.5 text-[14px] font-medium text-[var(--ig-primary-text)] hover:opacity-70 transition-opacity"
+                    >
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                        <polyline points="15 18 9 12 15 6" />
+                      </svg>
+                      <span>{t.more.back}</span>
+                    </button>
+                    <h3 className="text-[15.5px] font-bold text-[var(--ig-primary-text)] truncate text-center">
+                      {editingPendingPost.status === "DRAFT"
+                        ? locale === "zh-TW"
+                          ? "編輯草稿"
+                          : locale.startsWith("zh")
+                          ? "编辑草稿"
+                          : locale === "ja"
+                          ? "下書きを編集"
+                          : locale === "ko"
+                          ? "임시 저장 편집"
+                          : "Edit draft"
+                        : locale === "zh-TW"
+                        ? "編輯定時貼文"
+                        : locale.startsWith("zh")
+                        ? "编辑定时帖子"
+                        : locale === "ja"
+                        ? "予約投稿を編集"
+                        : locale === "ko"
+                        ? "예약 게시물 편집"
+                        : "Edit scheduled"}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={closePendingSheet}
+                      aria-label={t.feed.cancel}
+                      className="justify-self-end w-8 h-8 rounded-full hover:bg-[var(--ig-hover-bg)] flex items-center justify-center text-[var(--ig-primary-text)]"
+                    >
+                      <CloseIcon size={18} />
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="relative flex items-center gap-1.5 min-w-0">
+                      <h3 className="text-[15.5px] font-bold text-[var(--ig-primary-text)] truncate">
+                        {locale === "zh-TW"
+                          ? `草稿與定時發布 (${allPending.length})`
+                          : locale.startsWith("zh")
+                          ? `草稿与定时发布 (${allPending.length})`
+                          : locale === "ja"
+                          ? `下書き・予約投稿 (${allPending.length})`
+                          : locale === "ko"
+                          ? `임시 저장 및 예약 (${allPending.length})`
+                          : `Drafts & Scheduled (${allPending.length})`}
+                      </h3>
+                      <button
+                        type="button"
+                        aria-label={privacyNoticeText}
+                        onPointerDown={() => {
+                          if (pendingInfoTimerRef.current) {
+                            clearTimeout(pendingInfoTimerRef.current);
+                          }
+                          pendingInfoTimerRef.current = setTimeout(() => {
+                            setPendingInfoTipOpen(true);
+                          }, 300);
+                        }}
+                        onPointerUp={() => {
+                          if (pendingInfoTimerRef.current) {
+                            clearTimeout(pendingInfoTimerRef.current);
+                            pendingInfoTimerRef.current = null;
+                          }
+                        }}
+                        onPointerLeave={() => {
+                          if (pendingInfoTimerRef.current) {
+                            clearTimeout(pendingInfoTimerRef.current);
+                            pendingInfoTimerRef.current = null;
+                          }
+                          setPendingInfoTipOpen(false);
+                        }}
+                        onPointerCancel={() => {
+                          if (pendingInfoTimerRef.current) {
+                            clearTimeout(pendingInfoTimerRef.current);
+                            pendingInfoTimerRef.current = null;
+                          }
+                        }}
+                        onClick={() => setPendingInfoTipOpen((v) => !v)}
+                        className="w-5 h-5 rounded-full flex items-center justify-center text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)] active:scale-95 transition-colors shrink-0 select-none"
+                      >
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <circle cx="12" cy="12" r="10" />
+                          <line x1="12" y1="8" x2="12" y2="12" />
+                          <circle cx="12" cy="16" r="0.8" fill="currentColor" stroke="none" />
+                        </svg>
+                      </button>
+                      {pendingInfoTipOpen && (
+                        <div className="absolute left-0 top-full mt-2 z-30 w-max max-w-[260px] px-3 py-2 rounded-[10px] bg-[#1c1e21] text-white text-[12px] leading-[17px] shadow-xl border border-white/10">
+                          {privacyNoticeText}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={closePendingSheet}
+                      aria-label={t.feed.cancel}
+                      className="w-8 h-8 rounded-full hover:bg-[var(--ig-hover-bg)] flex items-center justify-center text-[var(--ig-primary-text)] shrink-0"
+                    >
+                      <CloseIcon size={18} />
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {editingPendingPost ? (
+                /* Inline Draft / Scheduled Post Editor */
+                <>
+                  <div className="flex-1 overflow-y-auto divide-y divide-[var(--ig-separator)]/70">
+                    {editPendingError && (
+                      <div className="px-4 py-2.5 bg-[var(--ig-destructive)]/10 text-[var(--ig-destructive)] text-[12.5px] font-medium">
+                        {editPendingError}
+                      </div>
+                    )}
+
+                    {/* Media preview + Caption (aligned heights, Instagram composer style) */}
+                    <div className="px-4 py-3.5 flex items-start gap-3">
+                      <div className="w-[74px] h-[94px] rounded-[10px] overflow-hidden bg-[var(--ig-secondary-bg)] shrink-0 ring-1 ring-black/5">
+                        {editingPendingPost.media[0]?.mediaType === "VIDEO" &&
+                        !editingPendingPost.media[0]?.thumbnailUrl ? (
+                          <video
+                            src={editingPendingPost.media[0].mediaUrl}
+                            muted
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <img
+                            src={
+                              editingPendingPost.media[0]?.thumbnailUrl ||
+                              editingPendingPost.media[0]?.mediaUrl ||
+                              ""
+                            }
+                            alt=""
+                            className="w-full h-full object-cover"
+                          />
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0 flex flex-col">
+                        <textarea
+                          value={editPendingCaption}
+                          onChange={(e) => setEditPendingCaption(e.target.value)}
+                          maxLength={2200}
+                          rows={4}
+                          placeholder={t.createModal.postCaptionPlaceholder}
+                          className="w-full h-[80px] bg-transparent text-[14px] leading-[20px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none resize-none"
+                        />
+                        <div className="text-right text-[11px] text-[var(--ig-secondary-text)] tabular-nums">
+                          {editPendingCaption.length}/2,200
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Location inline row with POI search */}
+                    <div className="relative px-4 py-3">
+                      <div className="flex items-center gap-2.5">
+                        <svg
+                          width="17"
+                          height="17"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.9"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          className="text-[var(--ig-secondary-text)] shrink-0"
+                        >
+                          <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                          <circle cx="12" cy="10" r="3" />
+                        </svg>
+                        <input
+                          type="text"
+                          value={editPendingLocation}
+                          onFocus={() => setEditPendingLocFocused(true)}
+                          onBlur={() => setTimeout(() => setEditPendingLocFocused(false), 180)}
+                          onChange={(e) => {
+                            setEditPendingLocation(e.target.value);
+                            setEditPendingLocFocused(true);
+                          }}
+                          maxLength={120}
+                          placeholder={t.createModal.addLocation}
+                          className="flex-1 min-w-0 h-[30px] bg-transparent text-[14px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none"
+                        />
+                        {editPendingLocation && (
+                          <button
+                            type="button"
+                            onClick={() => setEditPendingLocation("")}
+                            className="text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)] p-1"
+                          >
+                            <CloseIcon size={13} />
+                          </button>
+                        )}
+                      </div>
+                      {editPendingLocFocused && (editPendingLocSearching || editPendingLocResults.length > 0) && (
+                        <div className="mt-2 rounded-[10px] border border-[var(--ig-separator)] bg-[var(--ig-primary-bg)] max-h-[168px] overflow-y-auto divide-y divide-[var(--ig-separator)]/50 shadow-md">
+                          {editPendingLocSearching && editPendingLocResults.length === 0 ? (
+                            <div className="px-3 py-2 text-[12px] text-[var(--ig-secondary-text)]">
+                              {t.feed.loading}
+                            </div>
+                          ) : (
+                            editPendingLocResults.map((place) => (
+                              <button
+                                key={place.id}
+                                type="button"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => {
+                                  setEditPendingLocation(place.fullLabel);
+                                  setEditPendingLocFocused(false);
+                                }}
+                                className="w-full px-3 py-2 text-left hover:bg-[var(--ig-hover-bg)] transition-colors"
+                              >
+                                <div className="text-[13px] font-semibold text-[var(--ig-primary-text)] truncate">
+                                  {place.name}
+                                </div>
+                                {place.subtitle && (
+                                  <div className="text-[11px] text-[var(--ig-secondary-text)] truncate">
+                                    {place.subtitle}
+                                  </div>
+                                )}
+                              </button>
+                            ))
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Schedule toggle + custom picker */}
+                    <div className="px-4 py-3.5 space-y-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="inline-flex items-center gap-2.5 text-[14.5px] font-normal text-[var(--ig-primary-text)]">
+                          <svg
+                            width="17"
+                            height="17"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.9"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            className="text-[var(--ig-secondary-text)] shrink-0"
+                          >
+                            <circle cx="12" cy="12" r="10" />
+                            <polyline points="12 6 12 12 16 14" />
+                          </svg>
+                          <span>
+                            {locale === "zh-TW"
+                              ? "定時發布"
+                              : locale.startsWith("zh")
+                              ? "定时发布"
+                              : locale === "ja"
+                              ? "投稿を予約"
+                              : locale === "ko"
+                              ? "게시물 예약"
+                              : "Schedule post"}
+                          </span>
+                        </span>
+                        <IgSwitch
+                          checked={editPendingScheduled}
+                          onChange={(next) => {
+                            setEditPendingScheduled(next);
+                            setEditPendingError("");
+                            if (next) {
+                              const ms = editPendingAtLocal
+                                ? new Date(editPendingAtLocal).getTime()
+                                : 0;
+                              if (!Number.isFinite(ms) || ms <= Date.now() + 30_000) {
+                                setEditPendingAtLocal(
+                                  formatLocalDateTimeValue(new Date(Date.now() + 10 * 60_000))
+                                );
+                              }
+                            }
+                          }}
+                          ariaLabel={locale.startsWith("zh") ? "定时发布" : "Schedule post"}
+                        />
+                      </div>
+                      {editPendingScheduled && (
+                        <ScheduleDateTimePicker
+                          value={editPendingAtLocal}
+                          onChange={(v) => {
+                            setEditPendingAtLocal(v);
+                            setEditPendingError("");
+                          }}
+                          locale={locale}
+                        />
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Sticky footer action bar with breathing room */}
+                  <div className="px-4 pt-3 pb-[calc(20px+env(safe-area-inset-bottom,0px))] border-t border-[var(--ig-separator)]/70 bg-[var(--ig-elevated-bg)] flex items-center gap-2.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={editPendingSaving}
+                      onClick={() => void savePendingEdits(false)}
+                      className="flex-1 h-[42px] rounded-[12px] bg-[var(--ig-secondary-bg)] hover:bg-[var(--ig-hover-bg)] text-[14px] font-semibold text-[var(--ig-primary-text)] disabled:opacity-40 active:scale-[0.99] transition-all"
+                    >
+                      {editPendingScheduled
+                        ? locale === "zh-TW"
+                          ? "儲存定時"
+                          : locale.startsWith("zh")
+                          ? "保存定时"
+                          : locale === "ja"
+                          ? "予約を保存"
+                          : locale === "ko"
+                          ? "예약 저장"
+                          : "Save schedule"
+                        : locale === "zh-TW"
+                        ? "儲存草稿"
+                        : locale.startsWith("zh")
+                        ? "保存草稿"
+                        : locale === "ja"
+                        ? "下書きを保存"
+                        : locale === "ko"
+                        ? "임시 저장"
+                        : "Save draft"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={editPendingSaving}
+                      onClick={() => void savePendingEdits(true)}
+                      className="flex-1 h-[42px] rounded-[12px] bg-[#0095F6] hover:bg-[#1877F2] text-white text-[14px] font-semibold disabled:opacity-40 active:scale-[0.99] transition-all"
+                    >
+                      {locale === "zh-TW"
+                        ? "立即發布"
+                        : locale.startsWith("zh")
+                        ? "立即发布"
+                        : locale === "ja"
+                        ? "今すぐ公開"
+                        : locale === "ko"
+                        ? "지금 게시"
+                        : "Publish now"}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  {/* Filter pills when both drafts & scheduled exist */}
+                  {showTabs && (
+                    <div className="px-4 pt-2.5 pb-1.5 flex items-center gap-2 shrink-0">
+                      {(
+                        [
+                          {
+                            id: "all",
+                            label: locale.startsWith("zh")
+                              ? `全部 ${allPending.length}`
+                              : `All ${allPending.length}`,
+                          },
+                          {
+                            id: "scheduled",
+                            label: locale.startsWith("zh")
+                              ? `定时 ${scopedScheduled.length}`
+                              : `Scheduled ${scopedScheduled.length}`,
+                          },
+                          {
+                            id: "draft",
+                            label: locale.startsWith("zh")
+                              ? `草稿 ${scopedDrafts.length}`
+                              : `Drafts ${scopedDrafts.length}`,
+                          },
+                        ] as const
+                      ).map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setPendingFilter(item.id)}
+                          className={`h-[30px] px-3.5 rounded-full text-[12.5px] font-semibold transition-all ${
+                            pendingFilter === item.id
+                              ? "bg-[var(--ig-primary-text)] text-[var(--ig-primary-bg)] shadow-xs"
+                              : "bg-[var(--ig-secondary-bg)] text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)]"
+                          }`}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Scrollable list */}
+                  <div className="flex-1 overflow-y-auto px-3 pt-2 pb-[calc(18px+env(safe-area-inset-bottom,0px))] space-y-2">
+                    {filteredPending.length === 0 ? (
+                      <div className="py-12 text-center text-[13px] text-[var(--ig-secondary-text)]">
+                        {locale.startsWith("zh") ? "暂无待发布内容" : "No pending items"}
+                      </div>
+                    ) : (
+                      filteredPending.map((post) => {
+                        const m = post.media[0];
+                        const thumb = m?.thumbnailUrl || m?.mediaUrl;
+                        const busy = scheduledBusyId === post.id;
+                        const isDraft = post.status === "DRAFT";
+                        const hasCaption = Boolean(post.caption?.trim());
+                        const timeStr =
+                          !isDraft && post.scheduledAt
+                            ? new Date(post.scheduledAt).toLocaleString(undefined, {
+                                month: "2-digit",
+                                day: "2-digit",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })
+                            : "";
+                        return (
+                          <div
+                            key={post.id}
+                            className="p-2.5 rounded-[14px] bg-[var(--ig-secondary-bg)]/55 hover:bg-[var(--ig-secondary-bg)] border border-[var(--ig-separator)]/50 flex items-center gap-3 transition-colors"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => startEditingPending(post)}
+                              className="relative w-[54px] h-[68px] rounded-[10px] overflow-hidden bg-[var(--ig-secondary-bg)] shrink-0 ring-1 ring-black/5"
+                            >
+                              {m?.mediaType === "VIDEO" && !m.thumbnailUrl ? (
+                                <video
+                                  src={m.mediaUrl}
+                                  muted
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : thumb ? (
+                                <img
+                                  src={thumb}
+                                  alt=""
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : null}
+                              {post.type === "REEL" && (
+                                <span className="absolute top-1 right-1 text-white drop-shadow">
+                                  <ReelsIcon size={12} active />
+                                </span>
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => startEditingPending(post)}
+                              className="flex-1 min-w-0 text-left space-y-1"
+                            >
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums ${
+                                    isDraft
+                                      ? "bg-[var(--ig-primary-bg)] text-[var(--ig-secondary-text)] border border-[var(--ig-separator)]/70"
+                                      : "bg-[#0095F6]/12 text-[#0095F6]"
+                                  }`}
+                                >
+                                  {isDraft ? (
+                                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                                      <polyline points="14 2 14 8 20 8" />
+                                    </svg>
+                                  ) : (
+                                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                                      <circle cx="12" cy="12" r="10" />
+                                      <polyline points="12 6 12 12 16 14" />
+                                    </svg>
+                                  )}
+                                  <span>
+                                    {isDraft
+                                      ? locale === "zh-TW"
+                                        ? "草稿"
+                                        : locale.startsWith("zh")
+                                        ? "草稿"
+                                        : locale === "ja"
+                                        ? "下書き"
+                                        : locale === "ko"
+                                        ? "임시 저장"
+                                        : "Draft"
+                                      : timeStr}
+                                  </span>
+                                </span>
+                              </div>
+                              <p
+                                className={`text-[13.5px] truncate leading-[18px] ${
+                                  hasCaption
+                                    ? "font-medium text-[var(--ig-primary-text)]"
+                                    : "text-[var(--ig-secondary-text)]"
+                                }`}
+                              >
+                                {hasCaption
+                                  ? post.caption?.trim()
+                                  : locale.startsWith("zh")
+                                  ? "未填写文案"
+                                  : "No caption"}
+                              </p>
+                              {post.location && (
+                                <p className="text-[11.5px] text-[var(--ig-secondary-text)] truncate">
+                                  {post.location}
+                                </p>
+                              )}
+                            </button>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => startEditingPending(post)}
+                                aria-label={locale.startsWith("zh") ? "编辑" : "Edit"}
+                                title={locale.startsWith("zh") ? "编辑" : "Edit"}
+                                className="w-8 h-8 rounded-full bg-[var(--ig-primary-bg)] hover:bg-[var(--ig-hover-bg)] border border-[var(--ig-separator)]/70 text-[var(--ig-primary-text)] flex items-center justify-center disabled:opacity-40 active:scale-95 transition-all"
+                              >
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                  <path d="M12 20h9" />
+                                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                                </svg>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={async () => {
+                                  setScheduledBusyId(post.id);
+                                  try {
+                                    const res = await fetch(`/api/posts/${post.id}/publish`, {
+                                      method: "POST",
+                                      headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({}),
+                                    });
+                                    if (res.ok) {
+                                      flashProfileToast(
+                                        locale.startsWith("zh") ? "已立即发布" : "Published now"
+                                      );
+                                      await loadProfile(true);
+                                      if (allPending.length <= 1) {
+                                        closePendingSheet();
+                                      }
+                                    }
+                                  } finally {
+                                    setScheduledBusyId(null);
+                                  }
+                                }}
+                                className="h-8 px-3.5 rounded-full bg-[#0095F6] hover:bg-[#1877F2] text-white text-[12px] font-semibold disabled:opacity-40 active:scale-95 transition-all"
+                              >
+                                {locale === "zh-TW"
+                                  ? "發布"
+                                  : locale.startsWith("zh")
+                                  ? "发布"
+                                  : locale === "ja"
+                                  ? "公開"
+                                  : locale === "ko"
+                                  ? "게시"
+                                  : "Post"}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => setConfirmDeletePending(post)}
+                                aria-label={t.feed.delete}
+                                title={t.feed.delete}
+                                className="w-8 h-8 rounded-full bg-[var(--ig-primary-bg)] hover:bg-[var(--ig-destructive)]/12 border border-[var(--ig-separator)]/70 text-[var(--ig-secondary-text)] hover:text-[var(--ig-destructive)] hover:border-[var(--ig-destructive)]/30 flex items-center justify-center disabled:opacity-40 active:scale-95 transition-all"
+                              >
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                  <polyline points="3 6 5 6 21 6" />
+                                  <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                                  <path d="M10 11v6" />
+                                  <path d="M14 11v6" />
+                                </svg>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {confirmDeletePending && (
+        <div
+          className="fixed inset-0 z-[92] bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-6"
+          onClick={() => setConfirmDeletePending(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[320px] rounded-[16px] bg-[var(--ig-elevated-bg)] border border-[var(--ig-subtle-border)] overflow-hidden text-center shadow-2xl ig-modal-in"
+          >
+            <div className="px-6 pt-6 pb-5">
+              <h4 className="text-[16.5px] font-bold text-[var(--ig-primary-text)]">
+                {confirmDeletePending.status === "DRAFT"
+                  ? locale === "zh-TW"
+                    ? "刪除草稿？"
+                    : locale.startsWith("zh")
+                    ? "删除草稿？"
+                    : locale === "ja"
+                    ? "下書きを削除しますか？"
+                    : locale === "ko"
+                    ? "임시 저장을 삭제할까요?"
+                    : "Delete draft?"
+                  : locale === "zh-TW"
+                  ? "取消定時發布？"
+                  : locale.startsWith("zh")
+                  ? "取消定时发布？"
+                  : locale === "ja"
+                  ? "予約投稿を削除しますか？"
+                  : locale === "ko"
+                  ? "예약 게시물을 삭제할까요?"
+                  : "Delete scheduled post?"}
+              </h4>
+              <p className="mt-1.5 text-[13px] leading-[18px] text-[var(--ig-secondary-text)]">
+                {confirmDeletePending.status === "DRAFT"
+                  ? locale === "zh-TW"
+                    ? "刪除後將無法恢復此草稿。"
+                    : locale.startsWith("zh")
+                    ? "删除后将无法恢复此草稿。"
+                    : locale === "ja"
+                    ? "削除すると元に戻すことはできません。"
+                    : locale === "ko"
+                    ? "삭제하면 복구할 수 없습니다."
+                    : "This draft will be permanently deleted and cannot be recovered."
+                  : locale === "zh-TW"
+                  ? "取消後此定時貼文將被永久刪除，無法恢復。"
+                  : locale.startsWith("zh")
+                  ? "取消后该定时帖子将被永久删除，无法恢复。"
+                  : locale === "ja"
+                  ? "この予約投稿は完全に削除され、元に戻せません。"
+                  : locale === "ko"
+                  ? "이 예약 게시물은 영구적으로 삭제되며 복구할 수 없습니다."
+                  : "This scheduled post will be permanently deleted and will not be published."}
+              </p>
+            </div>
+            <div className="border-t border-[var(--ig-separator)] divide-y divide-[var(--ig-separator)]">
+              <button
+                type="button"
+                disabled={scheduledBusyId === confirmDeletePending.id}
+                onClick={async () => {
+                  const target = confirmDeletePending;
+                  const isDraft = target.status === "DRAFT";
+                  setScheduledBusyId(target.id);
+                  try {
+                    const res = await fetch(`/api/posts/${target.id}`, {
+                      method: "DELETE",
+                    });
+                    if (res.ok) {
+                      const remainingCount = scheduled.length + drafts.length - 1;
+                      if (isDraft) {
+                        setDrafts((prev) => prev.filter((x) => x.id !== target.id));
+                        flashProfileToast(
+                          locale.startsWith("zh") ? "已删除草稿" : "Draft deleted"
+                        );
+                      } else {
+                        setScheduled((prev) => prev.filter((x) => x.id !== target.id));
+                        flashProfileToast(
+                          locale.startsWith("zh")
+                            ? "已取消定时发布"
+                            : "Scheduled post deleted"
+                        );
+                      }
+                      setConfirmDeletePending(null);
+                      if (remainingCount <= 0) {
+                        setPendingSheetOpen(false);
+                      }
+                    }
+                  } finally {
+                    setScheduledBusyId(null);
+                  }
+                }}
+                className="w-full h-[46px] text-[14.5px] font-bold text-[var(--ig-destructive)] hover:bg-[var(--ig-hover-bg)] disabled:opacity-40 transition-colors"
+              >
+                {t.feed.delete}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDeletePending(null)}
+                className="w-full h-[46px] text-[14.5px] font-medium text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
+              >
+                {t.feed.cancel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {profileToast && (
         <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[95] px-4 py-2 rounded-full bg-black/80 text-white text-[13px] font-medium shadow-lg">

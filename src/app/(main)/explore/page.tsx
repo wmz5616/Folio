@@ -7,7 +7,6 @@ import { useApp } from "@/context/AppContext";
 import { usePullToRefresh } from "@/hooks/useMobileGestures";
 import { fmt } from "@/i18n";
 import { UserAvatar } from "@/components/common/UserAvatar";
-import { LanguageSelect } from "@/components/common/LanguageSelect";
 import {
   HeartIcon,
   CommentIcon,
@@ -214,6 +213,17 @@ function ExploreContent() {
   const [searchAudio, setSearchAudio] = useState<SearchAudio[]>([]);
   const [searchPlaces, setSearchPlaces] = useState<SearchPlace[]>([]);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [suggestedUsers, setSuggestedUsers] = useState<SearchUser[]>([]);
+
+  useEffect(() => {
+    if (!searchFocused || suggestedUsers.length > 0) return;
+    fetch("/api/users/suggestions", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { users: [] }))
+      .then((d) => {
+        if (Array.isArray(d.users)) setSuggestedUsers(d.users.slice(0, 6));
+      })
+      .catch(() => {});
+  }, [searchFocused, suggestedUsers.length]);
 
   const loadExplore = useCallback(
     async (cursor?: string | null, silent = false) => {
@@ -492,16 +502,11 @@ function ExploreContent() {
           placeholder={t.explore.searchPlaceholder}
           className="w-full h-[36px] md:h-[40px] pl-11 pr-10 rounded-[25px] bg-[var(--ig-secondary-bg)] text-[16px] md:text-[16px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none"
         />
-        {(query || searchFocused) && (
+        {query && (
           <button
             type="button"
-            onClick={() => {
-              if (query) setQuery("");
-              else {
-                setSearchFocused(false);
-                setSearchTab("top");
-              }
-            }}
+            onClick={() => setQuery("")}
+            aria-label={t.feed.cancel}
             className="absolute right-3.5 w-4 h-4 rounded-full bg-[var(--ig-secondary-text)] text-[var(--ig-primary-bg)] flex items-center justify-center hover:opacity-80"
           >
             <CloseIcon size={10} />
@@ -544,104 +549,185 @@ function ExploreContent() {
       </div>
 
       {searchFocused ? (
-        <div className="w-full max-w-[591px] mx-auto px-4 md:px-0 min-h-[68vh] flex flex-col justify-between">
+        <div className="w-full max-w-[591px] mx-auto px-4 md:px-0 pb-24 md:pb-12">
           <div>
             {!query.trim() ? (
-              <div>
-                <div className="flex items-center justify-between py-2 mb-3">
-                  <span className="text-[16px] font-bold">{t.explore.recent}</span>
-                  {history.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={clearAllHistory}
-                      className="text-[14px] font-semibold text-[var(--ig-link-text)] hover:text-[var(--ig-link-hover)]"
-                    >
-                      {t.explore.clearAll}
-                    </button>
-                  )}
-                </div>
-
-                {history.length === 0 ? (
-                  <div className="py-20 text-center text-sm text-[var(--ig-secondary-text)]">
-                    {t.explore.noRecentSearches}
+              <div className="space-y-6">
+                <div>
+                  <div className="flex items-center justify-between py-1.5 mb-2">
+                    <span className="text-[15px] font-bold text-[var(--ig-primary-text)]">
+                      {t.explore.recent}
+                    </span>
+                    {history.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={clearAllHistory}
+                        className="text-[13.5px] font-semibold text-[var(--ig-link-text)] hover:text-[var(--ig-link-hover)]"
+                      >
+                        {t.explore.clearAll}
+                      </button>
+                    )}
                   </div>
-                ) : (
-                  <div className="space-y-1">
-                    {history.map((item) => {
-                      if (item.type === "hashtag") {
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => {
-                              setSearchFocused(false);
-                              router.push(`/explore/tags/${encodeURIComponent(item.query)}`);
-                            }}
-                            className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[var(--ig-hover-bg)] text-left"
-                          >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <div className="w-11 h-11 rounded-full border border-[var(--ig-separator)] flex items-center justify-center text-lg font-medium shrink-0">
-                                #
-                              </div>
-                              <div className="min-w-0">
-                                <div className="font-semibold text-sm truncate">#{item.query}</div>
-                                <div className="text-xs text-[var(--ig-secondary-text)]">
-                                  {t.explore.hashtag}
+
+                  {history.length === 0 ? (
+                    <div className="py-7 rounded-[14px] bg-[var(--ig-secondary-bg)]/50 text-center flex flex-col items-center gap-2">
+                      <span className="w-10 h-10 rounded-full bg-[var(--ig-secondary-bg)] flex items-center justify-center text-[var(--ig-secondary-text)]">
+                        <SearchIcon size={18} />
+                      </span>
+                      <span className="text-[13px] text-[var(--ig-secondary-text)]">
+                        {t.explore.noRecentSearches}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="space-y-1">
+                      {history.map((item) => {
+                        if (item.type === "hashtag") {
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => {
+                                setSearchFocused(false);
+                                router.push(`/explore/tags/${encodeURIComponent(item.query)}`);
+                              }}
+                              className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[var(--ig-hover-bg)] text-left"
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <div className="w-11 h-11 rounded-full border border-[var(--ig-separator)] flex items-center justify-center text-lg font-medium shrink-0">
+                                  #
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="font-semibold text-sm truncate">#{item.query}</div>
+                                  <div className="text-xs text-[var(--ig-secondary-text)]">
+                                    {t.explore.hashtag}
+                                  </div>
                                 </div>
                               </div>
+                              <span
+                                onClick={(e) => removeHistoryItem(item.id, e)}
+                                className="p-2 text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)]"
+                              >
+                                <CloseIcon size={14} />
+                              </span>
+                            </button>
+                          );
+                        }
+
+                        const u = item.user;
+                        return (
+                          <Link
+                            key={item.id}
+                            href={`/${encodeURIComponent(u?.username || item.query)}`}
+                            className="flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[var(--ig-hover-bg)]"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <UserAvatar
+                                src={u?.avatarUrl || ""}
+                                alt={u?.username || item.query}
+                                size={44}
+                              />
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1 font-semibold text-sm truncate">
+                                  <span className="truncate">{u?.username || item.query}</span>
+                                  {u?.isVerified && <VerifiedBadgeIcon size={12} />}
+                                </div>
+                                {u?.fullName && (
+                                  <div className="text-sm text-[var(--ig-secondary-text)] truncate">
+                                    {u.fullName}
+                                  </div>
+                                )}
+                              </div>
                             </div>
-                            <span
+                            <button
+                              type="button"
                               onClick={(e) => removeHistoryItem(item.id, e)}
                               className="p-2 text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)]"
                             >
                               <CloseIcon size={14} />
-                            </span>
-                          </button>
+                            </button>
+                          </Link>
                         );
-                      }
+                      })}
+                    </div>
+                  )}
+                </div>
 
-                      const u = item.user;
-                      return (
-                        <Link
-                          key={item.id}
-                          href={`/${encodeURIComponent(u?.username || item.query)}`}
-                          className="flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[var(--ig-hover-bg)]"
+                {/* Trending topics quick discovery */}
+                {trendingTags.length > 0 && (
+                  <div>
+                    <div className="text-[14px] font-bold text-[var(--ig-primary-text)] mb-2.5">
+                      {locale === "zh-TW"
+                        ? "熱門話題"
+                        : locale.startsWith("zh")
+                        ? "热门话题"
+                        : locale === "ja"
+                        ? "トレンド"
+                        : locale === "ko"
+                        ? "인기 태그"
+                        : "Trending"}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {trendingTags.slice(0, 10).map((tg) => (
+                        <button
+                          key={tg.name}
+                          type="button"
+                          onClick={() => {
+                            setSearchFocused(false);
+                            router.push(`/explore?tag=${encodeURIComponent(tg.name)}`);
+                          }}
+                          className="h-[32px] px-3 rounded-full bg-[var(--ig-secondary-bg)] hover:bg-[var(--ig-hover-bg)] text-[13px] font-medium text-[var(--ig-primary-text)] transition-colors"
                         >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <UserAvatar
-                              src={u?.avatarUrl || ""}
-                              alt={u?.username || item.query}
-                              size={44}
-                            />
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1 font-semibold text-sm truncate">
-                                <span className="truncate">{u?.username || item.query}</span>
-                                {u?.isVerified && <VerifiedBadgeIcon size={12} />}
-                              </div>
-                              {u?.fullName && (
-                                <div className="text-sm text-[var(--ig-secondary-text)] truncate">
-                                  {u.fullName}
-                                </div>
-                              )}
+                          #{tg.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Suggested accounts discovery */}
+                {suggestedUsers.length > 0 && (
+                  <div>
+                    <div className="text-[14px] font-bold text-[var(--ig-primary-text)] mb-2">
+                      {locale === "zh-TW"
+                        ? "推薦探索"
+                        : locale.startsWith("zh")
+                        ? "推荐用户"
+                        : locale === "ja"
+                        ? "おすすめアカウント"
+                        : locale === "ko"
+                        ? "추천 계정"
+                        : "Suggested accounts"}
+                    </div>
+                    <div className="space-y-1">
+                      {suggestedUsers.map((u) => (
+                        <Link
+                          key={u.id}
+                          href={`/${encodeURIComponent(u.username)}`}
+                          onClick={() => setSearchFocused(false)}
+                          className="flex items-center gap-3 px-2 py-2 rounded-xl hover:bg-[var(--ig-hover-bg)] transition-colors"
+                        >
+                          <UserAvatar src={u.avatarUrl} alt={u.username} size={42} />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1 text-[14px] font-semibold truncate">
+                              <span className="truncate">{u.username}</span>
+                              {u.isVerified && <VerifiedBadgeIcon size={12} />}
                             </div>
+                            {u.fullName && (
+                              <div className="text-[12.5px] text-[var(--ig-secondary-text)] truncate">
+                                {u.fullName}
+                              </div>
+                            )}
                           </div>
-                          <button
-                            type="button"
-                            onClick={(e) => removeHistoryItem(item.id, e)}
-                            className="p-2 text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)]"
-                          >
-                            <CloseIcon size={14} />
-                          </button>
                         </Link>
-                      );
-                    })}
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
             ) : (
               <div>
                 {/* 6 Category Tabs */}
-                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar border-b border-[var(--ig-separator)] mb-3 -mx-1 px-1">
+                <div className="flex items-center justify-between overflow-x-auto no-scrollbar border-b border-[var(--ig-separator)]/70 mb-3 -mx-4 px-2 md:mx-0 md:px-0">
                   {searchTabs.map((tab) => {
                     const active = searchTab === tab.id;
                     return (
@@ -649,7 +735,7 @@ function ExploreContent() {
                         key={tab.id}
                         type="button"
                         onClick={() => setSearchTab(tab.id)}
-                        className={`relative px-3.5 py-2.5 text-[14px] font-semibold whitespace-nowrap transition-colors shrink-0 ${
+                        className={`relative flex-1 min-w-[54px] px-2 py-2.5 text-[13.5px] font-semibold whitespace-nowrap text-center transition-colors outline-none ${
                           active
                             ? "text-[var(--ig-primary-text)]"
                             : "text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)]"
@@ -657,7 +743,7 @@ function ExploreContent() {
                       >
                         {tab.label}
                         {active && (
-                          <span className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full bg-[var(--ig-primary-text)]" />
+                          <span className="absolute bottom-0 left-3 right-3 h-[2px] rounded-full bg-[var(--ig-primary-text)]" />
                         )}
                       </button>
                     );
@@ -685,25 +771,30 @@ function ExploreContent() {
                     {/* Accounts */}
                     {(searchTab === "top" || searchTab === "accounts") &&
                       searchUsers.length > 0 && (
-                        <div className="space-y-1">
+                        <div className="space-y-0.5">
                           {searchUsers.map((u) => (
                             <Link
                               key={u.id}
                               href={`/${encodeURIComponent(u.username)}`}
                               onClick={() => recordHistory(u.username, "user", u.id)}
-                              className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-[var(--ig-hover-bg)]"
+                              className="flex items-center justify-between gap-3 -mx-2 px-2 py-2 rounded-xl hover:bg-[var(--ig-hover-bg)] active:bg-[var(--ig-hover-bg)] outline-none transition-colors"
                             >
-                              <UserAvatar src={u.avatarUrl} alt={u.username} size={44} />
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1 font-semibold text-sm truncate">
-                                  <span className="truncate">{u.username}</span>
-                                  {u.isVerified && <VerifiedBadgeIcon size={12} />}
-                                </div>
-                                <div className="text-sm text-[var(--ig-secondary-text)] truncate">
-                                  {u.fullName}
-                                  {u.isFollowing ? ` · ${t.explore.followingTag}` : ""}
+                              <div className="flex items-center gap-3 min-w-0">
+                                <UserAvatar src={u.avatarUrl} alt={u.username} size={44} />
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1 font-semibold text-[14px] leading-[18px] truncate">
+                                    <span className="truncate">{u.username}</span>
+                                    {u.isVerified && <VerifiedBadgeIcon size={12} />}
+                                  </div>
+                                  <div className="text-[13px] leading-[17px] text-[var(--ig-secondary-text)] truncate mt-0.5">
+                                    {u.fullName}
+                                    {u.isFollowing ? ` · ${t.explore.followingTag}` : ""}
+                                  </div>
                                 </div>
                               </div>
+                              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-[var(--ig-secondary-text)]/60 shrink-0">
+                                <polyline points="9 18 15 12 9 6" />
+                              </svg>
                             </Link>
                           ))}
                         </div>
@@ -714,23 +805,32 @@ function ExploreContent() {
                       searchReels.length > 0 && (
                         <div>
                           {searchTab === "top" && (
-                            <div className="px-3 mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--ig-secondary-text)]">
-                              {t.explore.tabReels}
+                            <div className="flex items-center justify-between mb-2">
+                              <span className="text-[13px] font-bold text-[var(--ig-primary-text)]">
+                                {t.explore.tabReels}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setSearchTab("reels")}
+                                className="text-[12.5px] font-semibold text-[var(--ig-link-text)] hover:opacity-75 outline-none"
+                              >
+                                {locale.startsWith("zh") ? "查看全部" : "See all"}
+                              </button>
                             </div>
                           )}
-                          <div className="grid grid-cols-3 gap-[2px] rounded-lg overflow-hidden">
+                          <div className="grid grid-cols-3 gap-[2px] -mx-4 md:mx-0 rounded-none md:rounded-xl overflow-hidden">
                             {searchReels.map((r) => (
                               <button
                                 key={r.id}
                                 type="button"
                                 onClick={() => openPostModal(r.id)}
-                                className="relative aspect-[9/16] bg-[var(--ig-secondary-bg)] overflow-hidden group"
+                                className="relative aspect-[9/16] bg-[var(--ig-secondary-bg)] overflow-hidden group outline-none"
                               >
                                 {r.thumbnailUrl ? (
                                   <img
                                     src={r.thumbnailUrl}
                                     alt={r.caption || r.author.username}
-                                    className="w-full h-full object-cover"
+                                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                                   />
                                 ) : (
                                   <video
@@ -742,11 +842,11 @@ function ExploreContent() {
                                   />
                                 )}
                                 <span className="absolute top-2 right-2 text-white drop-shadow">
-                                  <ReelsIcon size={16} active />
+                                  <ReelsIcon size={15} active />
                                 </span>
-                                <div className="absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-black/70 to-transparent flex items-end px-2 pb-1.5">
-                                  <span className="inline-flex items-center gap-1 text-white text-[12px] font-semibold">
-                                    <PlayTriangleIcon size={11} />
+                                <div className="absolute inset-x-0 bottom-0 h-11 bg-gradient-to-t from-black/75 via-black/25 to-transparent flex items-end px-2 pb-1.5">
+                                  <span className="inline-flex items-center gap-1 text-white text-[12px] font-semibold tabular-nums drop-shadow-sm">
+                                    <PlayTriangleIcon size={10} />
                                     {formatCount(r.viewCount ?? 0, locale)}
                                   </span>
                                 </div>
@@ -864,20 +964,6 @@ function ExploreContent() {
               </div>
             )}
           </div>
-
-          <footer className="pt-12 pb-4 text-center text-xs text-[var(--ig-tertiary-text)] flex flex-col items-center gap-2">
-            <div className="flex flex-wrap justify-center gap-x-3 gap-y-1">
-              {t.rightSidebar.footerLinks.map((item) => (
-                <span key={item} className="hover:underline cursor-pointer">
-                  {item}
-                </span>
-              ))}
-            </div>
-            <div className="flex items-center gap-4">
-              <LanguageSelect />
-              <span>© 2026 Folio</span>
-            </div>
-          </footer>
         </div>
       ) : (
         <div {...pullHandlers} className="w-full max-w-[975px] mx-auto">

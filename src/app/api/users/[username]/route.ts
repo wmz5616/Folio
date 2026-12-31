@@ -3,7 +3,7 @@ import { PostType, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
 import { serializePosts, getActiveStoryUserMap } from "@/lib/serializers";
-import { publishedPostWhere } from "@/lib/post-visibility";
+import { promoteDueScheduledPosts, publishedPostWhere } from "@/lib/post-visibility";
 import { getVisibleNoteForViewer } from "@/lib/notes";
 import {
   getBidirectionalBlockedIds,
@@ -24,6 +24,7 @@ export async function GET(
       return NextResponse.json({ error: "Invalid username" }, { status: 400 });
     }
     const currentUserId = await getCurrentUserId();
+    await promoteDueScheduledPosts();
 
     const user = await prisma.user.findUnique({
       where: { username: decodedUsername },
@@ -119,7 +120,7 @@ export async function GET(
       ],
     };
 
-    const [storyMap, userPostRows, savedRows, taggedRows, activeNote] = await Promise.all([
+    const [storyMap, userPostRows, savedRows, taggedRows, activeNote, scheduledRows, draftRows] = await Promise.all([
       canViewContent
         ? getActiveStoryUserMap([user.id], currentUserId)
         : Promise.resolve(new Map<string, { hasActive: boolean; hasUnread: boolean }>()),
@@ -153,6 +154,29 @@ export async function GET(
             targetUser: user,
           })
         : Promise.resolve(null),
+      isSelf
+        ? (prisma.post.findMany({
+            where: {
+              authorId: user.id,
+              status: "SCHEDULED",
+              scheduledAt: { gt: new Date() },
+            } as never,
+            orderBy: { scheduledAt: "asc" } as never,
+            take: 30,
+            select: { id: true },
+          }) as unknown as Promise<Array<{ id: string }>>)
+        : Promise.resolve([] as Array<{ id: string }>),
+      isSelf
+        ? (prisma.post.findMany({
+            where: {
+              authorId: user.id,
+              status: "DRAFT",
+            } as never,
+            orderBy: { updatedAt: "desc" } as never,
+            take: 30,
+            select: { id: true },
+          }) as unknown as Promise<Array<{ id: string }>>)
+        : Promise.resolve([] as Array<{ id: string }>),
     ]);
 
     let mutualFollowers: { username: string; avatarUrl: string }[] = [];
@@ -243,11 +267,16 @@ export async function GET(
       .map((r) => r.id);
     const taggedIds = Array.from(new Set([...approvedTagPostIds, ...mentionTaggedIds]));
 
-    const [rawPosts, reels, saved, tagged] = await Promise.all([
+    const scheduledIds = scheduledRows.map((s) => s.id);
+    const draftIds = draftRows.map((d) => d.id);
+
+    const [rawPosts, reels, saved, tagged, scheduled, drafts] = await Promise.all([
       serializePosts(allPostIds, currentUserId),
       serializePosts(reelIds, currentUserId),
       isSelf ? serializePosts(savedIds, currentUserId) : Promise.resolve([]),
       serializePosts(taggedIds, currentUserId),
+      isSelf ? serializePosts(scheduledIds, currentUserId) : Promise.resolve([]),
+      isSelf ? serializePosts(draftIds, currentUserId) : Promise.resolve([]),
     ]);
 
     const posts = rawPosts.map((p) =>
@@ -282,6 +311,8 @@ export async function GET(
       reels,
       saved,
       tagged,
+      scheduled,
+      drafts,
     });
   } catch (err) {
     return handlePrismaRouteError(err, "Failed to load profile");

@@ -8,6 +8,7 @@ import {
   AudioOffIcon,
   PlayIcon,
 } from "@/components/icons/InstagramIcons";
+import { ImageLightbox } from "@/components/common/ImageLightbox";
 import type { PostMediaDTO } from "@/types/instagram";
 
 interface MediaCarouselProps {
@@ -44,6 +45,7 @@ export function MediaCarousel({
   const [isDragging, setIsDragging] = useState(false);
   const [muted, setMuted] = useState(true);
   const [pausedMap, setPausedMap] = useState<Record<string, boolean>>({});
+  const [lightboxStartIdx, setLightboxStartIdx] = useState<number | null>(null);
 
   const dragRef = useRef<{
     active: boolean;
@@ -68,6 +70,7 @@ export function MediaCarousel({
   const wheelCooldownRef = useRef(0);
   const lastTouchEndTimeRef = useRef(0);
   const videoTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const imageTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const touchTapRef = useRef<{
     x: number;
     y: number;
@@ -89,7 +92,22 @@ export function MediaCarousel({
       clearTimeout(videoTapTimerRef.current);
       videoTapTimerRef.current = null;
     }
+    if (imageTapTimerRef.current) {
+      clearTimeout(imageTapTimerRef.current);
+      imageTapTimerRef.current = null;
+    }
   }, []);
+
+  const imageSlides = media.filter((m) => m.mediaType === "IMAGE");
+
+  const openLightboxForActiveImage = useCallback(() => {
+    const activeMedia = media[slideIdx];
+    if (!activeMedia || activeMedia.mediaType !== "IMAGE") return;
+    const imgIdx = imageSlides.findIndex((x) => x.id === activeMedia.id);
+    if (imgIdx >= 0) {
+      setLightboxStartIdx(imgIdx);
+    }
+  }, [media, slideIdx, imageSlides]);
 
   const clearTapState = useCallback(() => {
     clearVideoTapTimer();
@@ -327,6 +345,12 @@ export function MediaCarousel({
         videoTapTimerRef.current = null;
         toggleVideoPlay(activeId);
       }, 260);
+    } else if (activeMedia?.mediaType === "IMAGE") {
+      clearVideoTapTimer();
+      imageTapTimerRef.current = setTimeout(() => {
+        imageTapTimerRef.current = null;
+        openLightboxForActiveImage();
+      }, 260);
     }
   };
 
@@ -430,6 +454,15 @@ export function MediaCarousel({
       return;
     }
     lastClickTapRef.current = { x: e.clientX, y: e.clientY, time: now };
+
+    const activeMedia = media[slideIdx];
+    if (activeMedia?.mediaType === "IMAGE") {
+      clearVideoTapTimer();
+      imageTapTimerRef.current = setTimeout(() => {
+        imageTapTimerRef.current = null;
+        openLightboxForActiveImage();
+      }, 260);
+    }
   };
 
   return (
@@ -599,6 +632,19 @@ export function MediaCarousel({
             </div>
           )}
         </>
+      )}
+
+      {lightboxStartIdx !== null && imageSlides.length > 0 && (
+        <ImageLightbox
+          images={imageSlides.map((img) => ({
+            id: img.id,
+            url: img.mediaUrl,
+            alt: img.altText || altFallback,
+            filterCss: img.filterCss,
+          }))}
+          initialIndex={lightboxStartIdx}
+          onClose={() => setLightboxStartIdx(null)}
+        />
       )}
     </div>
   );

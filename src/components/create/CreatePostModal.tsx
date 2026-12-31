@@ -8,6 +8,7 @@ import { UserAvatar } from "@/components/common/UserAvatar";
 import { HiFiEmoji } from "@/components/common/HiFiEmoji";
 import { useMediaPermission } from "@/components/common/MediaPermissionModal";
 import { IgSwitch } from "@/components/settings/IgSwitch";
+import { ScheduleDateTimePicker } from "@/components/create/ScheduleDateTimePicker";
 import {
   ReelsEditor,
   ReelsSubtitleOverlay,
@@ -95,6 +96,7 @@ export function CreatePostModal() {
     bumpStoryVersion,
     subscribeRealtimeLiveSignal,
     t,
+    locale,
   } = useApp();
 
   const [mode, setMode] = useState<"post" | "story" | "reel" | "live">(createModalMode);
@@ -126,6 +128,10 @@ export function CreatePostModal() {
   const [liveLink, setLiveLink] = useState("");
   const [liveTitleOpen, setLiveTitleOpen] = useState(false);
   const [liveLinkOpen, setLiveLinkOpen] = useState(false);
+  const [liveAudience, setLiveAudience] = useState<
+    "public" | "followers" | "close_friends" | "practice"
+  >("public");
+  const [liveAudienceMenuOpen, setLiveAudienceMenuOpen] = useState(false);
   const [liveNotice, setLiveNotice] = useState<string | null>(null);
   const [liveRoomId, setLiveRoomId] = useState<string | null>(null);
   const [liveViewerCount, setLiveViewerCount] = useState(0);
@@ -173,6 +179,8 @@ export function CreatePostModal() {
   const locationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [altText, setAltText] = useState("");
   const [accessibilityOpen, setAccessibilityOpen] = useState(false);
+  const [tagPeopleOpen, setTagPeopleOpen] = useState(false);
+  const [collabOpen, setCollabOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [hideLikeCount, setHideLikeCount] = useState(false);
   const [disableComments, setDisableComments] = useState(false);
@@ -204,6 +212,7 @@ export function CreatePostModal() {
   const [storyBgIdx, setStoryBgIdx] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [submitNotice, setSubmitNotice] = useState("");
   const [dragging, setDragging] = useState(false);
   const [videoPaused, setVideoPaused] = useState(false);
   const [videoMuted, setVideoMuted] = useState(true);
@@ -305,7 +314,7 @@ export function CreatePostModal() {
       requestAnimationFrame(() => {
         if (liveVideoRef.current) {
           liveVideoRef.current.srcObject = stream;
-          liveVideoRef.current.play().catch(() => {});
+          liveVideoRef.current.play().catch(() => { });
         }
       });
     } catch {
@@ -344,7 +353,7 @@ export function CreatePostModal() {
     if (rid) {
       await fetch(`/api/live/${encodeURIComponent(rid)}`, {
         method: "DELETE",
-      }).catch(() => {});
+      }).catch(() => { });
       bumpStoryVersion();
     }
   };
@@ -358,10 +367,11 @@ export function CreatePostModal() {
       await startLiveCamera(cameraFacing);
     }
     try {
+      setLiveAudienceMenuOpen(false);
       const res = await fetch("/api/live", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: liveTitle.trim(), audience: "public" }),
+        body: JSON.stringify({ title: liveTitle.trim(), audience: liveAudience }),
       });
       if (!res.ok) {
         setLiveNotice("开播失败，请重试");
@@ -393,6 +403,16 @@ export function CreatePostModal() {
       if (evt === "viewer_join") {
         if (typeof payload.viewerCount === "number") setLiveViewerCount(payload.viewerCount);
         const viewerId = String(payload.viewerId || "");
+        if (viewerId && viewerId !== user?.id && !streamRef.current) {
+          void fetch(`/api/live/${encodeURIComponent(liveRoomId)}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "host_no_camera",
+              targetUserId: viewerId,
+            }),
+          }).catch(() => {});
+        }
         if (viewerId && viewerId !== user?.id && streamRef.current && typeof RTCPeerConnection !== "undefined") {
           const pc = new RTCPeerConnection({
             iceServers: [
@@ -412,7 +432,7 @@ export function CreatePostModal() {
                   targetUserId: viewerId,
                   candidate: e.candidate.toJSON(),
                 }),
-              }).catch(() => {});
+              }).catch(() => { });
             }
           };
           const offer = await pc.createOffer();
@@ -425,7 +445,7 @@ export function CreatePostModal() {
               targetUserId: viewerId,
               sdp: offer,
             }),
-          }).catch(() => {});
+          }).catch(() => { });
         }
       } else if (evt === "viewer_leave") {
         if (typeof payload.viewerCount === "number") setLiveViewerCount(payload.viewerCount);
@@ -447,7 +467,7 @@ export function CreatePostModal() {
             .setRemoteDescription(
               new RTCSessionDescription(payload.sdp as RTCSessionDescriptionInit)
             )
-            .catch(() => {});
+            .catch(() => { });
         }
       } else if (evt === "rtc_ice" && payload.candidate) {
         const viewerId = String(payload.fromUserId || "");
@@ -455,7 +475,7 @@ export function CreatePostModal() {
         if (pc) {
           await pc
             .addIceCandidate(new RTCIceCandidate(payload.candidate as RTCIceCandidateInit))
-            .catch(() => {});
+            .catch(() => { });
         }
       } else if (evt === "comment" && payload.comment) {
         const c = payload.comment as { id: string; username: string; text: string };
@@ -501,6 +521,8 @@ export function CreatePostModal() {
       setLocationFocused(false);
       setAltText("");
       setAccessibilityOpen(false);
+      setTagPeopleOpen(false);
+      setCollabOpen(false);
       setAdvancedOpen(false);
       setHideLikeCount(false);
       setDisableComments(false);
@@ -516,7 +538,7 @@ export function CreatePostModal() {
       fetch("/api/posts/drafts", { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : { drafts: [] }))
         .then((d) => setDraftsList(d.drafts || []))
-        .catch(() => {});
+        .catch(() => { });
       setTaggedUsers([]);
       setCollaboratorUsernames([]);
       setTagSearchQuery("");
@@ -964,10 +986,46 @@ export function CreatePostModal() {
     }
   };
 
+  const formatLocalDateTimeInput = (d: Date) => {
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+      d.getHours()
+    )}:${pad(d.getMinutes())}`;
+  };
+
   const handlePublish = async (overrideStatus?: "PUBLISHED" | "DRAFT") => {
     if (items.length === 0 || submitting || mode === "live") return;
+
+    // Validate scheduled time BEFORE uploading files so user gets instant feedback
+    if (mode !== "story" && overrideStatus !== "DRAFT" && scheduleEnabled) {
+      const parsedDt = scheduledAtLocal ? new Date(scheduledAtLocal) : null;
+      if (!parsedDt || !Number.isFinite(parsedDt.getTime()) || parsedDt.getTime() <= Date.now()) {
+        setError(
+          locale === "zh-TW"
+            ? "請選擇晚於目前時間的定時發布時間"
+            : locale.startsWith("zh")
+            ? "请选择晚于当前时间的定时发布时间"
+            : locale === "ja"
+            ? "現在より後の予約日時を選択してください"
+            : locale === "ko"
+            ? "현재 시간 이후의 예약 시간을 선택하세요"
+            : "Please select a future date and time"
+        );
+        return;
+      }
+      if (parsedDt.getTime() - Date.now() > 75 * 24 * 60 * 60 * 1000) {
+        setError(
+          locale.startsWith("zh")
+            ? "定时发布时间不能超过 75 天"
+            : "Cannot schedule more than 75 days in advance"
+        );
+        return;
+      }
+    }
+
     setSubmitting(true);
     setError("");
+    setSubmitNotice("");
 
     try {
       let filesToUpload: File[];
@@ -1037,11 +1095,11 @@ export function CreatePostModal() {
             bgGradient: STORY_GRADIENTS[storyBgIdx],
             ...(includeOverlayPayload
               ? {
-                  overlays: {
-                    ...storyOverlays,
-                    ...(combinedFilterCss !== "none" ? { filterCss: combinedFilterCss } : {}),
-                  },
-                }
+                overlays: {
+                  ...storyOverlays,
+                  ...(combinedFilterCss !== "none" ? { filterCss: combinedFilterCss } : {}),
+                },
+              }
               : {}),
           }),
         });
@@ -1074,13 +1132,13 @@ export function CreatePostModal() {
         const matchedTrack = isReel ? findReelTrackByIdOrName(reelEditor.audioName) : null;
         const encodedFirstAlt = isReel
           ? encodeReelAltText(altText, {
-              subtitleText:
-                reelEditor.showSubtitleOverlay && reelEditor.subtitleText.trim()
-                  ? reelEditor.subtitleText.trim()
-                  : "",
-              subtitleStyle: reelEditor.subtitleStyle,
-              audioTrackId: matchedTrack?.id,
-            })
+            subtitleText:
+              reelEditor.showSubtitleOverlay && reelEditor.subtitleText.trim()
+                ? reelEditor.subtitleText.trim()
+                : "",
+            subtitleStyle: reelEditor.subtitleStyle,
+            audioTrackId: matchedTrack?.id,
+          })
           : altText || null;
 
         const trimmedDuration =
@@ -1090,8 +1148,8 @@ export function CreatePostModal() {
           overrideStatus === "DRAFT"
             ? "DRAFT"
             : scheduleEnabled && scheduledAtLocal
-            ? "SCHEDULED"
-            : "PUBLISHED";
+              ? "SCHEDULED"
+              : "PUBLISHED";
         const targetScheduledAt =
           targetStatus === "SCHEDULED" && scheduledAtLocal
             ? new Date(scheduledAtLocal).toISOString()
@@ -1125,8 +1183,49 @@ export function CreatePostModal() {
             })),
           }),
         });
-        if (!postRes.ok) throw new Error(t.createModal.genericError);
-        bumpFeedVersion();
+        if (!postRes.ok) {
+          const errPayload = await postRes.json().catch(() => null);
+          const rawMsg = typeof errPayload?.error === "string" ? errPayload.error : "";
+          if (rawMsg.toLowerCase().includes("future")) {
+            throw new Error(
+              locale.startsWith("zh")
+                ? "定时发布时间必须晚于当前时间，请重新选择"
+                : rawMsg
+            );
+          }
+          throw new Error(rawMsg || t.createModal.genericError);
+        }
+
+        if (targetStatus === "SCHEDULED" && targetScheduledAt) {
+          const scheduledMs = new Date(targetScheduledAt).getTime();
+          const delayMs = scheduledMs - Date.now() + 800;
+          if (delayMs > 0 && delayMs <= 24 * 60 * 60 * 1000) {
+            window.setTimeout(() => {
+              bumpFeedVersion();
+            }, delayMs);
+          }
+          setSubmitNotice(
+            locale === "zh-TW"
+              ? `已定時發布於 ${new Date(targetScheduledAt).toLocaleString()}，可在草稿箱管理`
+              : locale.startsWith("zh")
+              ? `已定时发布于 ${new Date(targetScheduledAt).toLocaleString()}，可在草稿箱管理`
+              : `Scheduled for ${new Date(targetScheduledAt).toLocaleString()}`
+          );
+          await new Promise((r) => setTimeout(r, 1100));
+          setSubmitNotice("");
+        } else if (targetStatus === "DRAFT") {
+          setSubmitNotice(
+            locale === "zh-TW"
+              ? "已儲存至草稿箱"
+              : locale.startsWith("zh")
+              ? "已保存至草稿箱"
+              : "Saved to drafts"
+          );
+          await new Promise((r) => setTimeout(r, 850));
+          setSubmitNotice("");
+        } else {
+          bumpFeedVersion();
+        }
       }
 
       closeCreateModal();
@@ -1143,16 +1242,16 @@ export function CreatePostModal() {
     mode === "live"
       ? t.createModal.liveTitle
       : mode === "story"
-      ? t.createModal.addStoryTitle
-      : mode === "reel"
-      ? t.createModal.newReelTitle
-      : step === 1
-      ? t.createModal.createPostTitle
-      : step === 2
-      ? t.createModal.cropTitle
-      : step === 3
-      ? t.createModal.editFiltersTitle
-      : t.createModal.createPostTitle;
+        ? t.createModal.addStoryTitle
+        : mode === "reel"
+          ? t.createModal.newReelTitle
+          : step === 1
+            ? t.createModal.createPostTitle
+            : step === 2
+              ? t.createModal.cropTitle
+              : step === 3
+                ? t.createModal.editFiltersTitle
+                : t.createModal.createPostTitle;
 
   const handleBack = () => {
     if (step === 2) {
@@ -1168,10 +1267,10 @@ export function CreatePostModal() {
     mode === "story"
       ? "h-full aspect-[9/16] max-w-full"
       : aspectRatio === "4:5"
-      ? "h-full aspect-[4/5] max-w-full"
-      : aspectRatio === "16:9"
-      ? "w-full aspect-video max-h-full"
-      : "w-full h-full";
+        ? "h-full aspect-[4/5] max-w-full"
+        : aspectRatio === "16:9"
+          ? "w-full aspect-video max-h-full"
+          : "w-full h-full";
 
   return (
     <div
@@ -1188,18 +1287,16 @@ export function CreatePostModal() {
       </button>
 
       <div
-        className={`rounded-none md:rounded-[16px] bg-[var(--ig-elevated-bg)] border-0 md:border border-[var(--ig-subtle-border)] overflow-hidden flex flex-col transition-all duration-200 ig-sheet-up md:ig-modal-in ${
-          step <= 2
-            ? "w-full h-[100dvh] md:max-w-[608px] md:h-[651px]"
-            : "w-full h-[100dvh] md:max-w-[940px] md:h-[651px]"
-        }`}
+        className={`rounded-none md:rounded-[16px] bg-[var(--ig-elevated-bg)] border-0 md:border border-[var(--ig-subtle-border)] overflow-hidden flex flex-col transition-all duration-200 ig-sheet-up md:ig-modal-in ${step <= 2
+          ? "w-full h-[100dvh] md:max-w-[608px] md:h-[651px]"
+          : "w-full h-[100dvh] md:max-w-[940px] md:h-[651px]"
+          }`}
         style={{ boxShadow: "var(--ig-shadow)" }}
         onClick={(e) => e.stopPropagation()}
       >
         <header
-          className={`safe-pt border-b border-[var(--ig-elevated-separator)] shrink-0 bg-[var(--ig-primary-bg)] ${
-            step === 1 ? "hidden md:block" : ""
-          }`}
+          className={`safe-pt border-b border-[var(--ig-elevated-separator)] shrink-0 bg-[var(--ig-primary-bg)] ${step === 1 && !draftsOpen ? "hidden md:block" : ""
+            }`}
         >
           <div className="h-[43px] px-4 flex items-center justify-between gap-2">
             <div className="w-16 flex items-center shrink-0">
@@ -1238,7 +1335,7 @@ export function CreatePostModal() {
                   {t.createModal.next}
                 </button>
               )}
-              {step === 1 && draftsList.length > 0 && (
+              {step === 1 && (draftsList.length > 0 || draftsOpen) && (
                 <button
                   type="button"
                   onClick={() => setDraftsOpen((o) => !o)}
@@ -1257,13 +1354,32 @@ export function CreatePostModal() {
                   {submitting
                     ? t.createModal.sharing
                     : scheduleEnabled && mode !== "story"
-                    ? "定时发布"
-                    : t.createModal.share}
+                      ? locale === "zh-TW"
+                        ? "定時發布"
+                        : locale.startsWith("zh")
+                        ? "定时发布"
+                        : locale === "ja"
+                        ? "予約"
+                        : locale === "ko"
+                        ? "예약"
+                        : "Schedule"
+                      : t.createModal.share}
                 </button>
               )}
             </div>
           </div>
         </header>
+
+        {submitNotice && (
+          <div className="px-4 py-2.5 bg-[#0095f6]/12 border-b border-[#0095f6]/25 text-[13px] font-semibold text-[#0095f6] text-center shrink-0">
+            {submitNotice}
+          </div>
+        )}
+        {error && step === 4 && (
+          <div className="px-4 py-2.5 bg-[var(--ig-destructive)]/10 border-b border-[var(--ig-destructive)]/25 text-[13px] font-medium text-[var(--ig-destructive)] text-center shrink-0">
+            {error}
+          </div>
+        )}
 
         {/* DRAFTS & SCHEDULED BOX PANEL */}
         {draftsOpen && (
@@ -1301,11 +1417,10 @@ export function CreatePostModal() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1.5 mb-0.5">
                         <span
-                          className={`px-1.5 py-0.5 rounded text-[11px] font-semibold ${
-                            d.status === "SCHEDULED"
-                              ? "bg-[var(--ig-primary-button)]/15 text-[var(--ig-link-text)]"
-                              : "bg-[var(--ig-secondary-bg)] text-[var(--ig-secondary-text)]"
-                          }`}
+                          className={`px-1.5 py-0.5 rounded text-[11px] font-semibold ${d.status === "SCHEDULED"
+                            ? "bg-[var(--ig-primary-button)]/15 text-[var(--ig-link-text)]"
+                            : "bg-[var(--ig-secondary-bg)] text-[var(--ig-secondary-text)]"
+                            }`}
                         >
                           {d.status === "SCHEDULED" && d.scheduledAt
                             ? `定时 ${new Date(d.scheduledAt).toLocaleString()}`
@@ -1344,6 +1459,15 @@ export function CreatePostModal() {
                         type="button"
                         disabled={busy}
                         onClick={async () => {
+                          const msg =
+                            d.status === "SCHEDULED"
+                              ? locale.startsWith("zh")
+                                ? "确定要取消并永久删除这条定时帖子吗？删除后无法恢复。"
+                                : "Delete this scheduled post permanently?"
+                              : locale.startsWith("zh")
+                              ? "确定要永久删除这条草稿吗？删除后无法恢复。"
+                              : "Delete this draft permanently?";
+                          if (!window.confirm(msg)) return;
                           setDraftActionBusyId(d.id);
                           try {
                             const res = await fetch(`/api/posts/${d.id}`, {
@@ -1381,9 +1505,8 @@ export function CreatePostModal() {
               setDragging(false);
               handleFiles(e.dataTransfer.files);
             }}
-            className={`flex-1 flex flex-col safe-pb transition-colors ${
-              dragging ? "bg-[var(--ig-primary-button)]/10" : ""
-            }`}
+            className={`flex-1 flex flex-col safe-pb transition-colors ${dragging ? "bg-[var(--ig-primary-button)]/10" : ""
+              }`}
           >
             {/* Shared hidden native pickers */}
             <input
@@ -1446,9 +1569,8 @@ export function CreatePostModal() {
                         autoPlay
                         playsInline
                         muted
-                        className={`w-full h-full object-cover ${
-                          cameraActive ? "opacity-100" : "opacity-0 pointer-events-none"
-                        } ${cameraFacing === "user" ? "-scale-x-100" : ""}`}
+                        className={`w-full h-full object-cover ${cameraActive ? "opacity-100" : "opacity-0 pointer-events-none"
+                          } ${cameraFacing === "user" ? "-scale-x-100" : ""}`}
                       />
                       {!cameraActive && (
                         <button
@@ -1493,11 +1615,10 @@ export function CreatePostModal() {
                     <button
                       type="button"
                       onClick={() => void handleStartLiveBroadcast()}
-                      className={`h-[36px] px-6 rounded-full text-white text-[14px] font-semibold transition-colors ${
-                        liveRoomId
-                          ? "bg-[#ED4956] hover:bg-[#d93644]"
-                          : "bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)]"
-                      }`}
+                      className={`h-[36px] px-6 rounded-full text-white text-[14px] font-semibold transition-colors ${liveRoomId
+                        ? "bg-[#ED4956] hover:bg-[#d93644]"
+                        : "bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)]"
+                        }`}
                     >
                       {liveRoomId ? "结束直播" : t.createModal.liveTitle}
                     </button>
@@ -1557,19 +1678,18 @@ export function CreatePostModal() {
                     key={m}
                     type="button"
                     onClick={() => setMode(m)}
-                    className={`px-4 py-1.5 rounded-full text-[13px] font-semibold transition-colors ${
-                      mode === m
-                        ? "bg-[var(--ig-primary-text)] text-[var(--ig-primary-bg)]"
-                        : "text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)]"
-                    }`}
+                    className={`px-4 py-1.5 rounded-full text-[13px] font-semibold transition-colors ${mode === m
+                      ? "bg-[var(--ig-primary-text)] text-[var(--ig-primary-bg)]"
+                      : "text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)]"
+                      }`}
                   >
                     {m === "post"
                       ? t.createModal.postShort
                       : m === "reel"
-                      ? t.createModal.reelShort
-                      : m === "story"
-                      ? t.createModal.storyShort
-                      : t.createModal.liveShort}
+                        ? t.createModal.reelShort
+                        : m === "story"
+                          ? t.createModal.storyShort
+                          : t.createModal.liveShort}
                   </button>
                 ))}
               </div>
@@ -1586,35 +1706,48 @@ export function CreatePostModal() {
                       autoPlay
                       playsInline
                       muted
-                      className={`absolute inset-0 w-full h-full object-cover ${
-                        cameraActive ? "opacity-100" : "opacity-0 pointer-events-none"
-                      } ${cameraFacing === "user" ? "-scale-x-100" : ""}`}
+                      className={`absolute inset-0 w-full h-full object-cover ${cameraActive ? "opacity-100" : "opacity-0 pointer-events-none"
+                        } ${cameraFacing === "user" ? "-scale-x-100" : ""}`}
                     />
                     {!cameraActive && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          requestAccess("camera", () => startLiveCamera(cameraFacing))
-                        }
-                        className="relative z-10 flex flex-col items-center gap-3 px-6 py-5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 active:scale-95 transition-transform max-w-[260px]"
-                      >
-                        <div className="w-14 h-14 rounded-full bg-white/15 flex items-center justify-center">
-                          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                            <circle cx="12" cy="12" r="2" />
-                            <path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14" />
-                          </svg>
-                        </div>
-                        <span className="text-[15px] font-semibold text-white whitespace-nowrap">
+                      <div className="relative z-10 -mt-20 flex flex-col items-center text-center px-8 max-w-[300px]">
+                        <div className="text-[17px] font-semibold text-white tracking-tight">
                           {liveRoomId && cameraError
-                            ? "未检测到摄像头"
-                            : t.createModal.tapToEnableCamera}
-                        </span>
-                        {cameraError && (
-                          <span className="text-[12px] text-white/70 text-center leading-relaxed">
-                            {cameraError}
+                            ? locale.startsWith("zh")
+                              ? "未检测到摄像头"
+                              : "Camera not detected"
+                            : locale.startsWith("zh")
+                              ? "准备开始直播"
+                              : "Ready to go live"}
+                        </div>
+                        <p className="mt-1.5 text-[13px] leading-[19px] text-white/55">
+                          {cameraError ||
+                            (locale.startsWith("zh")
+                              ? "开启摄像头与麦克风即可预览画面"
+                              : "Enable camera & mic to preview your stream")}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            requestAccess("camera", () => startLiveCamera(cameraFacing))
+                          }
+                          className="mt-5 inline-flex items-center gap-2 h-[40px] px-6 rounded-full bg-white hover:bg-white/90 text-black text-[13.5px] font-semibold shadow-[0_6px_24px_rgba(255,255,255,0.18)] active:scale-95 transition-all"
+                        >
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                            <circle cx="12" cy="13" r="4" />
+                          </svg>
+                          <span>
+                            {cameraError
+                              ? locale.startsWith("zh")
+                                ? "重试开启"
+                                : "Try again"
+                              : locale.startsWith("zh")
+                                ? "开启相机"
+                                : "Enable camera"}
                           </span>
-                        )}
-                      </button>
+                        </button>
+                      </div>
                     )}
                   </div>
 
@@ -1652,8 +1785,7 @@ export function CreatePostModal() {
                     <button
                       type="button"
                       onClick={() => {
-                        setLiveNotice(t.createModal.liveNotConnected);
-                        setTimeout(() => setLiveNotice(null), 2600);
+                        setLiveAudienceMenuOpen((v) => !v);
                       }}
                       aria-label={t.more.settings}
                       className="w-9 h-9 rounded-full bg-black/35 backdrop-blur-sm flex items-center justify-center text-white active:opacity-70"
@@ -1734,9 +1866,138 @@ export function CreatePostModal() {
                     )}
 
                     {!liveRoomId && (
-                      <div className="px-3.5 py-1.5 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-[12px] font-semibold text-white flex items-center gap-1.5">
-                        <span>👥</span>
-                        <span>{t.createModal.liveAudienceAll}</span>
+                      <div className="relative flex flex-col items-center">
+                        {liveAudienceMenuOpen && (
+                          <div className="absolute bottom-full mb-2.5 w-[248px] rounded-[18px] bg-[#161920]/95 backdrop-blur-xl border border-white/15 p-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.6)] z-30">
+                            {(
+                              [
+                                {
+                                  id: "public",
+                                  label: locale.startsWith("zh") ? "所有人" : "Public",
+                                  desc: locale.startsWith("zh")
+                                    ? "所有关注者和用户均可观看"
+                                    : "Anyone can join and watch",
+                                },
+                                {
+                                  id: "followers",
+                                  label: locale.startsWith("zh") ? "仅粉丝" : "Followers",
+                                  desc: locale.startsWith("zh")
+                                    ? "仅你的粉丝可见并进入直播间"
+                                    : "Only your followers can watch",
+                                },
+                                {
+                                  id: "close_friends",
+                                  label: locale.startsWith("zh") ? "挚友" : "Close Friends",
+                                  desc: locale.startsWith("zh")
+                                    ? "仅你的挚友列表成员可见"
+                                    : "Share with your Close Friends",
+                                },
+                                {
+                                  id: "practice",
+                                  label: locale.startsWith("zh") ? "练习模式" : "Practice",
+                                  desc: locale.startsWith("zh")
+                                    ? "仅自己可见，不会通知任何人"
+                                    : "Only visible to you for testing",
+                                },
+                              ] as const
+                            ).map((opt) => {
+                              const active = liveAudience === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setLiveAudience(opt.id);
+                                    setLiveAudienceMenuOpen(false);
+                                  }}
+                                  className={`w-full px-3 py-2 rounded-[12px] flex items-center justify-between gap-2.5 text-left transition-colors ${
+                                    active ? "bg-white/12" : "hover:bg-white/8"
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <div className="text-[13px] font-semibold text-white leading-[17px]">
+                                      {opt.label}
+                                    </div>
+                                    <div className="text-[11px] text-white/55 leading-[15px] mt-0.5">
+                                      {opt.desc}
+                                    </div>
+                                  </div>
+                                  <span
+                                    className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                                      active
+                                        ? "border-[#0095f6] bg-[#0095f6]"
+                                        : "border-white/35"
+                                    }`}
+                                  >
+                                    {active && (
+                                      <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                                    )}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => setLiveAudienceMenuOpen((v) => !v)}
+                          className="h-[34px] px-3.5 rounded-full bg-white/12 hover:bg-white/18 backdrop-blur-xl border border-white/18 text-[12.5px] font-semibold text-white inline-flex items-center gap-1.5 active:scale-95 transition-all"
+                        >
+                          {liveAudience === "close_friends" ? (
+                            <span className="w-4 h-4 rounded-full bg-[#1cd14f] text-white flex items-center justify-center text-[10px]">
+                              ★
+                            </span>
+                          ) : liveAudience === "practice" ? (
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" className="text-white/85">
+                              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                            </svg>
+                          ) : liveAudience === "followers" ? (
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-white/90">
+                              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                              <circle cx="9" cy="7" r="4" />
+                              <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+                              <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                            </svg>
+                          ) : (
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-white/90">
+                              <circle cx="12" cy="12" r="10" />
+                              <line x1="2" y1="12" x2="22" y2="12" />
+                              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+                            </svg>
+                          )}
+                          <span>
+                            {liveAudience === "public"
+                              ? t.createModal.liveAudienceAll
+                              : liveAudience === "followers"
+                              ? locale.startsWith("zh")
+                                ? "仅粉丝"
+                                : "Followers"
+                              : liveAudience === "close_friends"
+                              ? locale.startsWith("zh")
+                                ? "挚友"
+                                : "Close Friends"
+                              : locale.startsWith("zh")
+                              ? "练习模式"
+                              : "Practice"}
+                          </span>
+                          <svg
+                            width="12"
+                            height="12"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2.4"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            className={`text-white/70 transition-transform ${
+                              liveAudienceMenuOpen ? "rotate-180" : ""
+                            }`}
+                          >
+                            <polyline points="6 9 12 15 18 9" />
+                          </svg>
+                        </button>
                       </div>
                     )}
 
@@ -1755,15 +2016,27 @@ export function CreatePostModal() {
                       type="button"
                       onClick={() => void handleStartLiveBroadcast()}
                       aria-label={t.createModal.liveTitle}
-                      className={`w-[76px] h-[76px] rounded-full border-[4px] flex items-center justify-center p-1 active:scale-95 transition-transform ${
-                        liveRoomId ? "border-[#ED4956]" : "border-white"
+                      className={`w-[74px] h-[74px] rounded-full border-[3.5px] flex items-center justify-center p-[5px] active:scale-95 transition-all shadow-[0_8px_28px_rgba(0,0,0,0.45)] ${
+                        liveRoomId
+                          ? "border-[#FF3B30] bg-[#FF3B30]/15"
+                          : liveAudience === "close_friends"
+                          ? "border-[#1cd14f]/90"
+                          : liveAudience === "practice"
+                          ? "border-white/60"
+                          : "border-white/95"
                       }`}
                     >
                       {liveRoomId ? (
-                        <span className="w-7 h-7 rounded-[6px] bg-[#ED4956] block" />
+                        <span className="w-7 h-7 rounded-[7px] bg-[#FF3B30] block shadow-sm" />
                       ) : (
-                        <span className="w-full h-full rounded-full bg-white text-black flex items-center justify-center">
-                          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                        <span
+                          className={`w-full h-full rounded-full flex items-center justify-center transition-colors ${
+                            liveAudience === "close_friends"
+                              ? "bg-[#1cd14f] text-white"
+                              : "bg-white text-black"
+                          }`}
+                        >
+                          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
                             <circle cx="12" cy="12" r="2" />
                             <path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14" />
                           </svg>
@@ -1780,19 +2053,18 @@ export function CreatePostModal() {
                               key={m}
                               type="button"
                               onClick={() => setMode(m)}
-                              className={`px-3 py-1.5 rounded-full text-[11px] font-semibold tracking-wide transition-colors whitespace-nowrap ${
-                                mode === m
-                                  ? "bg-white text-black"
-                                  : "text-white/75 hover:text-white"
-                              }`}
+                              className={`px-3 py-1.5 rounded-full text-[11px] font-semibold tracking-wide transition-colors whitespace-nowrap ${mode === m
+                                ? "bg-white text-black"
+                                : "text-white/75 hover:text-white"
+                                }`}
                             >
                               {m === "post"
                                 ? t.createModal.postShort
                                 : m === "story"
-                                ? t.createModal.storyShort
-                                : m === "reel"
-                                ? t.createModal.reelShort
-                                : t.createModal.liveShort}
+                                  ? t.createModal.storyShort
+                                  : m === "reel"
+                                    ? t.createModal.reelShort
+                                    : t.createModal.liveShort}
                             </button>
                           ))}
                         </div>
@@ -1831,35 +2103,44 @@ export function CreatePostModal() {
                       autoPlay
                       playsInline
                       muted
-                      className={`absolute inset-0 w-full h-full object-cover ${
-                        cameraActive ? "opacity-100" : "opacity-0 pointer-events-none"
-                      } ${cameraFacing === "user" ? "-scale-x-100" : ""}`}
+                      className={`absolute inset-0 w-full h-full object-cover ${cameraActive ? "opacity-100" : "opacity-0 pointer-events-none"
+                        } ${cameraFacing === "user" ? "-scale-x-100" : ""}`}
                     />
                     {!cameraActive && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          requestAccess("camera", () => {
-                            startLiveCamera(cameraFacing);
-                          })
-                        }
-                        className="relative z-10 flex flex-col items-center gap-3 px-6 py-5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 active:scale-95 transition-transform"
-                      >
-                        <div className="w-14 h-14 rounded-full bg-white/15 flex items-center justify-center">
-                          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                      <div className="relative z-10 -mt-20 flex flex-col items-center text-center px-8 max-w-[300px]">
+                        <div className="text-[17px] font-semibold text-white tracking-tight">
+                          {locale.startsWith("zh") ? "拍摄快拍" : "Create a story"}
+                        </div>
+                        <p className="mt-1.5 text-[13px] leading-[19px] text-white/55">
+                          {cameraError ||
+                            (locale.startsWith("zh")
+                              ? "开启摄像头即可拍照或录制视频"
+                              : "Enable camera to take photos or record video")}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            requestAccess("camera", () => {
+                              startLiveCamera(cameraFacing);
+                            })
+                          }
+                          className="mt-5 inline-flex items-center gap-2 h-[40px] px-6 rounded-full bg-white hover:bg-white/90 text-black text-[13.5px] font-semibold shadow-[0_6px_24px_rgba(255,255,255,0.18)] active:scale-95 transition-all"
+                        >
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
                             <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
                             <circle cx="12" cy="13" r="4" />
                           </svg>
-                        </div>
-                        <span className="text-[15px] font-semibold text-white whitespace-nowrap">
-                          {t.createModal.tapToEnableCamera}
-                        </span>
-                        {cameraError && (
-                          <span className="text-[12px] text-white/70 text-center max-w-[240px]">
-                            {cameraError}
+                          <span>
+                            {cameraError
+                              ? locale.startsWith("zh")
+                                ? "重试开启"
+                                : "Try again"
+                              : locale.startsWith("zh")
+                                ? "开启相机"
+                                : "Enable camera"}
                           </span>
-                        )}
-                      </button>
+                        </button>
+                      </div>
                     )}
                   </div>
 
@@ -1881,9 +2162,8 @@ export function CreatePostModal() {
                       type="button"
                       onClick={() => void handleToggleCameraFlash()}
                       aria-label="Flash"
-                      className={`w-9 h-9 rounded-full bg-black/35 backdrop-blur-sm flex items-center justify-center active:opacity-70 ${
-                        cameraFlash ? "text-yellow-300 ring-1 ring-yellow-300/70" : "text-white"
-                      }`}
+                      className={`w-9 h-9 rounded-full bg-black/35 backdrop-blur-sm flex items-center justify-center active:opacity-70 ${cameraFlash ? "text-yellow-300 ring-1 ring-yellow-300/70" : "text-white"
+                        }`}
                     >
                       <svg width="22" height="22" viewBox="0 0 24 24" fill={cameraFlash ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                         <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
@@ -1925,13 +2205,12 @@ export function CreatePostModal() {
                   {cameraMode === "layout" && (
                     <div className="absolute inset-0 z-10 pointer-events-none">
                       <div
-                        className={`w-full h-full grid gap-[2px] ${
-                          layoutTemplate === "2-row"
-                            ? "grid-rows-2 grid-cols-1"
-                            : layoutTemplate === "2-col"
+                        className={`w-full h-full grid gap-[2px] ${layoutTemplate === "2-row"
+                          ? "grid-rows-2 grid-cols-1"
+                          : layoutTemplate === "2-col"
                             ? "grid-cols-2 grid-rows-1"
                             : "grid-cols-2 grid-rows-2"
-                        }`}
+                          }`}
                       >
                         {Array.from({ length: LAYOUT_SLOT_COUNTS[layoutTemplate] }).map((_, idx) => {
                           const shot = layoutSlots[idx];
@@ -1939,11 +2218,10 @@ export function CreatePostModal() {
                           return (
                             <div
                               key={idx}
-                              className={`relative border ${
-                                isCurrent
-                                  ? "border-white border-2"
-                                  : "border-white/40"
-                              } overflow-hidden`}
+                              className={`relative border ${isCurrent
+                                ? "border-white border-2"
+                                : "border-white/40"
+                                } overflow-hidden`}
                             >
                               {shot && (
                                 <img
@@ -1970,11 +2248,10 @@ export function CreatePostModal() {
                             setLayoutTemplate(tpl);
                             setLayoutSlots([]);
                           }}
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors ${
-                            layoutTemplate === tpl
-                              ? "bg-white text-black"
-                              : "bg-black/55 text-white/85"
-                          }`}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors ${layoutTemplate === tpl
+                            ? "bg-white text-black"
+                            : "bg-black/55 text-white/85"
+                            }`}
                         >
                           {tpl === "2-row" ? "1×2" : tpl === "2-col" ? "2×1" : "2×2"}
                         </button>
@@ -2016,11 +2293,10 @@ export function CreatePostModal() {
                         className="flex items-center gap-2 text-white active:opacity-70"
                       >
                         <span
-                          className={`w-9 h-9 rounded-full backdrop-blur-sm flex items-center justify-center ${
-                            cameraMode === "video"
-                              ? "bg-[#ED4956] text-white ring-2 ring-white"
-                              : "bg-black/40 text-white"
-                          }`}
+                          className={`w-9 h-9 rounded-full backdrop-blur-sm flex items-center justify-center ${cameraMode === "video"
+                            ? "bg-[#ED4956] text-white ring-2 ring-white"
+                            : "bg-black/40 text-white"
+                            }`}
                         >
                           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                             <polygon points="23 7 16 12 23 17 23 7" />
@@ -2041,11 +2317,10 @@ export function CreatePostModal() {
                         className="flex items-center gap-2 text-white active:opacity-70"
                       >
                         <span
-                          className={`w-9 h-9 rounded-full backdrop-blur-sm flex items-center justify-center text-[19px] font-semibold ${
-                            cameraMode === "boomerang"
-                              ? "bg-white text-black"
-                              : "bg-black/40 text-white"
-                          }`}
+                          className={`w-9 h-9 rounded-full backdrop-blur-sm flex items-center justify-center text-[19px] font-semibold ${cameraMode === "boomerang"
+                            ? "bg-white text-black"
+                            : "bg-black/40 text-white"
+                            }`}
                         >
                           ∞
                         </span>
@@ -2063,11 +2338,10 @@ export function CreatePostModal() {
                         className="flex items-center gap-2 text-white active:opacity-70"
                       >
                         <span
-                          className={`w-9 h-9 rounded-full backdrop-blur-sm flex items-center justify-center text-[16px] ${
-                            cameraMode === "layout"
-                              ? "bg-white text-black"
-                              : "bg-black/40 text-white"
-                          }`}
+                          className={`w-9 h-9 rounded-full backdrop-blur-sm flex items-center justify-center text-[16px] ${cameraMode === "layout"
+                            ? "bg-white text-black"
+                            : "bg-black/40 text-white"
+                            }`}
                         >
                           ⊞
                         </span>
@@ -2108,13 +2382,12 @@ export function CreatePostModal() {
                         }
                       }}
                       aria-label={t.createModal.takePhoto}
-                      className={`w-[76px] h-[76px] rounded-full border-[4px] flex items-center justify-center p-1 active:scale-95 transition-transform select-none touch-none ${
-                        isRecordingVideo
-                          ? "border-[#ED4956] scale-110"
-                          : cameraMode === "video"
+                      className={`w-[76px] h-[76px] rounded-full border-[4px] flex items-center justify-center p-1 active:scale-95 transition-transform select-none touch-none ${isRecordingVideo
+                        ? "border-[#ED4956] scale-110"
+                        : cameraMode === "video"
                           ? "border-[#ED4956]"
                           : "border-white"
-                      }`}
+                        }`}
                     >
                       {isRecordingVideo ? (
                         <span className="w-7 h-7 rounded-[6px] bg-[#ED4956] block" />
@@ -2166,19 +2439,18 @@ export function CreatePostModal() {
                             key={m}
                             type="button"
                             onClick={() => setMode(m)}
-                            className={`px-3 py-1.5 rounded-full text-[11px] font-semibold tracking-wide transition-colors whitespace-nowrap ${
-                              mode === m
-                                ? "bg-white text-black"
-                                : "text-white/75 hover:text-white"
-                            }`}
+                            className={`px-3 py-1.5 rounded-full text-[11px] font-semibold tracking-wide transition-colors whitespace-nowrap ${mode === m
+                              ? "bg-white text-black"
+                              : "text-white/75 hover:text-white"
+                              }`}
                           >
                             {m === "post"
                               ? t.createModal.postShort
                               : m === "story"
-                              ? t.createModal.storyShort
-                              : m === "reel"
-                              ? t.createModal.reelShort
-                              : t.createModal.liveShort}
+                                ? t.createModal.storyShort
+                                : m === "reel"
+                                  ? t.createModal.reelShort
+                                  : t.createModal.liveShort}
                           </button>
                         ))}
                       </div>
@@ -2227,21 +2499,34 @@ export function CreatePostModal() {
                           : t.createModal.newPostTitle}
                       </h2>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (items.length > 0) {
-                            setStep(2);
-                          } else {
-                            requestAccess("gallery", () =>
-                              mobileFileInputRef.current?.click()
-                            );
-                          }
-                        }}
-                        className="min-w-[48px] text-right text-[15px] font-semibold text-[#0095F6] active:opacity-60"
-                      >
-                        {t.createModal.continueBtn}
-                      </button>
+                      <div className="flex items-center gap-2.5">
+                        {draftsList.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setDraftsOpen(true)}
+                            className="h-[28px] px-2.5 rounded-full bg-white/12 text-[12px] font-semibold text-white/90 active:opacity-70 whitespace-nowrap"
+                          >
+                            {locale.startsWith("zh")
+                              ? `草稿箱 (${draftsList.length})`
+                              : `Drafts (${draftsList.length})`}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (items.length > 0) {
+                              setStep(2);
+                            } else {
+                              requestAccess("gallery", () =>
+                                mobileFileInputRef.current?.click()
+                              );
+                            }
+                          }}
+                          className="min-w-[48px] text-right text-[15px] font-semibold text-[#0095F6] active:opacity-60"
+                        >
+                          {t.createModal.continueBtn}
+                        </button>
+                      </div>
                     </div>
                   </div>
 
@@ -2256,17 +2541,15 @@ export function CreatePostModal() {
                             autoPlay
                             loop
                             playsInline
-                            className={`w-full h-full ${
-                              previewContain ? "object-contain" : "object-cover"
-                            }`}
+                            className={`w-full h-full ${previewContain ? "object-contain" : "object-cover"
+                              }`}
                           />
                         ) : (
                           <img
                             src={currentItem.previewUrl}
                             alt="Preview"
-                            className={`w-full h-full ${
-                              previewContain ? "object-contain" : "object-cover"
-                            }`}
+                            className={`w-full h-full ${previewContain ? "object-contain" : "object-cover"
+                              }`}
                           />
                         )
                       ) : (
@@ -2338,11 +2621,10 @@ export function CreatePostModal() {
                     <button
                       type="button"
                       onClick={() => setMultiSelect((v) => !v)}
-                      className={`h-[30px] px-3 rounded-full text-[12px] font-semibold flex items-center gap-1.5 transition-colors ${
-                        multiSelect
-                          ? "bg-[#0095F6] text-white"
-                          : "bg-[#262626] text-white/90"
-                      }`}
+                      className={`h-[30px] px-3 rounded-full text-[12px] font-semibold flex items-center gap-1.5 transition-colors ${multiSelect
+                        ? "bg-[#0095F6] text-white"
+                        : "bg-[#262626] text-white/90"
+                        }`}
                     >
                       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                         <rect x="3" y="3" width="13" height="13" rx="2" />
@@ -2376,9 +2658,8 @@ export function CreatePostModal() {
                             ? t.createModal.recordVideo
                             : t.createModal.takePhoto
                         }
-                        className={`${
-                          mode === "reel" ? "aspect-[9/16]" : "aspect-square"
-                        } bg-[#262626] flex flex-col items-center justify-center gap-1.5 text-white active:opacity-75`}
+                        className={`${mode === "reel" ? "aspect-[9/16]" : "aspect-square"
+                          } bg-[#262626] flex flex-col items-center justify-center gap-1.5 text-white active:opacity-75`}
                       >
                         <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                           <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
@@ -2394,9 +2675,8 @@ export function CreatePostModal() {
                             key={it.id}
                             type="button"
                             onClick={() => setPreviewIdx(idx)}
-                            className={`relative ${
-                              mode === "reel" ? "aspect-[9/16]" : "aspect-square"
-                            } bg-[#1a1a1a] overflow-hidden`}
+                            className={`relative ${mode === "reel" ? "aspect-[9/16]" : "aspect-square"
+                              } bg-[#1a1a1a] overflow-hidden`}
                           >
                             {it.mediaType === "VIDEO" ? (
                               <video
@@ -2415,11 +2695,10 @@ export function CreatePostModal() {
                               <span className="absolute inset-0 bg-white/20 ring-2 ring-inset ring-white pointer-events-none" />
                             )}
                             <span
-                              className={`absolute top-1.5 right-1.5 w-5 h-5 rounded-full text-[11px] font-bold flex items-center justify-center ${
-                                isSelected
-                                  ? "bg-[#0095F6] text-white"
-                                  : "bg-black/65 text-white border border-white/60"
-                              }`}
+                              className={`absolute top-1.5 right-1.5 w-5 h-5 rounded-full text-[11px] font-bold flex items-center justify-center ${isSelected
+                                ? "bg-[#0095F6] text-white"
+                                : "bg-black/65 text-white border border-white/60"
+                                }`}
                             >
                               {idx + 1}
                             </span>
@@ -2442,9 +2721,8 @@ export function CreatePostModal() {
                             key={rm.id}
                             type="button"
                             onClick={() => handleSelectRecentMedia(rm)}
-                            className={`relative ${
-                              mode === "reel" ? "aspect-[9/16]" : "aspect-square"
-                            } bg-[#1a1a1a] overflow-hidden active:opacity-80`}
+                            className={`relative ${mode === "reel" ? "aspect-[9/16]" : "aspect-square"
+                              } bg-[#1a1a1a] overflow-hidden active:opacity-80`}
                           >
                             <img
                               src={rm.thumbUrl}
@@ -2466,9 +2744,8 @@ export function CreatePostModal() {
                           )
                         }
                         aria-label={t.createModal.chooseFromGallery}
-                        className={`${
-                          mode === "reel" ? "aspect-[9/16]" : "aspect-square"
-                        } bg-[#1a1a1a] flex flex-col items-center justify-center text-white/75 active:opacity-75`}
+                        className={`${mode === "reel" ? "aspect-[9/16]" : "aspect-square"
+                          } bg-[#1a1a1a] flex flex-col items-center justify-center text-white/75 active:opacity-75`}
                       >
                         <span className="text-[28px] font-light leading-none">+</span>
                       </button>
@@ -2489,19 +2766,18 @@ export function CreatePostModal() {
                           key={m}
                           type="button"
                           onClick={() => setMode(m)}
-                          className={`px-3.5 py-1.5 rounded-full text-[12px] font-semibold tracking-wide transition-colors whitespace-nowrap ${
-                            mode === m
-                              ? "bg-white text-black"
-                              : "text-white/75 hover:text-white"
-                          }`}
+                          className={`px-3.5 py-1.5 rounded-full text-[12px] font-semibold tracking-wide transition-colors whitespace-nowrap ${mode === m
+                            ? "bg-white text-black"
+                            : "text-white/75 hover:text-white"
+                            }`}
                         >
                           {m === "post"
                             ? t.createModal.postShort
                             : m === "story"
-                            ? t.createModal.storyShort
-                            : m === "reel"
-                            ? t.createModal.reelShort
-                            : t.createModal.liveShort}
+                              ? t.createModal.storyShort
+                              : m === "reel"
+                                ? t.createModal.reelShort
+                                : t.createModal.liveShort}
                         </button>
                       ))}
                     </div>
@@ -2555,11 +2831,10 @@ export function CreatePostModal() {
           <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
             {/* Media Preview Canvas */}
             <div
-              className={`relative bg-black flex items-center justify-center overflow-hidden ${
-                step >= 3
-                  ? "h-[36dvh] max-h-[280px] min-h-[170px] shrink-0 md:h-auto md:max-h-none md:min-h-0 md:flex-1"
-                  : "flex-1 min-h-0"
-              }`}
+              className={`relative bg-black flex items-center justify-center overflow-hidden ${step >= 3
+                ? "h-[36dvh] max-h-[280px] min-h-[170px] shrink-0 md:h-auto md:max-h-none md:min-h-0 md:flex-1"
+                : "flex-1 min-h-0"
+                }`}
             >
               <div
                 onPointerDown={(e) => {
@@ -2591,13 +2866,12 @@ export function CreatePostModal() {
                   setPanning(false);
                   dragStartRef.current = null;
                 }}
-                className={`relative ${previewAspectClass} overflow-hidden flex items-center justify-center touch-none ${
-                  step === 2 && mode === "post"
-                    ? panning
-                      ? "cursor-grabbing"
-                      : "cursor-grab"
-                    : ""
-                }`}
+                className={`relative ${previewAspectClass} overflow-hidden flex items-center justify-center touch-none ${step === 2 && mode === "post"
+                  ? panning
+                    ? "cursor-grabbing"
+                    : "cursor-grab"
+                  : ""
+                  }`}
               >
                 {currentItem.mediaType === "VIDEO" ? (
                   <>
@@ -2612,7 +2886,7 @@ export function CreatePostModal() {
                         const v = previewVideoRef.current;
                         if (!v) return;
                         if (v.paused) {
-                          v.play().catch(() => {});
+                          v.play().catch(() => { });
                           setVideoPaused(false);
                         } else {
                           v.pause();
@@ -2645,9 +2919,8 @@ export function CreatePostModal() {
                     src={currentItem.previewUrl}
                     alt="Preview"
                     draggable={false}
-                    className={`w-full h-full object-cover select-none ${
-                      panning ? "" : "transition-transform duration-150"
-                    }`}
+                    className={`w-full h-full object-cover select-none ${panning ? "" : "transition-transform duration-150"
+                      }`}
                     style={{
                       filter: combinedFilterCss,
                       transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
@@ -2720,11 +2993,10 @@ export function CreatePostModal() {
                             setAspectRatio(ratio);
                             setCropTray("none");
                           }}
-                          className={`px-4 py-2.5 text-left text-[13px] font-semibold flex items-center justify-between border-b border-white/10 last:border-b-0 transition-colors ${
-                            aspectRatio === ratio
-                              ? "text-white bg-white/10"
-                              : "text-white/65 hover:text-white"
-                          }`}
+                          className={`px-4 py-2.5 text-left text-[13px] font-semibold flex items-center justify-between border-b border-white/10 last:border-b-0 transition-colors ${aspectRatio === ratio
+                            ? "text-white bg-white/10"
+                            : "text-white/65 hover:text-white"
+                            }`}
                         >
                           <span>{ratio}</span>
                           {aspectRatio === ratio && <span>✓</span>}
@@ -2763,9 +3035,8 @@ export function CreatePostModal() {
                       {items.map((it, idx) => (
                         <div
                           key={it.id}
-                          className={`relative w-14 h-14 rounded-[6px] overflow-hidden shrink-0 border-2 cursor-pointer ${
-                            idx === previewIdx ? "border-white" : "border-transparent opacity-65"
-                          }`}
+                          className={`relative w-14 h-14 rounded-[6px] overflow-hidden shrink-0 border-2 cursor-pointer ${idx === previewIdx ? "border-white" : "border-transparent opacity-65"
+                            }`}
                           onClick={() => setPreviewIdx(idx)}
                         >
                           {it.mediaType === "VIDEO" ? (
@@ -2817,11 +3088,10 @@ export function CreatePostModal() {
                         type="button"
                         onClick={() => setCropTray((v) => (v === "ratio" ? "none" : "ratio"))}
                         aria-label="Aspect ratio"
-                        className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors shadow-md ${
-                          cropTray === "ratio"
-                            ? "bg-white text-black"
-                            : "bg-black/75 hover:bg-black/90 text-white"
-                        }`}
+                        className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors shadow-md ${cropTray === "ratio"
+                          ? "bg-white text-black"
+                          : "bg-black/75 hover:bg-black/90 text-white"
+                          }`}
                       >
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                           <polyline points="15 3 21 3 21 9" />
@@ -2836,11 +3106,10 @@ export function CreatePostModal() {
                         type="button"
                         onClick={() => setCropTray((v) => (v === "zoom" ? "none" : "zoom"))}
                         aria-label="Zoom"
-                        className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors shadow-md ${
-                          cropTray === "zoom"
-                            ? "bg-white text-black"
-                            : "bg-black/75 hover:bg-black/90 text-white"
-                        }`}
+                        className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors shadow-md ${cropTray === "zoom"
+                          ? "bg-white text-black"
+                          : "bg-black/75 hover:bg-black/90 text-white"
+                          }`}
                       >
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                           <circle cx="11" cy="11" r="7" />
@@ -2856,11 +3125,10 @@ export function CreatePostModal() {
                       type="button"
                       onClick={() => setCropTray((v) => (v === "gallery" ? "none" : "gallery"))}
                       aria-label="Gallery"
-                      className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors shadow-md ${
-                        cropTray === "gallery"
-                          ? "bg-white text-black"
-                          : "bg-black/75 hover:bg-black/90 text-white"
-                      }`}
+                      className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors shadow-md ${cropTray === "gallery"
+                        ? "bg-white text-black"
+                        : "bg-black/75 hover:bg-black/90 text-white"
+                        }`}
                     >
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                         <rect x="3" y="3" width="13" height="13" rx="2" />
@@ -2892,22 +3160,20 @@ export function CreatePostModal() {
                       <button
                         type="button"
                         onClick={() => setEditTab("filters")}
-                        className={`h-[42px] text-[14px] font-semibold border-b-2 transition-colors ${
-                          editTab === "filters"
-                            ? "border-[var(--ig-primary-text)] text-[var(--ig-primary-text)]"
-                            : "border-transparent text-[var(--ig-secondary-text)]"
-                        }`}
+                        className={`h-[42px] text-[14px] font-semibold border-b-2 transition-colors ${editTab === "filters"
+                          ? "border-[var(--ig-primary-text)] text-[var(--ig-primary-text)]"
+                          : "border-transparent text-[var(--ig-secondary-text)]"
+                          }`}
                       >
                         {t.createModal.filters}
                       </button>
                       <button
                         type="button"
                         onClick={() => setEditTab("adjust")}
-                        className={`h-[42px] text-[14px] font-semibold border-b-2 transition-colors ${
-                          editTab === "adjust"
-                            ? "border-[var(--ig-primary-text)] text-[var(--ig-primary-text)]"
-                            : "border-transparent text-[var(--ig-secondary-text)]"
-                        }`}
+                        className={`h-[42px] text-[14px] font-semibold border-b-2 transition-colors ${editTab === "adjust"
+                          ? "border-[var(--ig-primary-text)] text-[var(--ig-primary-text)]"
+                          : "border-transparent text-[var(--ig-secondary-text)]"
+                          }`}
                       >
                         {t.createModal.adjustments}
                       </button>
@@ -2923,11 +3189,10 @@ export function CreatePostModal() {
                             className="flex flex-col items-center gap-1.5 min-w-0"
                           >
                             <div
-                              className={`w-full aspect-square rounded-[6px] overflow-hidden border-2 ${
-                                selectedFilter.name === f.name
-                                  ? "border-[var(--ig-primary-button)]"
-                                  : "border-transparent"
-                              }`}
+                              className={`w-full aspect-square rounded-[6px] overflow-hidden border-2 ${selectedFilter.name === f.name
+                                ? "border-[var(--ig-primary-button)]"
+                                : "border-transparent"
+                                }`}
                             >
                               {currentItem.mediaType === "VIDEO" ? (
                                 <video
@@ -2946,11 +3211,10 @@ export function CreatePostModal() {
                               )}
                             </div>
                             <span
-                              className={`text-[12px] truncate max-w-full ${
-                                selectedFilter.name === f.name
-                                  ? "font-semibold text-[var(--ig-link-text)]"
-                                  : "text-[var(--ig-secondary-text)]"
-                              }`}
+                              className={`text-[12px] truncate max-w-full ${selectedFilter.name === f.name
+                                ? "font-semibold text-[var(--ig-link-text)]"
+                                : "text-[var(--ig-secondary-text)]"
+                                }`}
                             >
                               {f.label}
                             </span>
@@ -3009,52 +3273,52 @@ export function CreatePostModal() {
                   /* STEP 4: Caption, Emoji, Location, Accessibility, Advanced Settings (with IgSwitch) */
                   <div className="safe-pb">
                     <div className="divide-y divide-[var(--ig-elevated-separator)] pb-4">
-                    <div className="p-4 space-y-3">
-                      <div className="flex items-center gap-3">
-                        <UserAvatar src={user.avatarUrl} alt={user.username} size={28} />
-                        <span className="font-semibold text-[14px]">{user.username}</span>
-                      </div>
-
-                      <textarea
-                        rows={5}
-                        maxLength={2200}
-                        value={caption}
-                        onChange={(e) => setCaption(e.target.value)}
-                        placeholder={t.createModal.postCaptionPlaceholder}
-                        className="w-full bg-transparent text-[15px] leading-[20px] outline-none resize-none placeholder:text-[var(--ig-secondary-text)]"
-                      />
-
-                      <div className="flex items-center justify-between">
-                        <button
-                          type="button"
-                          onClick={() => setShowEmojiBar((s) => !s)}
-                          aria-label="Emoji"
-                          className="text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)]"
-                        >
-                          <EmojiIcon size={20} />
-                        </button>
-                        <span className="text-[12px] text-[var(--ig-secondary-text)]">
-                          {caption.length}/2,200
-                        </span>
-                      </div>
-
-                      {showEmojiBar && (
-                        <div className="flex flex-wrap gap-1.5 pt-1">
-                          {QUICK_EMOJIS.map((em) => (
-                            <button
-                              key={em}
-                              type="button"
-                              onClick={() => setCaption((c) => `${c}${em}`)}
-                              className="w-8 h-8 rounded-md hover:bg-[var(--ig-hover-bg)] flex items-center justify-center active:scale-95 transition-transform"
-                            >
-                              <HiFiEmoji emoji={em} size={22} />
-                            </button>
-                          ))}
+                      <div className="p-4 space-y-3">
+                        <div className="flex items-center gap-3">
+                          <UserAvatar src={user.avatarUrl} alt={user.username} size={28} />
+                          <span className="font-semibold text-[14px]">{user.username}</span>
                         </div>
-                      )}
-                    </div>
 
-                    <>
+                        <textarea
+                          rows={5}
+                          maxLength={2200}
+                          value={caption}
+                          onChange={(e) => setCaption(e.target.value)}
+                          placeholder={t.createModal.postCaptionPlaceholder}
+                          className="w-full bg-transparent text-[15px] leading-[20px] outline-none resize-none placeholder:text-[var(--ig-secondary-text)]"
+                        />
+
+                        <div className="flex items-center justify-between">
+                          <button
+                            type="button"
+                            onClick={() => setShowEmojiBar((s) => !s)}
+                            aria-label="Emoji"
+                            className="text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)]"
+                          >
+                            <EmojiIcon size={20} />
+                          </button>
+                          <span className="text-[12px] text-[var(--ig-secondary-text)]">
+                            {caption.length}/2,200
+                          </span>
+                        </div>
+
+                        {showEmojiBar && (
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {QUICK_EMOJIS.map((em) => (
+                              <button
+                                key={em}
+                                type="button"
+                                onClick={() => setCaption((c) => `${c}${em}`)}
+                                className="w-8 h-8 rounded-md hover:bg-[var(--ig-hover-bg)] flex items-center justify-center active:scale-95 transition-transform"
+                              >
+                                <HiFiEmoji emoji={em} size={22} />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <>
                         {/* Location Row with Real POI Autocomplete + GPS Nearby */}
                         <div className="px-4 py-3 space-y-2">
                           <div className="flex items-center justify-between gap-2">
@@ -3072,7 +3336,7 @@ export function CreatePostModal() {
                                   )
                                     .then((r) => (r.ok ? r.json() : { places: [] }))
                                     .then((d) => setLocationResults(d.places || []))
-                                    .catch(() => {})
+                                    .catch(() => { })
                                     .finally(() => setLocationSearching(false));
                                 }
                               }}
@@ -3092,7 +3356,7 @@ export function CreatePostModal() {
                                   )
                                     .then((r) => (r.ok ? r.json() : { places: [] }))
                                     .then((d) => setLocationResults(d.places || []))
-                                    .catch(() => {})
+                                    .catch(() => { })
                                     .finally(() => setLocationSearching(false));
                                 }, 300);
                               }}
@@ -3132,7 +3396,7 @@ export function CreatePostModal() {
                                           setLocation(list[0].fullLabel);
                                         }
                                       })
-                                      .catch(() => {})
+                                      .catch(() => { })
                                       .finally(() => setLocationSearching(false));
                                   },
                                   () => setLocationSearching(false),
@@ -3180,181 +3444,331 @@ export function CreatePostModal() {
                           )}
                         </div>
 
-                        {/* Tag People Row */}
-                        <div className="px-4 py-3 space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span className="text-[14px] font-medium text-[var(--ig-primary-text)]">
-                              {t.profile.tabTagged}
-                            </span>
-                            {taggedUsers.length > 0 && (
-                              <span className="text-[12px] text-[var(--ig-secondary-text)]">
-                                {taggedUsers.length}/20
+                        {/* Tag People Collapsible Row (5-language localized) */}
+                        <div>
+                          <button
+                            type="button"
+                            onClick={() => setTagPeopleOpen((o) => !o)}
+                            className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-[15px] font-normal text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
+                          >
+                            <span className="flex items-center gap-2.5 min-w-0">
+                              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className="text-[var(--ig-secondary-text)] shrink-0">
+                                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                                <circle cx="12" cy="7" r="4" />
+                              </svg>
+                              <span className="truncate">
+                                {locale === "zh-TW"
+                                  ? "標記用戶"
+                                  : locale.startsWith("zh")
+                                  ? "标记用户"
+                                  : locale === "ja"
+                                  ? "人をタグ付け"
+                                  : locale === "ko"
+                                  ? "사람 태그"
+                                  : "Tag people"}
                               </span>
-                            )}
-                          </div>
-                          {taggedUsers.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5">
-                              {taggedUsers.map((tu) => (
-                                <span
-                                  key={tu.username}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--ig-secondary-bg)] text-[12px] font-semibold"
-                                >
-                                  @{tu.username}
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setTaggedUsers((prev) =>
-                                        prev.filter((x) => x.username !== tu.username)
-                                      )
-                                    }
-                                    className="text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)]"
-                                  >
-                                    ×
-                                  </button>
+                            </span>
+                            <span className="flex items-center gap-2 shrink-0">
+                              {taggedUsers.length > 0 && (
+                                <span className="px-2 py-0.5 rounded-full bg-[var(--ig-secondary-bg)] text-[12px] font-semibold text-[var(--ig-primary-text)]">
+                                  {taggedUsers.length}
                                 </span>
-                              ))}
-                            </div>
-                          )}
-                          <input
-                            type="text"
-                            value={tagSearchQuery}
-                            onChange={(e) => {
-                              const q = e.target.value;
-                              setTagSearchQuery(q);
-                              if (!q.trim()) {
-                                setTagSearchResults([]);
-                                return;
-                              }
-                              fetch(`/api/search?q=${encodeURIComponent(q.trim())}`)
-                                .then((r) => (r.ok ? r.json() : { users: [] }))
-                                .then((d) => setTagSearchResults((d.users || []).slice(0, 5)))
-                                .catch(() => {});
-                            }}
-                            placeholder="@username..."
-                            className="w-full h-[36px] px-3 rounded-[8px] border border-[var(--ig-separator)] bg-transparent text-[13px] outline-none focus:border-[var(--ig-primary-text)]"
-                          />
-                          {tagSearchResults.length > 0 && (
-                            <div className="rounded-[8px] border border-[var(--ig-separator)] bg-[var(--ig-primary-bg)] divide-y divide-[var(--ig-separator)]/50 overflow-hidden">
-                              {tagSearchResults.map((u) => (
-                                <button
-                                  key={u.id}
-                                  type="button"
-                                  onClick={() => {
-                                    if (
-                                      !taggedUsers.some((x) => x.username === u.username) &&
-                                      taggedUsers.length < 20
-                                    ) {
-                                      setTaggedUsers((prev) => [
-                                        ...prev,
-                                        {
-                                          username: u.username,
-                                          x: 25 + ((prev.length * 17) % 55),
-                                          y: 30 + ((prev.length * 19) % 45),
-                                        },
-                                      ]);
+                              )}
+                              <SettingsDownChevronIcon
+                                size={12}
+                                className={`text-[var(--ig-secondary-text)] transition-transform ${
+                                  tagPeopleOpen ? "rotate-180" : ""
+                                }`}
+                              />
+                            </span>
+                          </button>
+
+                          {(tagPeopleOpen || taggedUsers.length > 0) && (
+                            <div className="px-4 pb-3.5 space-y-2.5">
+                              {taggedUsers.length > 0 && (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {taggedUsers.map((tu) => (
+                                    <span
+                                      key={tu.username}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--ig-secondary-bg)] text-[12px] font-semibold"
+                                    >
+                                      @{tu.username}
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setTaggedUsers((prev) =>
+                                            prev.filter((x) => x.username !== tu.username)
+                                          )
+                                        }
+                                        className="text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)]"
+                                      >
+                                        ×
+                                      </button>
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                              {tagPeopleOpen && (
+                                <>
+                                  <input
+                                    type="text"
+                                    value={tagSearchQuery}
+                                    onFocus={() => {
+                                      if (!tagSearchQuery.trim() && tagSearchResults.length === 0) {
+                                        fetch("/api/users/suggestions", { cache: "no-store" })
+                                          .then((r) => (r.ok ? r.json() : { users: [] }))
+                                          .then((d) => setTagSearchResults((d.users || []).slice(0, 5)))
+                                          .catch(() => {});
+                                      }
+                                    }}
+                                    onChange={(e) => {
+                                      const q = e.target.value;
+                                      setTagSearchQuery(q);
+                                      const clean = q.trim().replace(/^@+/, "");
+                                      if (!clean) {
+                                        setTagSearchResults([]);
+                                        return;
+                                      }
+                                      fetch(`/api/search?type=accounts&q=${encodeURIComponent(clean)}`)
+                                        .then((r) => (r.ok ? r.json() : { users: [] }))
+                                        .then((d) => setTagSearchResults((d.users || []).slice(0, 6)))
+                                        .catch(() => {});
+                                    }}
+                                    placeholder={
+                                      locale === "zh-TW"
+                                        ? "搜尋用戶名..."
+                                        : locale.startsWith("zh")
+                                        ? "搜索用户名..."
+                                        : locale === "ja"
+                                        ? "ユーザー名を検索..."
+                                        : locale === "ko"
+                                        ? "사용자 이름 검색..."
+                                        : "Search username..."
                                     }
-                                    setTagSearchQuery("");
-                                    setTagSearchResults([]);
-                                  }}
-                                  className="w-full px-3 py-2 flex items-center gap-2.5 text-left hover:bg-[var(--ig-hover-bg)]"
-                                >
-                                  <UserAvatar src={u.avatarUrl} alt={u.username} size={24} />
-                                  <div className="min-w-0">
-                                    <div className="text-[13px] font-semibold truncate">
-                                      {u.username}
+                                    className="w-full h-[38px] px-3 rounded-[10px] bg-[var(--ig-secondary-bg)] text-[13.5px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none"
+                                  />
+                                  {tagSearchResults.length > 0 ? (
+                                    <div className="rounded-[10px] border border-[var(--ig-separator)] bg-[var(--ig-primary-bg)] divide-y divide-[var(--ig-separator)]/50 overflow-hidden">
+                                      {tagSearchResults.map((u) => {
+                                        const alreadyAdded = taggedUsers.some(
+                                          (x) => x.username === u.username
+                                        );
+                                        return (
+                                          <button
+                                            key={u.id}
+                                            type="button"
+                                            onClick={() => {
+                                              if (!alreadyAdded && taggedUsers.length < 20) {
+                                                setTaggedUsers((prev) => [
+                                                  ...prev,
+                                                  {
+                                                    username: u.username,
+                                                    x: 25 + ((prev.length * 17) % 55),
+                                                    y: 30 + ((prev.length * 19) % 45),
+                                                  },
+                                                ]);
+                                              }
+                                              setTagSearchQuery("");
+                                              setTagSearchResults([]);
+                                            }}
+                                            className="w-full px-3 py-2 flex items-center justify-between gap-2.5 text-left hover:bg-[var(--ig-hover-bg)]"
+                                          >
+                                            <div className="flex items-center gap-2.5 min-w-0">
+                                              <UserAvatar src={u.avatarUrl} alt={u.username} size={28} />
+                                              <div className="min-w-0">
+                                                <div className="text-[13px] font-semibold truncate">
+                                                  @{u.username}
+                                                </div>
+                                                <div className="text-[11px] text-[var(--ig-secondary-text)] truncate">
+                                                  {u.fullName}
+                                                </div>
+                                              </div>
+                                            </div>
+                                            <span className="text-[12px] font-semibold text-[var(--ig-link-text)] shrink-0">
+                                              {alreadyAdded
+                                                ? locale.startsWith("zh")
+                                                  ? "已选"
+                                                  : "Added"
+                                                : locale.startsWith("zh")
+                                                ? "添加"
+                                                : "Add"}
+                                            </span>
+                                          </button>
+                                        );
+                                      })}
                                     </div>
-                                    <div className="text-[11px] text-[var(--ig-secondary-text)] truncate">
-                                      {u.fullName}
+                                  ) : tagSearchQuery.trim().replace(/^@+/, "") ? (
+                                    <div className="px-3 py-2 text-[12px] text-[var(--ig-secondary-text)]">
+                                      {t.explore.noResults}
                                     </div>
-                                  </div>
-                                </button>
-                              ))}
+                                  ) : null}
+                                </>
+                              )}
                             </div>
                           )}
                         </div>
 
-                        {/* Invite Collaborators Row */}
-                        <div className="px-4 py-3 space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span className="text-[14px] font-medium text-[var(--ig-primary-text)]">
-                              + Collaborators
-                            </span>
-                            {collaboratorUsernames.length > 0 && (
-                              <span className="text-[12px] text-[var(--ig-secondary-text)]">
-                                {collaboratorUsernames.length}/5
+                        {/* Invite Collaborators Collapsible Row (5-language localized) */}
+                        <div>
+                          <button
+                            type="button"
+                            onClick={() => setCollabOpen((o) => !o)}
+                            className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-[15px] font-normal text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
+                          >
+                            <span className="flex items-center gap-2.5 min-w-0">
+                              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className="text-[var(--ig-secondary-text)] shrink-0">
+                                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                                <circle cx="9" cy="7" r="4" />
+                                <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+                                <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                              </svg>
+                              <span className="truncate">
+                                {locale === "zh-TW"
+                                  ? "邀請協作者"
+                                  : locale.startsWith("zh")
+                                  ? "邀请协作者"
+                                  : locale === "ja"
+                                  ? "共同投稿者を招待"
+                                  : locale === "ko"
+                                  ? "공동 작업자 초대"
+                                  : "Invite collaborators"}
                               </span>
-                            )}
-                          </div>
-                          {collaboratorUsernames.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5">
-                              {collaboratorUsernames.map((uname) => (
-                                <span
-                                  key={uname}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--ig-primary-button)]/15 text-[var(--ig-link-text)] text-[12px] font-semibold"
-                                >
-                                  @{uname}
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setCollaboratorUsernames((prev) =>
-                                        prev.filter((x) => x !== uname)
-                                      )
-                                    }
-                                    className="hover:opacity-70"
-                                  >
-                                    ×
-                                  </button>
+                            </span>
+                            <span className="flex items-center gap-2 shrink-0">
+                              {collaboratorUsernames.length > 0 && (
+                                <span className="px-2 py-0.5 rounded-full bg-[var(--ig-primary-button)]/15 text-[12px] font-semibold text-[var(--ig-link-text)]">
+                                  {collaboratorUsernames.length}/5
                                 </span>
-                              ))}
-                            </div>
-                          )}
-                          <input
-                            type="text"
-                            value={collabSearchQuery}
-                            onChange={(e) => {
-                              const q = e.target.value;
-                              setCollabSearchQuery(q);
-                              if (!q.trim()) {
-                                setCollabSearchResults([]);
-                                return;
-                              }
-                              fetch(`/api/search?q=${encodeURIComponent(q.trim())}`)
-                                .then((r) => (r.ok ? r.json() : { users: [] }))
-                                .then((d) => setCollabSearchResults((d.users || []).slice(0, 5)))
-                                .catch(() => {});
-                            }}
-                            placeholder="@collaborator..."
-                            className="w-full h-[36px] px-3 rounded-[8px] border border-[var(--ig-separator)] bg-transparent text-[13px] outline-none focus:border-[var(--ig-primary-text)]"
-                          />
-                          {collabSearchResults.length > 0 && (
-                            <div className="rounded-[8px] border border-[var(--ig-separator)] bg-[var(--ig-primary-bg)] divide-y divide-[var(--ig-separator)]/50 overflow-hidden">
-                              {collabSearchResults.map((u) => (
-                                <button
-                                  key={u.id}
-                                  type="button"
-                                  onClick={() => {
-                                    if (
-                                      !collaboratorUsernames.includes(u.username) &&
-                                      collaboratorUsernames.length < 5
-                                    ) {
-                                      setCollaboratorUsernames((prev) => [...prev, u.username]);
+                              )}
+                              <SettingsDownChevronIcon
+                                size={12}
+                                className={`text-[var(--ig-secondary-text)] transition-transform ${
+                                  collabOpen ? "rotate-180" : ""
+                                }`}
+                              />
+                            </span>
+                          </button>
+
+                          {(collabOpen || collaboratorUsernames.length > 0) && (
+                            <div className="px-4 pb-3.5 space-y-2.5">
+                              {collaboratorUsernames.length > 0 && (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {collaboratorUsernames.map((uname) => (
+                                    <span
+                                      key={uname}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--ig-primary-button)]/15 text-[var(--ig-link-text)] text-[12px] font-semibold"
+                                    >
+                                      @{uname}
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setCollaboratorUsernames((prev) =>
+                                            prev.filter((x) => x !== uname)
+                                          )
+                                        }
+                                        className="hover:opacity-70"
+                                      >
+                                        ×
+                                      </button>
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                              {collabOpen && (
+                                <>
+                                  <input
+                                    type="text"
+                                    value={collabSearchQuery}
+                                    onFocus={() => {
+                                      if (!collabSearchQuery.trim() && collabSearchResults.length === 0) {
+                                        fetch("/api/users/suggestions", { cache: "no-store" })
+                                          .then((r) => (r.ok ? r.json() : { users: [] }))
+                                          .then((d) => setCollabSearchResults((d.users || []).slice(0, 5)))
+                                          .catch(() => {});
+                                      }
+                                    }}
+                                    onChange={(e) => {
+                                      const q = e.target.value;
+                                      setCollabSearchQuery(q);
+                                      const clean = q.trim().replace(/^@+/, "");
+                                      if (!clean) {
+                                        setCollabSearchResults([]);
+                                        return;
+                                      }
+                                      fetch(`/api/search?type=accounts&q=${encodeURIComponent(clean)}`)
+                                        .then((r) => (r.ok ? r.json() : { users: [] }))
+                                        .then((d) => setCollabSearchResults((d.users || []).slice(0, 6)))
+                                        .catch(() => {});
+                                    }}
+                                    placeholder={
+                                      locale === "zh-TW"
+                                        ? "搜尋協作者..."
+                                        : locale.startsWith("zh")
+                                        ? "搜索协作者..."
+                                        : locale === "ja"
+                                        ? "共同投稿者を検索..."
+                                        : locale === "ko"
+                                        ? "공동 작업자 검색..."
+                                        : "Search collaborator..."
                                     }
-                                    setCollabSearchQuery("");
-                                    setCollabSearchResults([]);
-                                  }}
-                                  className="w-full px-3 py-2 flex items-center gap-2.5 text-left hover:bg-[var(--ig-hover-bg)]"
-                                >
-                                  <UserAvatar src={u.avatarUrl} alt={u.username} size={24} />
-                                  <div className="min-w-0">
-                                    <div className="text-[13px] font-semibold truncate">
-                                      {u.username}
+                                    className="w-full h-[38px] px-3 rounded-[10px] bg-[var(--ig-secondary-bg)] text-[13.5px] text-[var(--ig-primary-text)] placeholder:text-[var(--ig-secondary-text)] outline-none"
+                                  />
+                                  {collabSearchResults.length > 0 ? (
+                                    <div className="rounded-[10px] border border-[var(--ig-separator)] bg-[var(--ig-primary-bg)] divide-y divide-[var(--ig-separator)]/50 overflow-hidden">
+                                      {collabSearchResults.map((u) => {
+                                        const alreadyInvited = collaboratorUsernames.includes(
+                                          u.username
+                                        );
+                                        return (
+                                          <button
+                                            key={u.id}
+                                            type="button"
+                                            onClick={() => {
+                                              if (
+                                                !alreadyInvited &&
+                                                collaboratorUsernames.length < 5
+                                              ) {
+                                                setCollaboratorUsernames((prev) => [
+                                                  ...prev,
+                                                  u.username,
+                                                ]);
+                                              }
+                                              setCollabSearchQuery("");
+                                              setCollabSearchResults([]);
+                                            }}
+                                            className="w-full px-3 py-2 flex items-center justify-between gap-2.5 text-left hover:bg-[var(--ig-hover-bg)]"
+                                          >
+                                            <div className="flex items-center gap-2.5 min-w-0">
+                                              <UserAvatar src={u.avatarUrl} alt={u.username} size={28} />
+                                              <div className="min-w-0">
+                                                <div className="text-[13px] font-semibold truncate">
+                                                  @{u.username}
+                                                </div>
+                                                <div className="text-[11px] text-[var(--ig-secondary-text)] truncate">
+                                                  {u.fullName}
+                                                </div>
+                                              </div>
+                                            </div>
+                                            <span className="text-[12px] font-semibold text-[var(--ig-link-text)] shrink-0">
+                                              {alreadyInvited
+                                                ? locale.startsWith("zh")
+                                                  ? "已邀"
+                                                  : "Invited"
+                                                : locale.startsWith("zh")
+                                                ? "邀请"
+                                                : "Invite"}
+                                            </span>
+                                          </button>
+                                        );
+                                      })}
                                     </div>
-                                    <div className="text-[11px] text-[var(--ig-secondary-text)] truncate">
-                                      {u.fullName}
+                                  ) : collabSearchQuery.trim().replace(/^@+/, "") ? (
+                                    <div className="px-3 py-2 text-[12px] text-[var(--ig-secondary-text)]">
+                                      {t.explore.noResults}
                                     </div>
-                                  </div>
-                                </button>
-                              ))}
+                                  ) : null}
+                                </>
+                              )}
                             </div>
                           )}
                         </div>
@@ -3364,24 +3778,23 @@ export function CreatePostModal() {
                           <button
                             type="button"
                             onClick={() => setAccessibilityOpen((o) => !o)}
-                            className="w-full px-4 py-3 flex items-center justify-between text-[15px] font-normal text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)]"
+                            className="w-full px-4 py-3.5 flex items-center justify-between text-[15px] font-normal text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
                           >
                             <span>{t.settings.menu.accessibility}</span>
                             <SettingsDownChevronIcon
                               size={12}
-                              className={`text-[var(--ig-secondary-text)] transition-transform ${
-                                accessibilityOpen ? "rotate-180" : ""
-                              }`}
+                              className={`text-[var(--ig-secondary-text)] transition-transform ${accessibilityOpen ? "rotate-180" : ""
+                                }`}
                             />
                           </button>
                           {accessibilityOpen && (
-                            <div className="px-4 pb-3">
+                            <div className="px-4 pb-3.5">
                               <input
                                 type="text"
                                 value={altText}
                                 onChange={(e) => setAltText(e.target.value)}
                                 placeholder={t.createModal.altTextPlaceholder}
-                                className="w-full h-[40px] px-3 rounded-[8px] border border-[var(--ig-separator)] bg-transparent text-[14px] outline-none focus:border-[var(--ig-primary-text)]"
+                                className="w-full h-[38px] px-3 rounded-[10px] bg-[var(--ig-secondary-bg)] text-[13.5px] outline-none placeholder:text-[var(--ig-secondary-text)]"
                               />
                             </div>
                           )}
@@ -3392,14 +3805,13 @@ export function CreatePostModal() {
                           <button
                             type="button"
                             onClick={() => setAdvancedOpen((o) => !o)}
-                            className="w-full px-4 py-3 flex items-center justify-between text-[15px] font-normal text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)]"
+                            className="w-full px-4 py-3.5 flex items-center justify-between text-[15px] font-normal text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
                           >
                             <span>{t.createModal.advancedSettings}</span>
                             <SettingsDownChevronIcon
                               size={12}
-                              className={`text-[var(--ig-secondary-text)] transition-transform ${
-                                advancedOpen ? "rotate-180" : ""
-                              }`}
+                              className={`text-[var(--ig-secondary-text)] transition-transform ${advancedOpen ? "rotate-180" : ""
+                                }`}
                             />
                           </button>
                           {advancedOpen && (
@@ -3429,37 +3841,72 @@ export function CreatePostModal() {
                         </div>
 
                         {/* Schedule Post & Save as Draft */}
-                        <div className="px-4 py-3 space-y-3">
+                        <div className="px-4 py-3.5 space-y-3">
                           <div className="flex items-center justify-between gap-3">
-                            <span className="text-[14px] font-medium">定时发布</span>
+                            <span className="text-[15px] font-normal text-[var(--ig-primary-text)]">
+                              {locale === "zh-TW"
+                                ? "定時發布"
+                                : locale.startsWith("zh")
+                                ? "定时发布"
+                                : locale === "ja"
+                                ? "投稿を予約"
+                                : locale === "ko"
+                                ? "게시물 예약"
+                                : "Schedule post"}
+                            </span>
                             <IgSwitch
                               checked={scheduleEnabled}
-                              onChange={setScheduleEnabled}
-                              ariaLabel="Schedule post"
+                              onChange={(next) => {
+                                setScheduleEnabled(next);
+                                setError("");
+                                if (next) {
+                                  const existingMs = scheduledAtLocal
+                                    ? new Date(scheduledAtLocal).getTime()
+                                    : 0;
+                                  if (!Number.isFinite(existingMs) || existingMs <= Date.now() + 30_000) {
+                                    setScheduledAtLocal(
+                                      formatLocalDateTimeInput(new Date(Date.now() + 10 * 60_000))
+                                    );
+                                  }
+                                }
+                              }}
+                              ariaLabel={
+                                locale.startsWith("zh") ? "定时发布" : "Schedule post"
+                              }
                             />
                           </div>
                           {scheduleEnabled && (
-                            <input
-                              type="datetime-local"
+                            <ScheduleDateTimePicker
                               value={scheduledAtLocal}
-                              onChange={(e) => setScheduledAtLocal(e.target.value)}
-                              className="w-full h-[38px] px-3 rounded-[8px] border border-[var(--ig-separator)] bg-transparent text-[13px] outline-none focus:border-[var(--ig-primary-text)]"
+                              onChange={(next) => {
+                                setScheduledAtLocal(next);
+                                setError("");
+                              }}
+                              locale={locale}
                             />
                           )}
                           <button
                             type="button"
                             disabled={submitting}
                             onClick={() => void handlePublish("DRAFT")}
-                            className="w-full h-[38px] rounded-[8px] border border-[var(--ig-separator)] hover:bg-[var(--ig-hover-bg)] text-[14px] font-semibold text-[var(--ig-primary-text)] disabled:opacity-40 transition-colors"
+                            className="w-full h-[42px] rounded-[12px] bg-[var(--ig-secondary-bg)] hover:bg-[var(--ig-hover-bg)] text-[14px] font-semibold text-[var(--ig-primary-text)] disabled:opacity-40 active:scale-[0.99] transition-all"
                           >
-                            存为草稿
+                            {locale === "zh-TW"
+                              ? "儲存為草稿"
+                              : locale.startsWith("zh")
+                              ? "存为草稿"
+                              : locale === "ja"
+                              ? "下書きに保存"
+                              : locale === "ko"
+                              ? "임시 저장"
+                              : "Save draft"}
                           </button>
                         </div>
                       </>
 
-                    {error && (
-                      <p className="p-4 text-[13px] text-[var(--ig-destructive)]">{error}</p>
-                    )}
+                      {error && (
+                        <p className="p-4 text-[13px] text-[var(--ig-destructive)]">{error}</p>
+                      )}
                     </div>
                   </div>
                 )}

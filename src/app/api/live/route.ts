@@ -7,13 +7,44 @@ import { getLiveRoomsMap, serializeLiveRoom, type LiveRoom } from "@/lib/live-st
 
 const createLiveSchema = z.object({
   title: z.string().max(120).optional().default(""),
-  audience: z.enum(["public", "practice", "close_friends"]).optional().default("public"),
+  audience: z
+    .enum(["public", "followers", "close_friends", "practice"])
+    .optional()
+    .default("public"),
 });
 
 export async function GET() {
+  const viewerId = await getCurrentUserId();
   const rooms = getLiveRoomsMap();
-  const active = Array.from(rooms.values())
-    .filter((r) => r.status === "LIVE" && r.audience !== "practice")
+  const liveList = Array.from(rooms.values()).filter((r) => r.status === "LIVE");
+
+  let followingSet = new Set<string>();
+  let closeFriendHostSet = new Set<string>();
+  if (viewerId && liveList.length > 0) {
+    const hostIds = Array.from(new Set(liveList.map((r) => r.host.id)));
+    const [follows, cfRows] = await Promise.all([
+      prisma.follow.findMany({
+        where: { followerId: viewerId, followingId: { in: hostIds } },
+        select: { followingId: true },
+      }),
+      prisma.closeFriend.findMany({
+        where: { userId: { in: hostIds }, friendId: viewerId },
+        select: { userId: true },
+      }),
+    ]);
+    followingSet = new Set(follows.map((f) => f.followingId));
+    closeFriendHostSet = new Set(cfRows.map((c) => c.userId));
+  }
+
+  const active = liveList
+    .filter((r) => {
+      if (r.audience === "public") return true;
+      if (viewerId && r.host.id === viewerId) return r.audience !== "practice";
+      if (!viewerId) return false;
+      if (r.audience === "followers") return followingSet.has(r.host.id);
+      if (r.audience === "close_friends") return closeFriendHostSet.has(r.host.id);
+      return false;
+    })
     .sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime())
     .map(serializeLiveRoom);
   return NextResponse.json({ rooms: active });

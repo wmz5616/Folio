@@ -4,6 +4,7 @@ import { AppProvider } from "@/context/AppContext";
 import { DEFAULT_LOCALE, isValidLocale, type Locale } from "@/i18n";
 import { findOfficialLanguage } from "@/lib/settings-catalog";
 import PwaRegister from "@/components/PwaRegister";
+import { LaunchSplash } from "@/components/common/LaunchSplash";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -87,6 +88,7 @@ export default async function RootLayout({
           initialLanguageCode={initialLanguageCode}
           initialPlatform={initialPlatform}
         >
+          <LaunchSplash />
           {children}
         </AppProvider>
       </body>

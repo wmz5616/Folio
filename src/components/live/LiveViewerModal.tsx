@@ -49,6 +49,8 @@ export function LiveViewerModal({ room, onClose }: LiveViewerModalProps) {
   const [draft, setDraft] = useState("");
   const [ended, setEnded] = useState(false);
   const [streamReady, setStreamReady] = useState(false);
+  const [muted, setMuted] = useState(true);
+  const [hostNoCamera, setHostNoCamera] = useState(false);
   const [hearts, setHearts] = useState<number[]>([]);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -61,6 +63,8 @@ export function LiveViewerModal({ room, onClose }: LiveViewerModalProps) {
     setComments(room.comments || []);
     setEnded(false);
     setStreamReady(false);
+    setHostNoCamera(false);
+    setMuted(true);
 
     // Join room (triggers host to send WebRTC offer to this viewer)
     fetch(`/api/live/${encodeURIComponent(room.id)}`, {
@@ -93,6 +97,8 @@ export function LiveViewerModal({ room, onClose }: LiveViewerModalProps) {
         setTimeout(() => setHearts((prev) => prev.filter((x) => x !== hid)), 1300);
       } else if (evt === "ended") {
         setEnded(true);
+      } else if (evt === "host_no_camera") {
+        setHostNoCamera(true);
       } else if (evt === "rtc_offer" && payload.sdp) {
         if (pcRef.current) {
           try {
@@ -188,20 +194,55 @@ export function LiveViewerModal({ room, onClose }: LiveViewerModalProps) {
   const viewer = (
     <div className="fixed inset-0 z-[100] bg-black/95 flex items-center justify-center select-none">
       <div className="relative w-full md:max-w-[430px] h-[100dvh] md:h-[92vh] md:max-h-[820px] md:rounded-2xl overflow-hidden bg-[#121214] flex flex-col justify-between text-white shadow-2xl">
-        {/* Live Video Stream */}
+        {/* Live Video Stream (starts muted to satisfy browser autoplay policy) */}
         <video
           ref={videoRef}
           autoPlay
           playsInline
-          className="absolute inset-0 w-full h-full object-cover"
+          muted={muted}
+          className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${
+            streamReady ? "opacity-100" : "opacity-0"
+          }`}
         />
         {!streamReady && !ended && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-gradient-to-b from-[#1a1026] to-[#0c1014]">
-            <UserAvatar src={room.host.avatarUrl} alt={room.host.username} size={84} />
-            <div className="text-[14px] text-white/80">
-              {locale.startsWith("zh") ? "正在连接直播画面..." : "Connecting to live video..."}
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-gradient-to-b from-[#1a1026] to-[#0c1014] px-6 text-center">
+            <div className="relative">
+              <span className="absolute -inset-2 rounded-full border border-[#FF0169]/40 animate-ping" style={{ animationDuration: "2.4s" }} />
+              <UserAvatar src={room.host.avatarUrl} alt={room.host.username} size={88} />
+            </div>
+            <div className="text-[16px] font-bold mt-1">{room.host.username}</div>
+            <div className="text-[13px] text-white/75">
+              {hostNoCamera
+                ? locale.startsWith("zh")
+                  ? "主播当前未开启摄像头画面，可继续发送弹幕互动"
+                  : "Host camera is off · You can still chat below"
+                : locale.startsWith("zh")
+                ? "正在连接直播画面..."
+                : "Connecting to live video..."}
             </div>
           </div>
+        )}
+        {streamReady && (
+          <button
+            type="button"
+            onClick={() => {
+              const next = !muted;
+              setMuted(next);
+              if (videoRef.current) {
+                videoRef.current.muted = next;
+                videoRef.current.play().catch(() => {});
+              }
+            }}
+            className="absolute top-16 right-3 z-30 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md text-[11px] font-semibold text-white border border-white/15"
+          >
+            {muted
+              ? locale.startsWith("zh")
+                ? "🔇 点击开启声音"
+                : "🔇 Tap for sound"
+              : locale.startsWith("zh")
+              ? "🔊 声音已开启"
+              : "🔊 Sound on"}
+          </button>
         )}
         {ended && (
           <div className="absolute inset-0 z-30 bg-black/85 flex flex-col items-center justify-center gap-3">

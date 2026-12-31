@@ -2,6 +2,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import crypto from "crypto";
 import { UTApi } from "uploadthing/server";
+import { optimizeImageBuffer } from "@/lib/image-optimize";
 
 export type UploadFolder = "avatars" | "posts" | "stories" | "reels" | "messages";
 
@@ -255,12 +256,22 @@ export async function saveUploadedFile(
     throw new Error("File size must be between 1B and 25MB");
   }
 
-  const buffer = Buffer.from(await file.arrayBuffer());
-  if (!verifyMagicBytes(buffer, file.type)) {
+  const rawBuffer = Buffer.from(await file.arrayBuffer());
+  if (!verifyMagicBytes(rawBuffer, file.type)) {
     throw new Error("File content does not match declared media type");
   }
 
-  const ext = EXT_MAP[file.type] || (isVideo ? ".mp4" : ".jpg");
+  let buffer: Buffer = rawBuffer;
+  let finalMime = file.type;
+  let ext = EXT_MAP[file.type] || (isVideo ? ".mp4" : ".jpg");
+
+  if (isImage && file.type !== "image/gif") {
+    const optimized = await optimizeImageBuffer(rawBuffer, file.type, safeFolder);
+    buffer = optimized.buffer;
+    finalMime = optimized.mimeType;
+    ext = optimized.extension;
+  }
+
   const filename = `${Date.now()}-${crypto.randomBytes(8).toString("hex")}${ext}`;
 
   if (process.env.STORAGE_DRIVER === "s3") {
@@ -269,11 +280,11 @@ export async function saveUploadedFile(
       throw new Error("STORAGE_DRIVER=s3 requires S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_PUBLIC_URL");
     }
     const key = `uploads/${safeFolder}/${filename}`;
-    await s3Request("PUT", key, buffer, file.type);
+    await s3Request("PUT", key, buffer, finalMime);
     return {
       url: `${s3Cfg.publicUrl}/${key}`,
       mediaType: isVideo ? "VIDEO" : "IMAGE",
-      mimeType: file.type,
+      mimeType: finalMime,
       size: buffer.length,
     };
   }
@@ -287,7 +298,7 @@ export async function saveUploadedFile(
   return {
     url: `/uploads/${safeFolder}/${filename}`,
     mediaType: isVideo ? "VIDEO" : "IMAGE",
-    mimeType: file.type,
+    mimeType: finalMime,
     size: buffer.length,
   };
 }

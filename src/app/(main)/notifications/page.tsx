@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useApp } from "@/context/AppContext";
 import { fmt } from "@/i18n";
 import { UserAvatar } from "@/components/common/UserAvatar";
+import { RichCaption } from "@/components/common/RichCaption";
 import { VerifiedBadgeIcon } from "@/components/icons/InstagramIcons";
 import { SettingsBackChevronIcon } from "@/components/icons/SettingsIcons";
 import { formatRelativeTime } from "@/lib/format";
@@ -87,7 +88,7 @@ export default function NotificationsPage() {
         } catch {
           // ignore
         }
-        fetch("/api/notifications", { method: "POST" }).catch(() => {});
+        fetch("/api/notifications", { method: "POST" }).catch(() => { });
         setUnreadNotifications(0);
       }
       if (sugRes.ok) {
@@ -113,7 +114,7 @@ export default function NotificationsPage() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action }),
-    }).catch(() => {});
+    }).catch(() => { });
   };
 
   const handlePendingTag = async (
@@ -127,7 +128,7 @@ export default function NotificationsPage() {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action, role }),
-    }).catch(() => {});
+    }).catch(() => { });
   };
 
   useEffect(() => {
@@ -165,17 +166,20 @@ export default function NotificationsPage() {
     );
   };
 
+  const cleanCommentPreview = (raw?: string | null) =>
+    (raw || "").replace(/^\[\[reply:[a-zA-Z0-9._-]+\]\]\s*/, "").trim();
+
   const describeNotification = (n: NotificationDTO) => {
     switch (n.type) {
       case "LIKE":
         return t.notifications.likedPost;
       case "COMMENT":
         return fmt(t.notifications.commented, {
-          content: n.comment?.content || "",
+          content: cleanCommentPreview(n.comment?.content),
         });
       case "REPLY":
         return fmt(t.notifications.replied, {
-          content: n.comment?.content || "",
+          content: cleanCommentPreview(n.comment?.content),
         });
       case "COMMENT_LIKE":
         return t.notifications.likedComment;
@@ -240,12 +244,22 @@ export default function NotificationsPage() {
     const second = entry.actors[1];
     const isAggregated = entry.count >= 2 && Boolean(second);
 
+    const canJumpToPost = Boolean(n.post?.id);
+    const jumpToTarget = () => {
+      if (!n.post?.id) return;
+      openPostModal(n.post.id, { highlightCommentId: n.comment?.id ?? null });
+    };
+
     return (
       <div
         key={entry.key}
-        className={`flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-[var(--ig-hover-bg)] ${
-          !entry.isRead ? "bg-[var(--ig-primary-button)]/5" : ""
-        }`}
+        onClick={(e) => {
+          if (!canJumpToPost) return;
+          if ((e.target as HTMLElement | null)?.closest("a, button")) return;
+          jumpToTarget();
+        }}
+        className={`flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-[var(--ig-hover-bg)] ${canJumpToPost ? "cursor-pointer active:bg-[var(--ig-hover-bg)]" : ""
+          } ${!entry.isRead ? "bg-[var(--ig-primary-button)]/5" : ""}`}
       >
         <div className="flex items-center gap-3 min-w-0 flex-1">
           {isAggregated && second ? (
@@ -302,8 +316,10 @@ export default function NotificationsPage() {
             ) : (
               <span> </span>
             )}
-            <span>{describeNotification(n)}</span>
-            <span className="text-[var(--ig-secondary-text)] ml-1.5 text-[13px]">
+            <span>
+              <RichCaption text={describeNotification(n)} />
+            </span>
+            <span className="text-[var(--ig-secondary-text)] ml-1.5 text-[12.5px] whitespace-nowrap inline-block">
               {formatRelativeTime(entry.latestCreatedAt, locale)}
             </span>
           </div>
@@ -318,24 +334,23 @@ export default function NotificationsPage() {
               <button
                 type="button"
                 onClick={() => toggleFollow(n.actor.username)}
-                className={`h-[32px] px-4 rounded-[8px] text-[14px] font-semibold shrink-0 transition-colors ${
-                  n.actor.isFollowing || isReq
+                className={`h-[32px] px-4 rounded-[8px] text-[14px] font-semibold shrink-0 transition-colors ${n.actor.isFollowing || isReq
                     ? "bg-[var(--ig-secondary-bg)] text-[var(--ig-primary-text)]"
                     : "bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] text-white"
-                }`}
+                  }`}
               >
                 {n.actor.isFollowing
                   ? t.feed.following
                   : isReq
-                  ? t.auth.requested
-                  : t.feed.follow}
+                    ? t.auth.requested
+                    : t.feed.follow}
               </button>
             );
           })()
         ) : n.post?.thumbnailUrl ? (
           <button
             type="button"
-            onClick={() => openPostModal(n.post!.id)}
+            onClick={jumpToTarget}
             className="w-11 h-11 rounded-[6px] overflow-hidden shrink-0 bg-[var(--ig-secondary-bg)]"
           >
             <img
@@ -377,11 +392,10 @@ export default function NotificationsPage() {
                 key={pill.key}
                 type="button"
                 onClick={() => setFilter(pill.key)}
-                className={`h-[32px] px-3.5 rounded-full text-[13px] font-semibold shrink-0 transition-colors ${
-                  active
+                className={`h-[32px] px-3.5 rounded-full text-[13px] font-semibold shrink-0 transition-colors ${active
                     ? "bg-[var(--ig-primary-text)] text-[var(--ig-primary-bg)]"
                     : "bg-[var(--ig-secondary-bg)] text-[var(--ig-primary-text)] hover:bg-[var(--ig-highlight-hover)]"
-                }`}
+                  }`}
               >
                 {pill.label}
               </button>
@@ -431,8 +445,8 @@ export default function NotificationsPage() {
                             ? "邀请你成为协作者"
                             : "invited you to collaborate"
                           : locale.startsWith("zh")
-                          ? "在帖子中标记了你"
-                          : "tagged you in a post"}
+                            ? "在帖子中标记了你"
+                            : "tagged you in a post"}
                       </span>
                     </div>
                   </div>
@@ -563,17 +577,16 @@ export default function NotificationsPage() {
                     <button
                       type="button"
                       onClick={() => toggleFollow(s.username)}
-                      className={`h-[32px] px-5 rounded-[8px] text-[14px] font-semibold shrink-0 transition-colors ${
-                        s.isFollowing || (requestedUsers[s.username] ?? s.isRequested)
+                      className={`h-[32px] px-5 rounded-[8px] text-[14px] font-semibold shrink-0 transition-colors ${s.isFollowing || (requestedUsers[s.username] ?? s.isRequested)
                           ? "bg-[var(--ig-secondary-bg)] text-[var(--ig-primary-text)]"
                           : "bg-[var(--ig-primary-button)] hover:bg-[var(--ig-primary-button-hover)] text-white"
-                      }`}
+                        }`}
                     >
                       {s.isFollowing
                         ? t.feed.following
                         : (requestedUsers[s.username] ?? s.isRequested)
-                        ? t.auth.requested
-                        : t.feed.follow}
+                          ? t.auth.requested
+                          : t.feed.follow}
                     </button>
                   </div>
                 ))}

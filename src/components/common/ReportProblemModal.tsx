@@ -12,13 +12,17 @@ interface ReportProblemModalProps {
   onClose: () => void;
 }
 
+const FEEDBACK_EMAIL = "3406333240@qq.com";
+
 export function ReportProblemModal({ open, onClose }: ReportProblemModalProps) {
   const { user, locale, t } = useApp();
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [includeDiagnostics, setIncludeDiagnostics] = useState(true);
   const [text, setText] = useState("");
+  const [lastSubmittedText, setLastSubmittedText] = useState("");
   const [sending, setSending] = useState(false);
   const [submittedTicketId, setSubmittedTicketId] = useState<string | null>(null);
+  const [emailDispatched, setEmailDispatched] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -26,7 +30,9 @@ export function ReportProblemModal({ open, onClose }: ReportProblemModalProps) {
       setStep(1);
       setIncludeDiagnostics(true);
       setText("");
+      setLastSubmittedText("");
       setSubmittedTicketId(null);
+      setEmailDispatched(false);
       setErrorMsg(null);
     }
   }, [open]);
@@ -72,7 +78,9 @@ export function ReportProblemModal({ open, onClose }: ReportProblemModalProps) {
       }
 
       const data = await res.json();
+      setLastSubmittedText(text.trim());
       setSubmittedTicketId(data.ticket?.id || "submitted");
+      setEmailDispatched(Boolean(data.emailDispatched));
       setText("");
     } catch {
       setErrorMsg(t.reportModal.submitFailed);
@@ -122,7 +130,7 @@ export function ReportProblemModal({ open, onClose }: ReportProblemModalProps) {
               <strong className="font-semibold">{t.reportModal.lookingForSupport}</strong>{" "}
               {t.reportModal.helpCenterIntroPrefix}
               <Link
-                href="/settings/help"
+                href="/accounts/help"
                 onClick={onClose}
                 className="text-[var(--ig-link-text)] hover:underline"
               >
@@ -131,34 +139,21 @@ export function ReportProblemModal({ open, onClose }: ReportProblemModalProps) {
               {t.reportModal.helpCenterIntroSuffix}
             </p>
             <p className="text-[14px] leading-[20px] text-[var(--ig-primary-text)]">
-              {t.reportModal.specificProductsPrefix}
+              {locale === "zh-TW"
+                ? "官方回饋信箱："
+                : locale.startsWith("zh")
+                ? "官方反馈邮箱："
+                : locale === "ja"
+                ? "公式フィードバック先："
+                : locale === "ko"
+                ? "공식 피드백 이메일: "
+                : "Official feedback email: "}
               <a
-                href="https://www.facebook.com/help"
-                target="_blank"
-                rel="noreferrer"
-                className="text-[var(--ig-link-text)] hover:underline"
+                href={`mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent("Folio 问题反馈")}`}
+                className="text-[var(--ig-link-text)] hover:underline font-medium"
               >
-                Facebook
+                {FEEDBACK_EMAIL}
               </a>
-              ,{" "}
-              <a
-                href="https://help.instagram.com/threads"
-                target="_blank"
-                rel="noreferrer"
-                className="text-[var(--ig-link-text)] hover:underline"
-              >
-                Threads
-              </a>
-              ,{" "}
-              <a
-                href="https://faq.whatsapp.com"
-                target="_blank"
-                rel="noreferrer"
-                className="text-[var(--ig-link-text)] hover:underline"
-              >
-                WhatsApp
-              </a>
-              {t.reportModal.specificProductsSuffix}
             </p>
             <p className="text-[14px] leading-[20px] text-[var(--ig-secondary-text)]">
               {t.reportModal.bugReportHint}
@@ -256,9 +251,28 @@ export function ReportProblemModal({ open, onClose }: ReportProblemModalProps) {
                     {t.reportModal.ticketStatusOpen}
                   </span>
                 </div>
+                <p className="text-[12.5px] text-[var(--ig-secondary-text)]">
+                  {emailDispatched
+                    ? locale.startsWith("zh")
+                      ? `已同步邮件通知至 ${FEEDBACK_EMAIL}`
+                      : `Email dispatched to ${FEEDBACK_EMAIL}`
+                    : locale.startsWith("zh")
+                    ? `工单已入库，反馈邮箱：${FEEDBACK_EMAIL}`
+                    : `Ticket saved · Support email: ${FEEDBACK_EMAIL}`}
+                </p>
                 <div className="pt-2 space-y-2.5">
+                  <a
+                    href={`mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent(
+                      `[Folio 反馈 #${submittedTicketId.slice(-6).toUpperCase()}] @${user?.username || ""}`
+                    )}&body=${encodeURIComponent(lastSubmittedText)}`}
+                    className="w-full h-[42px] rounded-[12px] bg-[var(--ig-secondary-bg)] hover:bg-[var(--ig-highlight-hover)] text-[var(--ig-link-text)] text-[14px] font-semibold flex items-center justify-center transition-colors"
+                  >
+                    {locale.startsWith("zh")
+                      ? `同时通过邮件发送至 ${FEEDBACK_EMAIL}`
+                      : `Send via email to ${FEEDBACK_EMAIL}`}
+                  </a>
                   <Link
-                    href="/settings/help"
+                    href="/accounts/help?view=requests"
                     onClick={onClose}
                     className="w-full h-[42px] rounded-[12px] bg-[var(--ig-secondary-bg)] hover:bg-[var(--ig-highlight-hover)] text-[var(--ig-primary-text)] text-[14px] font-semibold flex items-center justify-center transition-colors"
                   >

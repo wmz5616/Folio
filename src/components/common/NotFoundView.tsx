@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useApp } from "@/context/AppContext";
 import { SettingsBackChevronIcon } from "@/components/icons/SettingsIcons";
-import { SettingsFooter } from "@/components/settings/SettingsFooter";
 
 interface NotFoundViewProps {
   title?: string;
@@ -30,8 +29,8 @@ export function NotFoundView({
   return (
     <div
       className={`${
-        isIOS ? "min-h-[calc(100dvh-88px)]" : "min-h-[calc(100dvh-50px)]"
-      } md:min-h-screen w-full flex flex-col justify-between bg-[var(--ig-primary-bg)] text-[var(--ig-primary-text)]`}
+        isIOS ? "min-h-[calc(100dvh-88px)]" : "min-h-[calc(100dvh-56px)]"
+      } md:min-h-screen w-full flex flex-col bg-[var(--ig-primary-bg)] text-[var(--ig-primary-text)]`}
     >
       {showMobileHeader && (
         <header className="md:hidden sticky top-0 z-20 ios-liquid-glass-header border-b border-[var(--ig-separator)]/35">
@@ -50,18 +49,17 @@ export function NotFoundView({
         </header>
       )}
 
-      {/* Mathematically Centered Official 2026 Not-Found Content Block */}
-      <div className="flex-1 flex flex-col items-center justify-center px-6 py-16 text-center">
-        <div className="w-full max-w-[540px] flex flex-col items-center">
-          {/* Official Minimal Outline Broken-Link Emblem */}
-          <div className="w-[72px] h-[72px] rounded-full border-2 border-[var(--ig-primary-text)]/80 flex items-center justify-center mb-6 text-[var(--ig-primary-text)]">
+      {/* Centered Clean Not-Found Content Block */}
+      <div className="flex-1 flex flex-col items-center justify-center px-6 pb-16 pt-10 text-center">
+        <div className="w-full max-w-[360px] flex flex-col items-center">
+          <div className="w-[74px] h-[74px] rounded-full bg-[var(--ig-secondary-bg)] border border-[var(--ig-separator)] flex items-center justify-center mb-5 text-[var(--ig-primary-text)]">
             <svg
-              width="34"
-              height="34"
+              width="32"
+              height="32"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth="1.6"
+              strokeWidth="1.7"
               strokeLinecap="round"
               strokeLinejoin="round"
               aria-hidden="true"
@@ -72,31 +70,31 @@ export function NotFoundView({
             </svg>
           </div>
 
-          <h1 className="text-[22px] sm:text-[24px] font-bold tracking-[-0.015em] leading-[30px] mb-3">
+          <h1 className="text-[20px] sm:text-[22px] font-bold tracking-[-0.015em] leading-[28px] mb-2">
             {heading}
           </h1>
 
-          <p className="text-[15px] leading-[22px] text-[var(--ig-secondary-text)]">
-            {desc}{" "}
+          <p className="text-[14px] leading-[21px] text-[var(--ig-secondary-text)] max-w-[290px]">
+            {desc}
+          </p>
+
+          <div className="mt-6 flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => router.back()}
+              className="inline-flex items-center justify-center h-[38px] px-4 rounded-full bg-[var(--ig-secondary-bg)] hover:bg-[var(--ig-highlight-hover)] text-[13.5px] font-semibold text-[var(--ig-primary-text)] active:scale-95 transition-all"
+            >
+              {t.more.back}
+            </button>
             <Link
               href="/"
-              className="text-[var(--ig-link-text)] hover:text-[var(--ig-link-hover)] hover:underline font-medium"
+              className="inline-flex items-center justify-center h-[38px] px-5 rounded-full bg-[#0095F6] hover:bg-[#1877F2] text-[13.5px] font-semibold text-white active:scale-95 transition-all"
             >
               {backText}
             </Link>
-          </p>
-
-          <Link
-            href="/"
-            className="mt-7 inline-flex items-center justify-center h-[36px] px-5 rounded-[8px] bg-[var(--ig-secondary-bg)] hover:bg-[var(--ig-highlight-hover)] text-[14px] font-semibold text-[var(--ig-primary-text)] transition-colors"
-          >
-            {backText}
-          </Link>
+          </div>
         </div>
       </div>
-
-      {/* Official Bottom Global Meta Footer */}
-      <SettingsFooter />
     </div>
   );
 }

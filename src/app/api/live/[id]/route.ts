@@ -15,6 +15,7 @@ const actionSchema = z.object({
     "rtc_offer",
     "rtc_answer",
     "rtc_ice",
+    "host_no_camera",
   ]),
   text: z.string().max(300).optional(),
   targetUserId: z.string().max(120).optional(),
@@ -131,7 +132,12 @@ export async function POST(
     }
 
     // 1-to-N WebRTC signaling between host and a specific viewer
-    if (action === "rtc_offer" || action === "rtc_answer" || action === "rtc_ice") {
+    if (
+      action === "rtc_offer" ||
+      action === "rtc_answer" ||
+      action === "rtc_ice" ||
+      action === "host_no_camera"
+    ) {
       const destId = targetUserId || room.host.id;
       emitRealtimeEvent({
         type: "live_signal",

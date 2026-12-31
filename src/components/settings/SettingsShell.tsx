@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useApp } from "@/context/AppContext";
@@ -71,6 +71,29 @@ export function SettingsShell({ children }: { children: React.ReactNode }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const asideRef = useRef<HTMLElement>(null);
+  const contentPaneRef = useRef<HTMLDivElement>(null);
+
+  // Preserve desktop left menu scroll position across route switches & reloads
+  useLayoutEffect(() => {
+    const el = asideRef.current;
+    if (!el) return;
+    try {
+      const saved = Number(sessionStorage.getItem("ig-settings-aside-scroll") || "0");
+      if (Number.isFinite(saved) && saved > 0) {
+        el.scrollTop = saved;
+      }
+    } catch {
+      // ignore
+    }
+  }, [pathname]);
+
+  // Reset only the right content pane to top when switching to a different setting page
+  useEffect(() => {
+    if (contentPaneRef.current) {
+      contentPaneRef.current.scrollTop = 0;
+    }
+  }, [pathname]);
 
   const cleanPath = pathname.replace(/\/+$/, "");
   const isMobileSettingsMenu = cleanPath === "/accounts/settings";
@@ -483,7 +506,7 @@ export function SettingsShell({ children }: { children: React.ReactNode }) {
 
     if (item.href) {
       return (
-        <Link key={item.id} href={item.href} className={baseClass}>
+        <Link key={item.id} href={item.href} scroll={false} className={baseClass}>
           {content}
         </Link>
       );
@@ -580,7 +603,7 @@ export function SettingsShell({ children }: { children: React.ReactNode }) {
 
     if (item.href) {
       return (
-        <Link key={item.id} href={item.href} className={baseClass}>
+        <Link key={item.id} href={item.href} scroll={false} className={baseClass}>
           {content}
         </Link>
       );
@@ -600,7 +623,20 @@ export function SettingsShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-[calc(100dvh-50px)] lg:h-screen w-full lg:overflow-hidden bg-[var(--ig-primary-bg)] text-[var(--ig-primary-text)]">
-      <aside className="hidden lg:flex flex-col w-[420px] shrink-0 h-full overflow-y-auto no-scrollbar pt-10 pb-8 pl-[44px] pr-[44px]">
+      <aside
+        ref={asideRef}
+        onScroll={(e) => {
+          try {
+            sessionStorage.setItem(
+              "ig-settings-aside-scroll",
+              String(e.currentTarget.scrollTop)
+            );
+          } catch {
+            // ignore
+          }
+        }}
+        className="hidden lg:flex flex-col w-[420px] shrink-0 h-full overflow-y-auto no-scrollbar pt-10 pb-8 pl-[44px] pr-[44px]"
+      >
         <h1 className="text-[20px] font-bold leading-[25px] text-[var(--ig-primary-text)] px-4 mb-6">
           {t.settings.title}
         </h1>
@@ -652,7 +688,10 @@ export function SettingsShell({ children }: { children: React.ReactNode }) {
       <div className="hidden lg:block w-px shrink-0 mt-6 h-[calc(100vh-24px)] bg-[var(--ig-separator)]" />
 
       {/* Right Scrollable Settings Content Pane + Global Footer */}
-      <div className="flex-1 lg:h-full lg:overflow-y-auto flex flex-col justify-between min-w-0">
+      <div
+        ref={contentPaneRef}
+        className="flex-1 lg:h-full lg:overflow-y-auto flex flex-col justify-between min-w-0"
+      >
         <div>
           {/* Official 44px Mobile Settings Top Bar (< | centered title | empty right spacer — zero right hamburger!) */}
           <div className="lg:hidden sticky top-0 z-20 ios-liquid-glass-header safe-pt border-b border-[var(--ig-separator)]/35">

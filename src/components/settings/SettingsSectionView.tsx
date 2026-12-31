@@ -163,7 +163,7 @@ export function SettingsSectionView({ sectionKey }: SectionProps) {
       <div className="w-full max-w-[610px] space-y-6">
         <div className="hidden lg:flex items-center gap-3">
           <MetaInfinityIcon size={28} />
-          <h2 className="text-[20px] font-bold leading-[25px]">{m.metaAccounts}</h2>
+          <h2 className="hidden lg:block text-[20px] font-bold leading-[25px]">{m.metaAccounts}</h2>
         </div>
         <p className="text-[14px] text-[var(--ig-secondary-text)]">
           {m.metaAccountsSubtitle}

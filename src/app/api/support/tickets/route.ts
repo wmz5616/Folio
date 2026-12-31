@@ -5,6 +5,60 @@ import { getCurrentUserId } from "@/lib/auth";
 import { handlePrismaRouteError, readJsonBody } from "@/lib/security";
 
 const VALID_CATEGORIES = new Set(["BUG", "ACCOUNT", "PERFORMANCE", "OTHER"]);
+const FEEDBACK_RECIPIENT_EMAIL =
+  process.env.SUPPORT_FEEDBACK_EMAIL?.trim() || "3406333240@qq.com";
+
+async function dispatchFeedbackEmail(params: {
+  ticketId: string;
+  username: string;
+  userEmail: string;
+  category: string;
+  description: string;
+  diagnostics?: Record<string, unknown>;
+}): Promise<boolean> {
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  if (!apiKey) return false;
+  const from =
+    process.env.SUPPORT_FROM_EMAIL?.trim() ||
+    process.env.RESEND_FROM?.trim() ||
+    "Folio <Folio@supernanyuan.com>";
+  const subject = `[Folio Feedback #${params.ticketId.slice(-6).toUpperCase()}] ${params.category} - @${params.username}`;
+  const textLines = [
+    `工单编号: #${params.ticketId.slice(-6).toUpperCase()} (${params.ticketId})`,
+    `提交用户: @${params.username} (${params.userEmail})`,
+    `分类: ${params.category}`,
+    "",
+    "反馈内容:",
+    params.description,
+  ];
+  if (params.diagnostics) {
+    textLines.push("", "诊断信息:", JSON.stringify(params.diagnostics, null, 2));
+  }
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from,
+        to: [FEEDBACK_RECIPIENT_EMAIL],
+        subject,
+        text: textLines.join("\n"),
+      }),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      console.warn(`[support/tickets] Resend failed (${res.status}): ${errText}`);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn("[support/tickets] Resend network error:", err);
+    return false;
+  }
+}
 
 export async function GET() {
   try {
@@ -77,20 +131,38 @@ export async function POST(req: Request) {
         ? (body.diagnostics as Prisma.InputJsonValue)
         : Prisma.JsonNull;
 
-    const ticket = await prisma.supportTicket.create({
-      data: {
-        userId,
-        category,
-        description,
-        includeDiagnostics,
-        diagnosticsJson,
-      },
-      select: {
-        id: true,
-        category: true,
-        status: true,
-        createdAt: true,
-      },
+    const [ticket, reporter] = await Promise.all([
+      prisma.supportTicket.create({
+        data: {
+          userId,
+          category,
+          description,
+          includeDiagnostics,
+          diagnosticsJson,
+        },
+        select: {
+          id: true,
+          category: true,
+          status: true,
+          createdAt: true,
+        },
+      }),
+      prisma.user.findUnique({
+        where: { id: userId },
+        select: { username: true, email: true },
+      }),
+    ]);
+
+    const emailDispatched = await dispatchFeedbackEmail({
+      ticketId: ticket.id,
+      username: reporter?.username || userId,
+      userEmail: reporter?.email || "",
+      category,
+      description,
+      diagnostics:
+        includeDiagnostics && body?.diagnostics && typeof body.diagnostics === "object"
+          ? body.diagnostics
+          : undefined,
     });
 
     return NextResponse.json(
@@ -99,6 +171,8 @@ export async function POST(req: Request) {
           ...ticket,
           createdAt: ticket.createdAt.toISOString(),
         },
+        recipientEmail: FEEDBACK_RECIPIENT_EMAIL,
+        emailDispatched,
       },
       { status: 201 }
     );

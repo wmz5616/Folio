@@ -17,7 +17,7 @@ export interface LiveRoom {
     isVerified: boolean;
   };
   title: string;
-  audience: "public" | "practice" | "close_friends";
+  audience: "public" | "followers" | "close_friends" | "practice";
   startedAt: string;
   viewerIds: Set<string>;
   comments: LiveComment[];

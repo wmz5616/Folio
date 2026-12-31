@@ -54,23 +54,35 @@ export async function POST(
 
     let liked: boolean;
     if (!toggleLike) {
-      const view = await prisma.storyView.upsert({
+      await prisma.storyView.createMany({
+        data: [{ storyId, viewerId: userId, liked: false }],
+        skipDuplicates: true,
+      });
+      const view = await prisma.storyView.findUnique({
         where: { storyId_viewerId: { storyId, viewerId: userId } },
-        update: {},
-        create: { storyId, viewerId: userId, liked: false },
         select: { liked: true },
       });
-      liked = view.liked;
+      liked = Boolean(view?.liked);
     } else {
       const existing = await prisma.storyView.findUnique({
         where: { storyId_viewerId: { storyId, viewerId: userId } },
       });
       liked = existing ? !existing.liked : true;
-      await prisma.storyView.upsert({
-        where: { storyId_viewerId: { storyId, viewerId: userId } },
-        update: { liked },
-        create: { storyId, viewerId: userId, liked },
-      });
+      if (existing) {
+        await prisma.storyView.update({
+          where: { storyId_viewerId: { storyId, viewerId: userId } },
+          data: { liked },
+        });
+      } else {
+        await prisma.storyView.createMany({
+          data: [{ storyId, viewerId: userId, liked }],
+          skipDuplicates: true,
+        });
+        await prisma.storyView.update({
+          where: { storyId_viewerId: { storyId, viewerId: userId } },
+          data: { liked },
+        });
+      }
     }
 
     if (toggleLike && liked && story.authorId !== userId) {

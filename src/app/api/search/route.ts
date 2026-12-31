@@ -38,6 +38,7 @@ export async function GET(req: Request) {
     }
 
     const cleanTag = q.startsWith("#") ? q.slice(1).toLowerCase() : q.toLowerCase();
+    const cleanUserQ = q.replace(/^@+/, "");
     const [blockedSet, followRows, profile] = await Promise.all([
       getBidirectionalBlockedIds(currentUserId),
       currentUserId
@@ -74,13 +75,13 @@ export async function GET(req: Request) {
 
     const [rawUsers, rawHashtags, rawReels, rawAudioPosts, rawPlacePosts] =
       await Promise.all([
-        wantAccounts
+        wantAccounts && cleanUserQ
           ? prisma.user.findMany({
               where: {
                 ...(blockedIds.length > 0 ? { id: { notIn: blockedIds } } : {}),
                 OR: [
-                  { username: { contains: q } },
-                  { fullName: { contains: q } },
+                  { username: { contains: cleanUserQ } },
+                  { fullName: { contains: cleanUserQ } },
                 ],
               },
               take: 30,

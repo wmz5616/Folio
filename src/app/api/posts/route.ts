@@ -6,7 +6,7 @@ import { getCurrentUserId } from "@/lib/auth";
 import { serializePosts } from "@/lib/serializers";
 import { extractHashtags } from "@/lib/format";
 import { emitRealtimeEvent } from "@/lib/realtime";
-import { publishedPostWhere } from "@/lib/post-visibility";
+import { promoteDueScheduledPosts, publishedPostWhere } from "@/lib/post-visibility";
 import { evaluateNotificationDelivery } from "@/lib/settings-enforcer";
 import {
   readJsonBody,
@@ -80,6 +80,7 @@ const createPostSchema = z.object({
 
 export async function GET(req: Request) {
   try {
+    await promoteDueScheduledPosts();
     const { searchParams } = new URL(req.url);
     const mode = searchParams.get("mode") || "feed"; // "feed" | "for_you" | "following" | "all"
     const cursor = searchParams.get("cursor");

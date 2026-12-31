@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
 import { serializePosts } from "@/lib/serializers";
 import { handlePrismaRouteError } from "@/lib/security";
+import { promoteDueScheduledPosts } from "@/lib/post-visibility";
 
 export async function GET() {
   try {
@@ -11,6 +12,7 @@ export async function GET() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    await promoteDueScheduledPosts();
     const now = new Date();
     const rows = (await prisma.post.findMany({
       where: {

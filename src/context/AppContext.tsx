@@ -53,7 +53,11 @@ interface AppContextValue {
   closeCreateModal: () => void;
   activePostModalId: string | null;
   postModalCommentsOnly: boolean;
-  openPostModal: (postId: string, options?: { commentsOnly?: boolean }) => void;
+  postModalHighlightCommentId: string | null;
+  openPostModal: (
+    postId: string,
+    options?: { commentsOnly?: boolean; highlightCommentId?: string | null }
+  ) => void;
   closePostModal: () => void;
   sharePostTarget: PostDTO | null;
   openShareModal: (post: PostDTO) => void;
@@ -151,6 +155,7 @@ export function AppProvider({
   >("post");
   const [activePostModalId, setActivePostModalId] = useState<string | null>(null);
   const [postModalCommentsOnly, setPostModalCommentsOnly] = useState(false);
+  const [postModalHighlightCommentId, setPostModalHighlightCommentId] = useState<string | null>(null);
   const [sharePostTarget, setSharePostTarget] = useState<PostDTO | null>(null);
   const [feedVersion, setFeedVersion] = useState(0);
   const [storyVersion, setStoryVersion] = useState(0);
@@ -268,6 +273,37 @@ export function AppProvider({
         if (savedReduceMotion === "1") {
           applyReduceMotion(true);
         }
+        // Preserve open Post Detail / Create modal across HMR & page reloads on the same route
+        const curPath = window.location.pathname;
+        const savedPostModal = sessionStorage.getItem("ig-open-post-modal");
+        if (savedPostModal) {
+          const parsed = JSON.parse(savedPostModal) as {
+            postId?: string;
+            commentsOnly?: boolean;
+            highlightCommentId?: string | null;
+            pathname?: string;
+          };
+          if (parsed?.postId && parsed.pathname === curPath) {
+            setPostModalCommentsOnly(Boolean(parsed.commentsOnly));
+            setPostModalHighlightCommentId(parsed.highlightCommentId ?? null);
+            setActivePostModalId(parsed.postId);
+          } else {
+            sessionStorage.removeItem("ig-open-post-modal");
+          }
+        }
+        const savedCreateModal = sessionStorage.getItem("ig-open-create-modal");
+        if (savedCreateModal) {
+          const parsed = JSON.parse(savedCreateModal) as {
+            mode?: "post" | "reel" | "story" | "live";
+            pathname?: string;
+          };
+          if (parsed?.mode && parsed.pathname === curPath) {
+            setCreateModalMode(parsed.mode);
+            setCreateModalOpen(true);
+          } else {
+            sessionStorage.removeItem("ig-open-create-modal");
+          }
+        }
       } catch {
         // ignore storage access errors
       }
@@ -372,7 +408,13 @@ export function AppProvider({
 
     const onVisibility = () => {
       if (document.visibilityState === "hidden") {
-        closeSource();
+        // Keep SSE alive while actively broadcasting live or in a WebRTC call
+        if (
+          liveSignalListenersRef.current.size === 0 &&
+          callSignalListenersRef.current.size === 0
+        ) {
+          closeSource();
+        }
       } else {
         openSource();
       }
@@ -462,22 +504,53 @@ export function AppProvider({
       }
       setCreateModalMode(mode);
       setCreateModalOpen(true);
+      try {
+        sessionStorage.setItem(
+          "ig-open-create-modal",
+          JSON.stringify({ mode, pathname: window.location.pathname })
+        );
+      } catch {
+        // ignore storage errors
+      }
     },
     [user, router]
   );
 
   const closeCreateModal = useCallback(() => {
     setCreateModalOpen(false);
+    try {
+      sessionStorage.removeItem("ig-open-create-modal");
+    } catch {
+      // ignore storage errors
+    }
   }, []);
 
   const openPostModal = useCallback(
-    (postId: string, options?: { commentsOnly?: boolean }) => {
+    (
+      postId: string,
+      options?: { commentsOnly?: boolean; highlightCommentId?: string | null }
+    ) => {
       if (!user) {
         router.push("/login");
         return;
       }
+      const nextHighlight = options?.highlightCommentId ?? null;
       setPostModalCommentsOnly(Boolean(options?.commentsOnly));
+      setPostModalHighlightCommentId(nextHighlight);
       setActivePostModalId(postId);
+      try {
+        sessionStorage.setItem(
+          "ig-open-post-modal",
+          JSON.stringify({
+            postId,
+            commentsOnly: Boolean(options?.commentsOnly),
+            highlightCommentId: nextHighlight,
+            pathname: window.location.pathname,
+          })
+        );
+      } catch {
+        // ignore storage errors
+      }
     },
     [user, router]
   );
@@ -485,6 +558,12 @@ export function AppProvider({
   const closePostModal = useCallback(() => {
     setActivePostModalId(null);
     setPostModalCommentsOnly(false);
+    setPostModalHighlightCommentId(null);
+    try {
+      sessionStorage.removeItem("ig-open-post-modal");
+    } catch {
+      // ignore storage errors
+    }
   }, []);
 
   const openShareModal = useCallback(
@@ -609,6 +688,7 @@ export function AppProvider({
         closeCreateModal,
         activePostModalId,
         postModalCommentsOnly,
+        postModalHighlightCommentId,
         openPostModal,
         closePostModal,
         sharePostTarget,

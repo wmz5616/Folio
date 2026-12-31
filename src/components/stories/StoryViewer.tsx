@@ -72,6 +72,7 @@ export function StoryViewer({
   const [likedMap, setLikedMap] = useState<Record<string, boolean>>({});
   const [deletingStory, setDeletingStory] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [manualPaused, setManualPaused] = useState(false);
   const [swipeX, setSwipeX] = useState(0);
   const [swipeY, setSwipeY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
@@ -107,6 +108,7 @@ export function StoryViewer({
     : false;
 
   const effectivePaused =
+    manualPaused ||
     isHolding ||
     overlayInteracting ||
     inputFocused ||
@@ -689,15 +691,32 @@ export function StoryViewer({
                 </span>
               </Link>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setManualPaused((p) => !p)}
+                  aria-label={manualPaused ? "Play" : "Pause"}
+                  className="w-8 h-8 rounded-full hover:bg-white/15 active:scale-95 text-white/95 flex items-center justify-center transition-all drop-shadow"
+                >
+                  {manualPaused ? (
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                      <polygon points="6 4 20 12 6 20 6 4" />
+                    </svg>
+                  ) : (
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                      <rect x="6" y="4" width="4" height="16" rx="1" />
+                      <rect x="14" y="4" width="4" height="16" rx="1" />
+                    </svg>
+                  )}
+                </button>
                 {currentStory.mediaType === "VIDEO" && (
                   <button
                     type="button"
                     onClick={() => setMuted((m) => !m)}
                     aria-label={muted ? "Unmute" : "Mute"}
-                    className="w-7 h-7 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center"
+                    className="w-8 h-8 rounded-full hover:bg-white/15 active:scale-95 text-white/95 flex items-center justify-center transition-all drop-shadow"
                   >
-                    {muted ? <AudioOffIcon size={15} /> : <AudioOnIcon size={15} />}
+                    {muted ? <AudioOffIcon size={16} /> : <AudioOnIcon size={16} />}
                   </button>
                 )}
                 {isOwnStory && (
@@ -705,16 +724,21 @@ export function StoryViewer({
                     type="button"
                     disabled={deletingStory}
                     onClick={() => setDeleteConfirmOpen(true)}
-                    className="text-xs font-semibold px-2.5 py-1 rounded bg-red-500/80 hover:bg-red-500 text-white disabled:opacity-50"
+                    aria-label={t.auth.deleteStory}
+                    className="w-8 h-8 rounded-full hover:bg-white/15 active:scale-95 text-white/95 flex items-center justify-center disabled:opacity-50 transition-all drop-shadow"
                   >
-                    {t.auth.deleteStory}
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                      <circle cx="5" cy="12" r="2" />
+                      <circle cx="12" cy="12" r="2" />
+                      <circle cx="19" cy="12" r="2" />
+                    </svg>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={onClose}
                   aria-label={t.feed.cancel}
-                  className="md:hidden p-1 text-white/95 active:opacity-60"
+                  className="md:hidden w-8 h-8 rounded-full hover:bg-white/15 active:opacity-60 text-white/95 flex items-center justify-center drop-shadow"
                 >
                   <CloseIcon size={20} />
                 </button>
@@ -774,13 +798,13 @@ export function StoryViewer({
           {/* Bottom bar (fades out while holding) */}
           <div
             data-story-interactive
-            className={`absolute bottom-0 left-0 right-0 px-4 pt-4 bg-gradient-to-t from-black/80 via-black/35 to-transparent z-20 transition-opacity duration-200 ${
+            className={`absolute bottom-0 left-0 right-0 px-4 pt-12 bg-gradient-to-t from-black/85 via-black/40 to-transparent z-20 transition-opacity duration-200 ${
               isHolding ? "opacity-0 pointer-events-none" : "opacity-100"
             }`}
-            style={{ paddingBottom: "calc(16px + env(safe-area-inset-bottom, 0px))" }}
+            style={{ paddingBottom: "calc(18px + env(safe-area-inset-bottom, 0px))" }}
           >
             {currentStory.caption && (
-              <p className="text-white text-sm text-center mb-3 drop-shadow">
+              <p className="text-white/95 text-[14px] leading-[20px] text-center mb-3.5 px-2 drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)]">
                 {currentStory.caption}
               </p>
             )}
@@ -872,7 +896,7 @@ export function StoryViewer({
                 <button
                   type="button"
                   onClick={openViewersSheet}
-                  className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 active:scale-95 text-white transition-all"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-black/40 hover:bg-black/55 backdrop-blur-md border border-white/15 active:scale-95 text-white text-[13px] font-medium transition-all"
                 >
                   {previewViewers.length > 0 ? (
                     <span className="flex -space-x-1.5">

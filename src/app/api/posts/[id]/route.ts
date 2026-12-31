@@ -16,6 +16,8 @@ const patchPostSchema = z.object({
   location: z.string().max(120).optional(),
   hideLikeCount: z.boolean().optional(),
   disableComments: z.boolean().optional(),
+  status: z.enum(["DRAFT", "SCHEDULED"]).optional(),
+  scheduledAt: z.string().datetime().nullable().optional(),
 });
 
 export async function GET(
@@ -78,9 +80,43 @@ export async function PATCH(
     }
 
     const data = parsed.data;
+    const existingStatus = (existing as unknown as { status?: string }).status ?? "PUBLISHED";
+    const statusPatch: Record<string, unknown> = {};
+
+    if (existingStatus !== "PUBLISHED" && (data.status !== undefined || data.scheduledAt !== undefined)) {
+      const nextStatus = data.status ?? (data.scheduledAt ? "SCHEDULED" : existingStatus);
+      if (nextStatus === "SCHEDULED") {
+        if (!data.scheduledAt) {
+          return NextResponse.json(
+            { error: "scheduledAt is required for scheduled posts" },
+            { status: 400 }
+          );
+        }
+        const dt = new Date(data.scheduledAt);
+        const nowMs = Date.now();
+        if (!Number.isFinite(dt.getTime()) || dt.getTime() <= nowMs) {
+          return NextResponse.json(
+            { error: "Scheduled time must be in the future" },
+            { status: 400 }
+          );
+        }
+        if (dt.getTime() - nowMs > 75 * 24 * 60 * 60 * 1000) {
+          return NextResponse.json(
+            { error: "Cannot schedule more than 75 days in advance" },
+            { status: 400 }
+          );
+        }
+        statusPatch.status = "SCHEDULED";
+        statusPatch.scheduledAt = dt;
+      } else if (nextStatus === "DRAFT") {
+        statusPatch.status = "DRAFT";
+        statusPatch.scheduledAt = null;
+      }
+    }
+
     await prisma.post.update({
       where: { id },
-      data: {
+      data: ({
         caption: data.caption !== undefined ? data.caption : existing.caption,
         location: data.location !== undefined ? data.location : existing.location,
         hideLikeCount:
@@ -89,7 +125,8 @@ export async function PATCH(
           data.disableComments !== undefined
             ? data.disableComments
             : existing.disableComments,
-      },
+        ...statusPatch,
+      }) as never,
     });
 
     if (data.caption !== undefined) {

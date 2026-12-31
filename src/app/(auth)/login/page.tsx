@@ -13,6 +13,7 @@ import {
   VerifiedBadgeIcon,
 } from "@/components/icons/InstagramIcons";
 import { UserAvatar } from "@/components/common/UserAvatar";
+import { HiFiEmoji } from "@/components/common/HiFiEmoji";
 import { LanguageSelect } from "@/components/common/LanguageSelect";
 import { useModalEffect } from "@/hooks/useModalEffect";
 import type { UserSummary } from "@/types/instagram";
@@ -53,6 +54,108 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [forgotNotice, setForgotNotice] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  // Alternative login methods (Email OTP + real OAuth providers)
+  const [loginMethod, setLoginMethod] = useState<"password" | "otp">("password");
+  const [otpEmail, setOtpEmail] = useState("");
+  const [otpCode, setOtpCode] = useState("");
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCooldown, setOtpCooldown] = useState(0);
+  const [oauthProviders, setOauthProviders] = useState<{
+    emailOtp: boolean;
+    google: boolean;
+    facebook: boolean;
+  }>({ emailOtp: true, google: false, facebook: false });
+
+  useEffect(() => {
+    fetch("/api/auth/providers", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d) {
+          setOauthProviders({
+            emailOtp: Boolean(d.emailOtp),
+            google: Boolean(d.google),
+            facebook: Boolean(d.facebook),
+          });
+        }
+      })
+      .catch(() => {});
+
+    if (typeof window !== "undefined") {
+      const oauthErr = new URLSearchParams(window.location.search).get("oauth_error");
+      if (oauthErr) {
+        setError(
+          locale.startsWith("zh")
+            ? "第三方授权登录未完成，请重试或使用邮箱登录。"
+            : "Social sign-in could not be completed. Please try again."
+        );
+      }
+    }
+  }, [locale]);
+
+  useEffect(() => {
+    if (otpCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setOtpCooldown((s) => (s <= 1 ? 0 : s - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [otpCooldown]);
+
+  const handleSendOtp = async () => {
+    const email = otpEmail.trim();
+    if (!email || otpSending || otpCooldown > 0) return;
+    setError("");
+    setOtpSending(true);
+    try {
+      const res = await fetch("/api/auth/email-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "send", email, locale }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(data?.error || t.auth.invalidCredentials);
+        return;
+      }
+      setOtpSent(true);
+      setOtpCooldown(Number(data?.cooldownSec) || 60);
+    } catch {
+      setError(t.auth.invalidCredentials);
+    } finally {
+      setOtpSending(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const email = otpEmail.trim();
+    const code = otpCode.trim();
+    if (!email || !/^\d{6}$/.test(code) || submitting) {
+      setError(locale.startsWith("zh") ? "请输入邮箱和 6 位数字验证码" : "Enter your email and 6-digit code");
+      return;
+    }
+    setError("");
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/auth/email-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "verify", email, code, locale }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(data?.error || t.auth.invalidCredentials);
+        return;
+      }
+      await refreshMe();
+      router.push("/");
+    } catch {
+      setError(t.auth.invalidCredentials);
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   useEffect(() => {
     try {
@@ -198,12 +301,12 @@ export default function LoginPage() {
         <section className="hidden lg:flex flex-1 flex-col relative bg-[var(--ig-primary-bg)] px-10 xl:px-16 py-10 overflow-hidden select-none">
           {/* Top-left Official 2026 Gradient Camera Glyph */}
           <div className="shrink-0">
-            <InstagramGradientIcon size={54} />
+            <InstagramGradientIcon size={66} />
           </div>
 
           {/* Centered Display Headline + 3-Card Fanned Stories Artwork */}
-          <div className="flex-1 flex flex-col items-center justify-center -mt-6">
-            <h1 className="text-[36px] xl:text-[42px] font-bold leading-[1.28] tracking-[-0.015em] text-center max-w-[520px] mb-10">
+          <div className="flex-1 flex flex-col items-center justify-center -mt-4">
+            <h1 className="text-[40px] xl:text-[48px] font-normal leading-[1.25] tracking-[-0.02em] text-center max-w-[560px] mb-10">
               <span>{t.auth.heroPrefix}</span>
               <span className="bg-gradient-to-r from-[#FF7A00] via-[#FF0169] to-[#D300C5] bg-clip-text text-transparent">
                 {t.auth.heroHighlight}
@@ -217,25 +320,28 @@ export default function LoginPage() {
               )}
             </h1>
 
-            {/* 3-Card Fanned Stories Composition (dynamically randomized from DB on every refresh) */}
-            <div className="relative w-[430px] h-[360px] flex items-center justify-center">
+            {/* 3-Card Fanned Stories Composition (official scale) */}
+            <div className="relative w-[510px] h-[436px] flex items-center justify-center">
+              {/* Subtle ambient brand glow behind showcase */}
+              <div className="pointer-events-none absolute inset-8 rounded-full bg-gradient-to-tr from-[#FF7A00]/12 via-[#FF0169]/10 to-[#D300C5]/12 blur-3xl" />
+
               {/* Left Tilted Story Card */}
-              <div className="absolute left-5 top-12 w-[150px] h-[255px] rounded-[20px] overflow-hidden border border-white/15 bg-[#161b22] shadow-2xl -rotate-[8deg]">
+              <div className="absolute left-5 top-14 w-[184px] h-[312px] rounded-[24px] overflow-hidden ring-1 ring-black/10 dark:ring-white/15 bg-[#161b22] shadow-[0_14px_36px_rgba(0,0,0,0.22)] dark:shadow-[0_18px_48px_rgba(0,0,0,0.55)] -rotate-[8deg]">
                 {showcase?.cards[0] ? (
                   <img
                     src={showcase.cards[0]}
                     alt=""
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-cover brightness-[0.92]"
                   />
                 ) : (
                   <div className="w-full h-full ig-skeleton" />
                 )}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-black/15" />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-black/10" />
               </div>
 
               {/* Floating Gradient Heart Sticker (Left) */}
-              <div className="absolute left-0 bottom-20 z-20 -rotate-12 drop-shadow-[0_10px_20px_rgba(255,1,105,0.45)]">
-                <svg width="46" height="46" viewBox="0 0 24 24" aria-hidden="true">
+              <div className="absolute left-0 bottom-24 z-20 -rotate-12 drop-shadow-[0_10px_22px_rgba(255,1,105,0.4)]">
+                <svg width="56" height="56" viewBox="0 0 24 24" aria-hidden="true">
                   <defs>
                     <linearGradient id="ig-login-heart" x1="0%" y1="0%" x2="100%" y2="100%">
                       <stop offset="0%" stopColor="#FF7A00" />
@@ -251,35 +357,31 @@ export default function LoginPage() {
               </div>
 
               {/* Right Tilted Story Card */}
-              <div className="absolute right-5 top-12 w-[150px] h-[255px] rounded-[20px] overflow-hidden border border-white/15 bg-[#161b22] shadow-2xl rotate-[8deg]">
+              <div className="absolute right-5 top-14 w-[184px] h-[312px] rounded-[24px] overflow-hidden ring-1 ring-black/10 dark:ring-white/15 bg-[#161b22] shadow-[0_14px_36px_rgba(0,0,0,0.22)] dark:shadow-[0_18px_48px_rgba(0,0,0,0.55)] rotate-[8deg]">
                 {showcase?.cards[2] ? (
                   <img
                     src={showcase.cards[2]}
                     alt=""
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-cover brightness-[0.92]"
                   />
                 ) : (
                   <div className="w-full h-full ig-skeleton" />
                 )}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/10" />
-                <div className="absolute bottom-3 left-3 right-3 flex items-center gap-2">
-                  <div className="flex-1 h-6 rounded-full border border-white/65" />
-                  <HeartIcon size={15} className="text-white/90 shrink-0" />
-                </div>
+                <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-black/10" />
               </div>
 
               {/* Floating Close Friends Green Star Pill (Right) */}
-              <div className="absolute right-1 top-20 z-20 rotate-[6deg] flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#1CD14F] text-white shadow-[0_8px_20px_rgba(28,209,79,0.4)]">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <div className="absolute right-1 top-24 z-20 rotate-[6deg] flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-gradient-to-r from-[#22c55e] to-[#16a34a] text-white ring-1 ring-white/25 shadow-[0_10px_24px_rgba(28,209,79,0.38)]">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d="M12 2l2.9 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l7.1-1.01L12 2z" />
                 </svg>
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <polyline points="20 6 9 17 4 12" />
                 </svg>
               </div>
 
               {/* Floating Circular Story Avatar Ring (Bottom-Right) */}
-              <div className="absolute right-2 bottom-16 z-20 w-[56px] h-[56px] rounded-full p-[2.5px] bg-gradient-to-tr from-[#FFD600] via-[#FF0169] to-[#D300C5] shadow-xl">
+              <div className="absolute right-1 bottom-20 z-20 w-[68px] h-[68px] rounded-full p-[3px] bg-gradient-to-tr from-[#FFD600] via-[#FF0169] to-[#D300C5] shadow-[0_10px_26px_rgba(0,0,0,0.28)]">
                 <div className="w-full h-full rounded-full overflow-hidden border-2 border-[var(--ig-primary-bg)] bg-[var(--ig-secondary-bg)]">
                   {showcase?.badgeAvatar && (
                     <img
@@ -291,8 +393,8 @@ export default function LoginPage() {
                 </div>
               </div>
 
-              {/* Center Upright Story Card (Front) */}
-              <div className="relative z-10 w-[205px] h-[345px] rounded-[24px] overflow-hidden border border-white/20 bg-[#161b22] shadow-[0_24px_64px_rgba(0,0,0,0.7)]">
+              {/* Center Upright Story Card (Front Hero) */}
+              <div className="relative z-10 w-[248px] h-[418px] rounded-[28px] overflow-hidden ring-1 ring-black/10 dark:ring-white/25 bg-[#161b22] shadow-[0_20px_54px_rgba(0,0,0,0.28)] dark:shadow-[0_28px_72px_rgba(0,0,0,0.75)]">
                 {showcase?.cards[1] ? (
                   <img
                     src={showcase.cards[1]}
@@ -305,23 +407,25 @@ export default function LoginPage() {
                 <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/25" />
 
                 {/* Top Story Progress Bars */}
-                <div className="absolute top-3 left-3 right-3 flex gap-1.5">
-                  <div className="h-[2.5px] flex-1 rounded-full bg-white" />
-                  <div className="h-[2.5px] flex-1 rounded-full bg-white/40" />
-                  <div className="h-[2.5px] flex-1 rounded-full bg-white/40" />
+                <div className="absolute top-4 left-4 right-4 flex gap-1.5">
+                  <div className="h-[3px] flex-1 rounded-full bg-white shadow-xs" />
+                  <div className="h-[3px] flex-1 rounded-full bg-white/35" />
+                  <div className="h-[3px] flex-1 rounded-full bg-white/35" />
                 </div>
 
-                {/* Bottom Reply Input Pill + Heart */}
-                <div className="absolute bottom-3.5 left-3.5 right-3.5 flex items-center gap-2.5">
-                  <div className="flex-1 h-8 rounded-full border border-white/80 bg-black/15 backdrop-blur-[2px]" />
-                  <HeartIcon size={20} className="text-white shrink-0" />
+                {/* Bottom Frosted Reply Input Pill + Heart */}
+                <div className="absolute bottom-4 left-4 right-4 flex items-center gap-3">
+                  <div className="flex-1 h-[36px] px-3.5 rounded-full border border-white/60 bg-black/20 backdrop-blur-md flex items-center">
+                    <span className="w-16 h-[3px] rounded-full bg-white/45" />
+                  </div>
+                  <HeartIcon size={24} className="text-white drop-shadow shrink-0" />
                 </div>
               </div>
 
-              {/* Floating Reaction Pill (Top-Left of Center Card) */}
-              <div className="absolute left-14 top-4 z-20 -rotate-[6deg] bg-white text-[#111] rounded-full px-3.5 py-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.45)] flex items-center gap-1.5 text-[16px] leading-none">
+              {/* Floating HiFi Apple Emoji Reaction Pill (Top-Left of Center Card) */}
+              <div className="absolute left-14 top-4 z-20 -rotate-[6deg] bg-white/95 backdrop-blur-md ring-1 ring-black/5 rounded-full px-4 py-2.5 shadow-[0_12px_32px_rgba(0,0,0,0.24)] flex items-center gap-2.5">
                 {(showcase?.reactions ?? FALLBACK_SHOWCASE.reactions).map((emoji, i) => (
-                  <span key={`${emoji}-${i}`}>{emoji}</span>
+                  <HiFiEmoji key={`${emoji}-${i}`} emoji={emoji} size={24} />
                 ))}
               </div>
             </div>
@@ -329,7 +433,7 @@ export default function LoginPage() {
         </section>
 
         {/* Right Auth Panel (Official 2026 Elevated Surface) */}
-        <section className="flex-1 lg:flex-none lg:w-[460px] xl:w-[560px] shrink-0 lg:border-l border-[var(--ig-separator)] bg-[var(--ig-primary-bg)] lg:bg-[var(--ig-elevated-bg)]/55 flex flex-col items-center justify-between lg:justify-center px-5 sm:px-12 pt-4 pb-6 lg:py-12 relative">
+        <section className="flex-1 lg:flex-none lg:w-[500px] xl:w-[640px] shrink-0 lg:border-l border-[var(--ig-separator)] bg-[var(--ig-primary-bg)] lg:bg-[var(--ig-elevated-bg)]/55 flex flex-col items-center justify-between lg:justify-center px-5 sm:px-14 pt-4 pb-6 lg:py-12 relative">
           {/* Mobile Top Language Selector */}
           <div className="lg:hidden w-full flex justify-center text-[13px] text-[var(--ig-secondary-text)]">
             <LanguageSelect variant="sheet" />
@@ -416,7 +520,7 @@ export default function LoginPage() {
               </Link>
             </div>
           ) : (
-            <div className="w-full max-w-[380px] flex-1 lg:flex-none flex flex-col">
+            <div className="w-full max-w-[500px] flex-1 lg:flex-none flex flex-col">
               {/* Back to Saved Profile View */}
               {savedAccounts.length > 0 && (
                 <button
@@ -438,10 +542,104 @@ export default function LoginPage() {
                 <InstagramGradientIcon size={60} />
               </div>
 
-              <h2 className="hidden lg:block text-[20px] font-semibold mb-6">
-                {t.auth.loginHeading}
+              <h2 className="hidden lg:block text-[18px] font-semibold mb-5">
+                {loginMethod === "otp"
+                  ? locale === "zh-TW"
+                    ? "信箱驗證碼登入"
+                    : locale.startsWith("zh")
+                    ? "邮箱验证码登录"
+                    : locale === "ja"
+                    ? "メール認証コードでログイン"
+                    : locale === "ko"
+                    ? "이메일 인증 코드로 로그인"
+                    : "Sign in with email code"
+                  : t.auth.loginHeading}
               </h2>
 
+              {loginMethod === "otp" ? (
+                <form onSubmit={handleVerifyOtp} noValidate className="space-y-3">
+                  <input
+                    type="email"
+                    autoComplete="email"
+                    value={otpEmail}
+                    onChange={(e) => setOtpEmail(e.target.value)}
+                    placeholder={
+                      locale === "zh-TW"
+                        ? "輸入信箱地址"
+                        : locale.startsWith("zh")
+                        ? "输入邮箱地址"
+                        : locale === "ja"
+                        ? "メールアドレスを入力"
+                        : locale === "ko"
+                        ? "이메일 주소 입력"
+                        : "Email address"
+                    }
+                    className="w-full h-[58px] px-4 rounded-[16px] border border-[var(--ig-stroke)] bg-[var(--ig-primary-bg)]/70 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[#686A6E] dark:placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
+                  />
+
+                  <div className="relative">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                      placeholder={
+                        locale === "zh-TW"
+                          ? "6 位驗證碼"
+                          : locale.startsWith("zh")
+                          ? "6 位验证码"
+                          : locale === "ja"
+                          ? "6桁の確認コード"
+                          : locale === "ko"
+                          ? "6자리 인증 코드"
+                          : "6-digit code"
+                      }
+                      className="w-full h-[58px] pl-4 pr-28 rounded-[16px] border border-[var(--ig-stroke)] bg-[var(--ig-primary-bg)]/70 text-[15px] tracking-[0.15em] text-[var(--ig-primary-text)] placeholder:tracking-normal placeholder:text-[#686A6E] dark:placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
+                    />
+                    <button
+                      type="button"
+                      disabled={otpSending || otpCooldown > 0 || !otpEmail.trim()}
+                      onClick={() => void handleSendOtp()}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 h-[34px] px-3 rounded-full bg-[var(--ig-secondary-bg)] hover:bg-[var(--ig-hover-bg)] text-[12.5px] font-semibold text-[#0064E0] disabled:opacity-45 transition-colors whitespace-nowrap"
+                    >
+                      {otpSending
+                        ? t.feed.loading
+                        : otpCooldown > 0
+                        ? `${otpCooldown}s`
+                        : locale === "zh-TW"
+                        ? "獲取驗證碼"
+                        : locale.startsWith("zh")
+                        ? "获取验证码"
+                        : locale === "ja"
+                        ? "コード送信"
+                        : locale === "ko"
+                        ? "코드 전송"
+                        : "Send code"}
+                    </button>
+                  </div>
+
+                  {otpSent && !error && (
+                    <p className="text-[12.5px] text-emerald-600 dark:text-emerald-400 px-1">
+                      {locale.startsWith("zh")
+                        ? "验证码已发送至你的邮箱，10 分钟内有效（新邮箱将自动创建账户）。"
+                        : "Verification code sent to your email (valid for 10 min)."}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={submitting || !otpEmail.trim() || otpCode.length !== 6}
+                    className="w-full h-[46px] rounded-full bg-[#0064E0] hover:bg-[#0057C2] text-white text-[15px] font-semibold transition-colors disabled:opacity-45 !mt-4"
+                  >
+                    {submitting
+                      ? t.auth.loggingIn
+                      : locale.startsWith("zh")
+                      ? "验证并登录"
+                      : "Verify & Log in"}
+                  </button>
+                </form>
+              ) : (
               <form onSubmit={handleSubmit} noValidate className="space-y-3">
                 <input
                   ref={identifierRef}
@@ -453,7 +651,7 @@ export default function LoginPage() {
                   onChange={(e) => setIdentifier(e.target.value)}
                   onBlur={(e) => setIdentifier(e.currentTarget.value)}
                   placeholder={t.auth.usernameOrEmail}
-                  className="w-full h-[56px] lg:h-[52px] px-4 rounded-[16px] lg:rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-primary-bg)]/70 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[#686A6E] dark:placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
+                  className="w-full h-[58px] px-4 rounded-[16px] border border-[var(--ig-stroke)] bg-[var(--ig-primary-bg)]/70 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[#686A6E] dark:placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
                 />
 
                 <div className="relative">
@@ -467,7 +665,7 @@ export default function LoginPage() {
                     onChange={(e) => setPassword(e.target.value)}
                     onBlur={(e) => setPassword(e.currentTarget.value)}
                     placeholder={t.auth.password}
-                    className="w-full h-[56px] lg:h-[52px] pl-4 pr-16 rounded-[16px] lg:rounded-[12px] border border-[var(--ig-stroke)] bg-[var(--ig-primary-bg)]/70 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[#686A6E] dark:placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
+                    className="w-full h-[58px] pl-4 pr-16 rounded-[16px] border border-[var(--ig-stroke)] bg-[var(--ig-primary-bg)]/70 text-[15px] text-[var(--ig-primary-text)] placeholder:text-[#686A6E] dark:placeholder:text-[var(--ig-secondary-text)] outline-none focus:border-[var(--ig-primary-text)] transition-colors"
                   />
                   {password.length > 0 && (
                     <button
@@ -488,6 +686,7 @@ export default function LoginPage() {
                   {submitting ? t.auth.loggingIn : t.auth.login}
                 </button>
               </form>
+              )}
 
               {error && (
                 <div
@@ -519,7 +718,7 @@ export default function LoginPage() {
                 {t.auth.forgotPassword}
               </Link>
 
-              {/* Official Social / Third-Party Login Providers */}
+              {/* Real Alternative Login Methods (Email OTP + Configured OAuth Providers) */}
               <div className="w-full flex items-center gap-3 my-5">
                 <span className="h-px flex-1 bg-[var(--ig-separator)]" />
                 <span className="text-[12px] font-semibold text-[var(--ig-secondary-text)] uppercase">
@@ -527,23 +726,77 @@ export default function LoginPage() {
                 </span>
                 <span className="h-px flex-1 bg-[var(--ig-separator)]" />
               </div>
-              <div className="w-full grid grid-cols-3 gap-2">
-                {(["Google", "Apple", "Facebook"] as const).map((provider) => (
+
+              <div className="w-full space-y-2.5">
+                {oauthProviders.emailOtp && (
                   <button
-                    key={provider}
                     type="button"
-                    onClick={() =>
-                      setError(
-                        locale.startsWith("zh")
-                          ? `${provider} 第三方登录需在部署环境配置对应 OAuth 密钥，当前请使用账号密码登录。`
-                          : `${provider} OAuth requires provider credentials in this environment. Please sign in with email/password.`
-                      )
-                    }
-                    className="h-[40px] rounded-[10px] border border-[var(--ig-stroke)] bg-[var(--ig-elevated-bg)]/50 hover:bg-[var(--ig-hover-bg)] text-[13px] font-semibold text-[var(--ig-primary-text)] transition-colors"
+                    onClick={() => {
+                      setError("");
+                      setLoginMethod((m) => (m === "password" ? "otp" : "password"));
+                    }}
+                    className="w-full h-[46px] rounded-full border border-[var(--ig-stroke)] bg-[var(--ig-secondary-bg)]/60 hover:bg-[var(--ig-hover-bg)] text-[14.5px] font-semibold text-[var(--ig-primary-text)] inline-flex items-center justify-center gap-2 outline-none active:scale-[0.99] transition-all"
                   >
-                    {provider}
+                    {loginMethod === "password" ? (
+                      <>
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-[#0064E0]">
+                          <rect x="2" y="4" width="20" height="16" rx="3" />
+                          <polyline points="22 6 12 13 2 6" />
+                        </svg>
+                        <span>
+                          {locale === "zh-TW"
+                            ? "使用信箱驗證碼登入"
+                            : locale.startsWith("zh")
+                            ? "使用邮箱验证码登录"
+                            : locale === "ja"
+                            ? "メール認証コードでログイン"
+                            : locale === "ko"
+                            ? "이메일 인증 코드로 로그인"
+                            : "Log in with email code"}
+                        </span>
+                      </>
+                    ) : (
+                      <span>
+                        {locale === "zh-TW"
+                          ? "使用帳號密碼登入"
+                          : locale.startsWith("zh")
+                          ? "使用账号密码登录"
+                          : locale === "ja"
+                          ? "パスワードでログイン"
+                          : locale === "ko"
+                          ? "비밀번호로 로그인"
+                          : "Log in with password"}
+                      </span>
+                    )}
                   </button>
-                ))}
+                )}
+
+                {oauthProviders.google && (
+                  <a
+                    href="/api/auth/oauth/google"
+                    className="w-full h-[46px] rounded-full border border-[var(--ig-stroke)] bg-[var(--ig-primary-bg)] hover:bg-[var(--ig-hover-bg)] text-[14.5px] font-semibold text-[var(--ig-primary-text)] inline-flex items-center justify-center gap-2.5 outline-none active:scale-[0.99] transition-all"
+                  >
+                    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                      <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                      <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                      <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
+                      <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
+                    </svg>
+                    <span>{locale.startsWith("zh") ? "使用 Google 登录" : "Continue with Google"}</span>
+                  </a>
+                )}
+
+                {oauthProviders.facebook && (
+                  <a
+                    href="/api/auth/oauth/facebook"
+                    className="w-full h-[46px] rounded-full border border-[var(--ig-stroke)] bg-[var(--ig-primary-bg)] hover:bg-[var(--ig-hover-bg)] text-[14.5px] font-semibold text-[var(--ig-primary-text)] inline-flex items-center justify-center gap-2.5 outline-none active:scale-[0.99] transition-all"
+                  >
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="#1877F2" aria-hidden="true">
+                      <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
+                    </svg>
+                    <span>{locale.startsWith("zh") ? "用 Facebook 登录" : "Log in with Facebook"}</span>
+                  </a>
+                )}
               </div>
 
               <div className="flex-1 lg:hidden min-h-[48px]" />

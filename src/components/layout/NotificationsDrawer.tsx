@@ -6,6 +6,7 @@ import { useApp } from "@/context/AppContext";
 import { useModalEffect } from "@/hooks/useModalEffect";
 import { fmt } from "@/i18n";
 import { UserAvatar } from "@/components/common/UserAvatar";
+import { RichCaption } from "@/components/common/RichCaption";
 import { CloseIcon, VerifiedBadgeIcon } from "@/components/icons/InstagramIcons";
 import { formatRelativeTime } from "@/lib/format";
 import {
@@ -104,14 +105,21 @@ export function NotificationsDrawer() {
     }
   };
 
+  const cleanCommentPreview = (raw?: string | null) =>
+    (raw || "").replace(/^\[\[reply:[a-zA-Z0-9._-]+\]\]\s*/, "").trim();
+
   const getNotifText = (n: NotificationDTO): string => {
     switch (n.type) {
       case "LIKE":
         return t.notifications.likedPost;
       case "COMMENT":
-        return fmt(t.notifications.commented, { content: n.comment?.content || "" });
+        return fmt(t.notifications.commented, {
+          content: cleanCommentPreview(n.comment?.content),
+        });
       case "REPLY":
-        return fmt(t.notifications.replied, { content: n.comment?.content || "" });
+        return fmt(t.notifications.replied, {
+          content: cleanCommentPreview(n.comment?.content),
+        });
       case "COMMENT_LIKE":
         return t.notifications.likedComment;
       case "FOLLOW":
@@ -190,12 +198,24 @@ export function NotificationsDrawer() {
     const second = entry.actors[1];
     const isAggregated = entry.count >= 2 && Boolean(second);
 
+    const canJumpToPost = Boolean(n.post?.id);
+    const jumpToTarget = () => {
+      if (!n.post?.id) return;
+      setActiveDrawer(null);
+      openPostModal(n.post.id, { highlightCommentId: n.comment?.id ?? null });
+    };
+
     return (
       <div
         key={entry.key}
+        onClick={(e) => {
+          if (!canJumpToPost) return;
+          if ((e.target as HTMLElement | null)?.closest("a, button")) return;
+          jumpToTarget();
+        }}
         className={`flex items-center justify-between gap-3 px-6 py-2.5 hover:bg-[var(--ig-hover-bg)] ${
-          !entry.isRead ? "bg-[var(--ig-primary-button)]/5" : ""
-        }`}
+          canJumpToPost ? "cursor-pointer" : ""
+        } ${!entry.isRead ? "bg-[var(--ig-primary-button)]/5" : ""}`}
       >
         <div className="flex items-center gap-3 min-w-0 flex-1">
           {isAggregated && second ? (
@@ -260,8 +280,10 @@ export function NotificationsDrawer() {
             ) : (
               <span> </span>
             )}
-            <span>{getNotifText(n)}</span>
-            <span className="text-[var(--ig-secondary-text)] ml-1.5">
+            <span>
+              <RichCaption text={getNotifText(n)} />
+            </span>
+            <span className="text-[var(--ig-secondary-text)] ml-1.5 text-[12.5px] whitespace-nowrap inline-block">
               {formatRelativeTime(entry.latestCreatedAt, locale)}
             </span>
           </div>
@@ -293,10 +315,7 @@ export function NotificationsDrawer() {
         ) : n.post?.thumbnailUrl ? (
           <button
             type="button"
-            onClick={() => {
-              setActiveDrawer(null);
-              openPostModal(n.post!.id);
-            }}
+            onClick={jumpToTarget}
             className="w-[44px] h-[44px] rounded-[6px] overflow-hidden shrink-0 border border-[var(--ig-separator)]"
           >
             <img

@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useApp } from "@/context/AppContext";
 import { IgSwitch } from "./IgSwitch";
+import { SettingsSubViewHeader } from "./SettingsSubViewHeader";
 import { RealQrSvg } from "@/components/common/RealQrSvg";
 import { VerifiedBadgeIcon } from "@/components/icons/InstagramIcons";
 import {
@@ -59,17 +60,11 @@ export function HiddenWordsView({
   if (manageWords) {
     return (
       <div className="w-full max-w-[610px] space-y-5">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setManageWords(false)}
-            aria-label={t.more.back}
-            className="p-1 -ml-1.5 rounded-full hover:bg-[var(--ig-hover-bg)] cursor-pointer"
-          >
-            <SettingsBackChevronIcon size={22} />
-          </button>
-          <h2 className="text-[20px] font-bold">{g.hiddenWordsManageLink}</h2>
-        </div>
+        <SettingsSubViewHeader
+          title={g.hiddenWordsManageLink}
+          onBack={() => setManageWords(false)}
+          backLabel={t.more.back}
+        />
 
         <form onSubmit={addWords} className="flex gap-2">
           <input
@@ -272,17 +267,11 @@ export function WebsitePermissionsView({
   if (appsView) {
     return (
       <div className="w-full max-w-[610px]">
-        <div className="flex items-center gap-3 mb-6">
-          <button
-            type="button"
-            onClick={() => setAppsView(false)}
-            aria-label={t.more.back}
-            className="p-1 -ml-1.5 rounded-full hover:bg-[var(--ig-hover-bg)] cursor-pointer"
-          >
-            <SettingsBackChevronIcon size={22} />
-          </button>
-          <h2 className="text-[20px] font-bold">{g.websiteAppsRow}</h2>
-        </div>
+        <SettingsSubViewHeader
+          title={g.websiteAppsRow}
+          onBack={() => setAppsView(false)}
+          backLabel={t.more.back}
+        />
 
         <div className="grid grid-cols-3 border-b border-[var(--ig-separator)] mb-6">
           {(
@@ -654,7 +643,15 @@ export function HelpSectionView({
   const { t, locale } = useApp();
   const g = t.settings.generic;
   const m = t.settings.menu;
-  const [sub, setSub] = useState<null | "center" | "antiscam" | "requests" | "rate">(null);
+  const [sub, setSub] = useState<null | "center" | "antiscam" | "requests" | "rate">(() => {
+    if (typeof window !== "undefined") {
+      const v = new URLSearchParams(window.location.search).get("view");
+      if (v === "requests" || v === "center" || v === "antiscam" || v === "rate") {
+        return v;
+      }
+    }
+    return null;
+  });
   const [ticketInput, setTicketInput] = useState("");
   const [submittingTicket, setSubmittingTicket] = useState(false);
   const [tickets, setTickets] = useState<
@@ -732,17 +729,11 @@ export function HelpSectionView({
   if (sub === "center") {
     return (
       <div className="w-full max-w-[610px] space-y-5">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setSub(null)}
-            aria-label={t.more.back}
-            className="p-1 -ml-1.5 rounded-full hover:bg-[var(--ig-hover-bg)] cursor-pointer"
-          >
-            <SettingsBackChevronIcon size={22} />
-          </button>
-          <h2 className="text-[20px] font-bold">{g.helpCenter}</h2>
-        </div>
+        <SettingsSubViewHeader
+          title={g.helpCenter}
+          onBack={() => setSub(null)}
+          backLabel={t.more.back}
+        />
         <div className="rounded-[20px] border border-[var(--ig-separator)] divide-y divide-[var(--ig-separator)]/40">
           {[
             { q: m.accountPrivacy, a: t.settings.privacyPage.privateNote },
@@ -762,17 +753,11 @@ export function HelpSectionView({
   if (sub === "antiscam") {
     return (
       <div className="w-full max-w-[610px] space-y-5">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setSub(null)}
-            aria-label={t.more.back}
-            className="p-1 -ml-1.5 rounded-full hover:bg-[var(--ig-hover-bg)] cursor-pointer"
-          >
-            <SettingsBackChevronIcon size={22} />
-          </button>
-          <h2 className="text-[20px] font-bold">{g.helpAntiScam}</h2>
-        </div>
+        <SettingsSubViewHeader
+          title={g.helpAntiScam}
+          onBack={() => setSub(null)}
+          backLabel={t.more.back}
+        />
         <div className="rounded-[20px] border border-[var(--ig-separator)] p-5 space-y-3 text-[14px] leading-[20px] text-[var(--ig-secondary-text)]">
           <p>{g.privacyCenterIntro}</p>
           <p>{g.statusGood}</p>
@@ -784,17 +769,11 @@ export function HelpSectionView({
   if (sub === "requests") {
     return (
       <div className="w-full max-w-[610px] space-y-5">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setSub(null)}
-            aria-label={t.more.back}
-            className="p-1 -ml-1.5 rounded-full hover:bg-[var(--ig-hover-bg)] cursor-pointer"
-          >
-            <SettingsBackChevronIcon size={22} />
-          </button>
-          <h2 className="text-[20px] font-bold">{g.helpSupportRequests}</h2>
-        </div>
+        <SettingsSubViewHeader
+          title={g.helpSupportRequests}
+          onBack={() => setSub(null)}
+          backLabel={t.more.back}
+        />
 
         <form onSubmit={submitTicket} className="rounded-[20px] border border-[var(--ig-separator)] p-5 space-y-3">
           <textarea
@@ -888,17 +867,11 @@ export function HelpSectionView({
   if (sub === "rate") {
     return (
       <div className="w-full max-w-[610px] space-y-5">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setSub(null)}
-            aria-label={t.more.back}
-            className="p-1 -ml-1.5 rounded-full hover:bg-[var(--ig-hover-bg)] cursor-pointer"
-          >
-            <SettingsBackChevronIcon size={22} />
-          </button>
-          <h2 className="text-[20px] font-bold">{g.helpRateUs}</h2>
-        </div>
+        <SettingsSubViewHeader
+          title={g.helpRateUs}
+          onBack={() => setSub(null)}
+          backLabel={t.more.back}
+        />
 
         <div className="rounded-[20px] border border-[var(--ig-separator)] p-6 text-center space-y-4">
           <div className="flex items-center justify-center gap-3">

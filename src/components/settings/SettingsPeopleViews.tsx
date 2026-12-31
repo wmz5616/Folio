@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useApp } from "@/context/AppContext";
 import { UserAvatar } from "@/components/common/UserAvatar";
 import { IgSwitch } from "./IgSwitch";
+import { SettingsSubViewHeader } from "./SettingsSubViewHeader";
 import { SearchIcon, VerifiedBadgeIcon } from "@/components/icons/InstagramIcons";
 import {
   SettingsBackChevronIcon,
@@ -80,17 +81,11 @@ export function HideStoryAndLiveView({
   if (pickingPeople) {
     return (
       <div className="w-full max-w-[610px]">
-        <div className="flex items-center gap-3 mb-5">
-          <button
-            type="button"
-            onClick={() => setPickingPeople(false)}
-            aria-label={t.more.back}
-            className="p-1 -ml-1.5 rounded-full hover:bg-[var(--ig-hover-bg)] cursor-pointer"
-          >
-            <SettingsBackChevronIcon size={22} />
-          </button>
-          <h2 className="text-[20px] font-bold">{g.hideStoryFromTitle}</h2>
-        </div>
+        <SettingsSubViewHeader
+          title={g.hideStoryFromTitle}
+          onBack={() => setPickingPeople(false)}
+          backLabel={t.more.back}
+        />
 
         <div className="flex items-center gap-2.5 h-[40px] px-3.5 rounded-[10px] bg-[var(--ig-settings-card-bg)] mb-5">
           <SearchIcon size={16} className="text-[var(--ig-secondary-text)] shrink-0" />

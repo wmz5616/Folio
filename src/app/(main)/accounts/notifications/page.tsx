@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useApp } from "@/context/AppContext";
 import { IgSwitch } from "@/components/settings/IgSwitch";
+import { SettingsSubViewHeader } from "@/components/settings/SettingsSubViewHeader";
 import {
   SettingsBackChevronIcon,
   SettingsRightChevronIcon,
@@ -97,19 +98,11 @@ export default function NotificationsSettingsPage() {
 
   return (
     <div className="w-full max-w-[610px]">
-      <div className="flex items-center gap-3 mb-8">
-        <button
-          type="button"
-          onClick={() => setSubView(null)}
-          aria-label={t.more.back}
-          className="p-1 -ml-1.5 rounded-full hover:bg-[var(--ig-hover-bg)] text-[var(--ig-primary-text)] transition-colors cursor-pointer"
-        >
-          <SettingsBackChevronIcon size={22} />
-        </button>
-        <h2 className="text-[20px] font-bold leading-[25px] text-[var(--ig-primary-text)]">
-          {subView === "push" ? n.pushNotifications : n.emailNotifications}
-        </h2>
-      </div>
+      <SettingsSubViewHeader
+        title={subView === "push" ? n.pushNotifications : n.emailNotifications}
+        onBack={() => setSubView(null)}
+        backLabel={t.more.back}
+      />
 
       <div className="space-y-4">
         {items.map((item) => (
