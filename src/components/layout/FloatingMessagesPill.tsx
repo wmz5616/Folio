@@ -28,6 +28,7 @@ import { ChatPickerPopover, type ChatPickerTab } from "@/components/direct/ChatP
 import { StickerArtwork } from "@/components/direct/StickerArtwork";
 import { formatRelativeTime } from "@/lib/format";
 import { formatCallRecordPreview } from "@/lib/call-record";
+import { formatVoicePreview } from "@/lib/voice-message";
 import type { ConversationDTO, MessageDTO } from "@/types/instagram";
 
 export function FloatingMessagesPill() {
@@ -374,6 +375,7 @@ export function FloatingMessagesPill() {
                             <EmojiText
                               text={
                                 formatCallRecordPreview(m.content, isMine, locale) ||
+                                formatVoicePreview(m.content, locale) ||
                                 m.content ||
                                 (m.messageType === "POST_SHARE" ? t.direct.sharedPost : "")
                               }
@@ -548,9 +550,15 @@ export function FloatingMessagesPill() {
                       isMyLast,
                       locale
                     );
+                    const voicePrev = formatVoicePreview(
+                      conv.lastMessage?.content,
+                      locale
+                    );
                     const rawPreview =
                       callPrev
                         ? callPrev
+                        : voicePrev
+                        ? voicePrev
                         : conv.lastMessage?.messageType === "IMAGE"
                         ? t.direct.sentPhoto
                         : conv.lastMessage?.messageType === "STICKER"

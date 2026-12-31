@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useApp } from "@/context/AppContext";
 import { UserAvatar } from "@/components/common/UserAvatar";
@@ -12,6 +12,7 @@ interface IncomingCallData {
   fromUserId: string;
   mode: "audio" | "video";
   offer: RTCSessionDescriptionInit;
+  iceCandidates?: RTCIceCandidateInit[];
   caller: {
     id: string;
     username: string;
@@ -24,29 +25,41 @@ export function IncomingCallManager() {
   const { user, locale, subscribeRealtimeCallSignal } = useApp();
   const [ringing, setRinging] = useState<IncomingCallData | null>(null);
   const [accepted, setAccepted] = useState<IncomingCallData | null>(null);
+  const bufferedIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
 
   useEffect(() => {
     if (!user) return;
     return subscribeRealtimeCallSignal((payload) => {
       const sigType = payload.signalType as string;
+      const cid = String(payload.callId || "");
       if (sigType === "offer" && payload.sdp && payload.caller) {
         const caller = payload.caller as IncomingCallData["caller"];
+        if (!bufferedIceRef.current.has(cid)) {
+          bufferedIceRef.current.set(cid, []);
+        }
         setRinging({
-          callId: String(payload.callId),
+          callId: cid,
           conversationId: String(payload.conversationId),
           fromUserId: String(payload.fromUserId),
           mode: payload.mode === "video" ? "video" : "audio",
           offer: payload.sdp as RTCSessionDescriptionInit,
           caller,
         });
+      } else if (sigType === "ice" && cid && payload.candidate) {
+        // Buffer caller ICE candidates that arrive while the phone is still ringing
+        const list = bufferedIceRef.current.get(cid) || [];
+        list.push(payload.candidate as RTCIceCandidateInit);
+        bufferedIceRef.current.set(cid, list);
       } else if (sigType === "hangup" || sigType === "reject") {
-        setRinging((cur) => (cur && cur.callId === payload.callId ? null : cur));
+        bufferedIceRef.current.delete(cid);
+        setRinging((cur) => (cur && cur.callId === cid ? null : cur));
       }
     });
   }, [user, subscribeRealtimeCallSignal]);
 
   const handleDecline = () => {
     if (!ringing) return;
+    bufferedIceRef.current.delete(ringing.callId);
     void fetch("/api/calls/signal", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -57,7 +70,7 @@ export function IncomingCallManager() {
         signalType: "reject",
         mode: ringing.mode,
       }),
-    }).catch(() => {});
+    }).catch(() => { });
     setRinging(null);
   };
 
@@ -71,10 +84,14 @@ export function IncomingCallManager() {
         conversationId={accepted.conversationId}
         peerUserId={accepted.fromUserId}
         incomingOffer={accepted.offer}
+        initialIceCandidates={accepted.iceCandidates}
         peerName={accepted.caller.fullName || accepted.caller.username}
         peerUsername={accepted.caller.username}
         peerAvatar={accepted.caller.avatarUrl}
-        onClose={() => setAccepted(null)}
+        onClose={() => {
+          bufferedIceRef.current.delete(accepted.callId);
+          setAccepted(null);
+        }}
       />
     );
   }
@@ -101,8 +118,8 @@ export function IncomingCallManager() {
                 ? "邀请你视频通话..."
                 : "Incoming video call..."
               : locale.startsWith("zh")
-              ? "邀请你语音通话..."
-              : "Incoming audio call..."}
+                ? "邀请你语音通话..."
+                : "Incoming audio call..."}
           </div>
         </div>
       </div>
@@ -119,8 +136,10 @@ export function IncomingCallManager() {
           type="button"
           onClick={() => {
             const target = ringing;
+            const buffered = bufferedIceRef.current.get(target.callId) || [];
+            bufferedIceRef.current.delete(target.callId);
             setRinging(null);
-            setAccepted(target);
+            setAccepted({ ...target, iceCandidates: buffered });
           }}
           className="h-[36px] px-3.5 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white text-[12px] font-semibold"
         >

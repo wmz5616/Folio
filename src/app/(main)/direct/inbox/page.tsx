@@ -45,30 +45,127 @@ import {
   getCallRecordDisplay,
   formatCallRecordPreview,
 } from "@/lib/call-record";
+import {
+  encodeVoicePayload,
+  parseVoicePayload,
+  formatVoicePreview,
+} from "@/lib/voice-message";
 import type { ConversationDTO, MessageDTO, UserNoteDTO } from "@/types/instagram";
 
 type ListFolderView = "inbox" | "requests" | "hidden_requests";
 
 const REACTION_EMOJIS = ["❤️", "😂", "😮", "😢", "😡", "👍"];
 
+let activeVoiceAudioEl: HTMLAudioElement | null = null;
+
+function buildVoiceWaveform(seed: string, count = 22): number[] {
+  let hash = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const bars: number[] = [];
+  for (let i = 0; i < count; i++) {
+    hash ^= hash << 13;
+    hash ^= hash >>> 17;
+    hash ^= hash << 5;
+    const pos = i / (count - 1);
+    const env = 0.55 + 0.45 * Math.sin(pos * Math.PI);
+    const rand = ((hash >>> 0) % 100) / 100;
+    const h = Math.round((6 + rand * 18) * env);
+    bars.push(Math.max(5, Math.min(22, h)));
+  }
+  return bars;
+}
+
 function VoiceMessageBubble({
   src,
   durationSec,
   isMine,
+  locale,
+  transcriptState,
+  onCollapseTranscript,
 }: {
   src: string;
   durationSec: number;
   isMine: boolean;
+  locale: string;
+  transcriptState?: {
+    open: boolean;
+    loading: boolean;
+    text: string;
+    empty?: boolean;
+  };
+  onCollapseTranscript?: () => void;
 }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const waveformFillRef = useRef<HTMLDivElement | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const progressRef = useRef(0);
+  const lastDisplayedSecRef = useRef(-1);
   const [playing, setPlaying] = useState(false);
-  const [progress, setProgress] = useState(0);
+  const [displaySec, setDisplaySec] = useState(() => Math.max(1, Math.round(durationSec)));
+  const [rate, setRate] = useState<1 | 1.5 | 2>(1);
+
+  const barCount = Math.min(20, Math.max(14, 12 + Math.round(durationSec / 2)));
+  const bars = React.useMemo(() => buildVoiceWaveform(src, barCount), [src, barCount]);
+  const baseWidth = Math.min(268, Math.max(188, 172 + Math.round(durationSec * 4)));
+  const bubbleWidth = playing ? Math.min(292, baseWidth + 28) : baseWidth;
+
+  const applyClipProgress = (ratio: number) => {
+    const clamped = Math.max(0, Math.min(1, ratio));
+    progressRef.current = clamped;
+    if (waveformFillRef.current) {
+      waveformFillRef.current.style.clipPath = `inset(0 ${((1 - clamped) * 100).toFixed(2)}% 0 0)`;
+    }
+  };
+
+  // Silky-smooth 60fps/120fps progress sweep via requestAnimationFrame (zero per-frame React re-renders)
+  useEffect(() => {
+    if (!playing) {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      return;
+    }
+
+    const tick = () => {
+      const a = audioRef.current;
+      if (a && !a.paused) {
+        const total =
+          a.duration > 0 && Number.isFinite(a.duration) ? a.duration : durationSec;
+        if (total > 0) {
+          applyClipProgress(a.currentTime / total);
+          const remaining = Math.max(0, Math.ceil(total - a.currentTime));
+          if (remaining !== lastDisplayedSecRef.current) {
+            lastDisplayedSecRef.current = remaining;
+            setDisplaySec(remaining);
+          }
+        }
+        rafRef.current = requestAnimationFrame(tick);
+      }
+    };
+
+    rafRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, [playing, durationSec]);
 
   const toggle = (e: React.MouseEvent) => {
     e.stopPropagation();
     const el = audioRef.current;
     if (!el) return;
     if (el.paused) {
+      if (activeVoiceAudioEl && activeVoiceAudioEl !== el) {
+        activeVoiceAudioEl.pause();
+      }
+      activeVoiceAudioEl = el;
+      el.playbackRate = rate;
       el.play().catch(() => {});
       setPlaying(true);
     } else {
@@ -77,76 +174,186 @@ function VoiceMessageBubble({
     }
   };
 
-  const mins = Math.floor(durationSec / 60);
-  const secs = Math.max(1, Math.round(durationSec % 60));
-  const label = `${mins}:${secs < 10 ? "0" : ""}${secs}`;
-  const bars = [10, 18, 14, 22, 16, 24, 12, 20, 15, 22, 13, 18, 11, 16];
+  const handleSeek = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    const el = audioRef.current;
+    if (!el) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const total =
+      el.duration > 0 && Number.isFinite(el.duration) ? el.duration : durationSec;
+    if (total > 0) {
+      el.currentTime = ratio * total;
+      applyClipProgress(ratio);
+      const remaining = Math.max(0, Math.ceil(total - ratio * total));
+      lastDisplayedSecRef.current = remaining;
+      setDisplaySec(remaining);
+    }
+  };
+
+  const cycleRate = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const next: 1 | 1.5 | 2 = rate === 1 ? 1.5 : rate === 1.5 ? 2 : 1;
+    setRate(next);
+    if (audioRef.current) {
+      audioRef.current.playbackRate = next;
+    }
+  };
+
+  const mins = Math.floor(displaySec / 60);
+  const secs = displaySec % 60;
+  const label = mins > 0 ? `${mins}:${secs < 10 ? "0" : ""}${secs}` : `${secs}"`;
+  const isZh = locale.startsWith("zh");
 
   return (
-    <div
-      className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-[22px] min-w-[200px] ${
-        isMine
-          ? "bg-[var(--ig-message-self)] text-white"
-          : "bg-[var(--ig-message-other)] text-[var(--ig-primary-text)]"
-      }`}
-    >
-      <audio
-        ref={audioRef}
-        src={src}
-        preload="metadata"
-        onTimeUpdate={(e) => {
-          const a = e.currentTarget;
-          if (a.duration > 0 && Number.isFinite(a.duration)) {
-            setProgress(Math.min(1, a.currentTime / a.duration));
-          }
-        }}
-        onEnded={() => {
-          setPlaying(false);
-          setProgress(0);
-        }}
-      />
-      <button
-        type="button"
-        onClick={toggle}
-        className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-          isMine ? "bg-white/20 text-white" : "bg-[var(--ig-primary-text)]/10 text-[var(--ig-primary-text)]"
+    <div className={`flex flex-col gap-1.5 ${isMine ? "items-end" : "items-start"}`}>
+      <div
+        style={{ width: `${bubbleWidth}px`, maxWidth: "100%" }}
+        className={`flex items-center gap-2.5 px-3 py-2 rounded-[20px] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition-[width,background-color] duration-200 ease-out ${
+          isMine
+            ? "bg-[var(--ig-message-self)] text-white"
+            : "bg-[var(--ig-message-other)] text-[var(--ig-primary-text)] border border-[var(--ig-subtle-border)]/40"
         }`}
-        aria-label={playing ? "Pause voice" : "Play voice"}
       >
-        {playing ? (
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-            <rect x="6" y="4" width="4" height="16" rx="1" />
-            <rect x="14" y="4" width="4" height="16" rx="1" />
-          </svg>
-        ) : (
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-            <polygon points="6,4 20,12 6,20" />
-          </svg>
-        )}
-      </button>
-      <div className="flex items-center gap-[3px] flex-1 h-6">
-        {bars.map((h, i) => {
-          const filled = i / bars.length <= progress;
-          return (
-            <span
-              key={i}
-              style={{ height: `${h}px` }}
-              className={`w-[3px] rounded-full transition-opacity ${
+        <audio
+          ref={audioRef}
+          src={src}
+          preload="metadata"
+          onPause={() => setPlaying(false)}
+          onEnded={() => {
+            setPlaying(false);
+            applyClipProgress(0);
+            const resetSec = Math.max(1, Math.round(durationSec));
+            lastDisplayedSecRef.current = resetSec;
+            setDisplaySec(resetSec);
+          }}
+        />
+        <button
+          type="button"
+          onClick={toggle}
+          className={`w-[30px] h-[30px] rounded-full flex items-center justify-center shrink-0 active:scale-90 transition-transform ${
+            isMine
+              ? "bg-white text-[var(--ig-message-self)] shadow-sm"
+              : "bg-[var(--ig-primary-text)] text-[var(--ig-primary-bg)]"
+          }`}
+          aria-label={playing ? "Pause voice" : "Play voice"}
+        >
+          {playing ? (
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
+              <rect x="5" y="4" width="4.5" height="16" rx="1.4" />
+              <rect x="14.5" y="4" width="4.5" height="16" rx="1.4" />
+            </svg>
+          ) : (
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" className="translate-x-[1px]">
+              <path d="M6.5 4.8c0-1 1.1-1.6 2-1.1l11.2 7.2c.8.5.8 1.7 0 2.2L8.5 20.3c-.9.5-2-.1-2-1.1V4.8Z" />
+            </svg>
+          )}
+        </button>
+
+        {/* Seekable organic waveform with 60fps GPU-composited clip-path sweep */}
+        <div
+          onClick={handleSeek}
+          role="slider"
+          aria-label="Voice progress"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(progressRef.current * 100)}
+          className="relative flex-1 min-w-0 h-6 cursor-pointer py-0.5 overflow-hidden"
+        >
+          {/* Base dim waveform */}
+          <div className="flex items-center justify-between gap-[2px] h-full w-full">
+            {bars.map((h, i) => (
+              <span
+                key={i}
+                style={{ height: `${h}px` }}
+                className={`w-[2.5px] rounded-full ${
+                  isMine ? "bg-white/35" : "bg-[var(--ig-secondary-text)]/35"
+                }`}
+              />
+            ))}
+          </div>
+          {/* Smoothly clipped active waveform overlay */}
+          <div
+            ref={waveformFillRef}
+            style={{ clipPath: "inset(0 100% 0 0)" }}
+            className="pointer-events-none absolute inset-0 py-0.5 flex items-center justify-between gap-[2px] will-change-[clip-path]"
+          >
+            {bars.map((h, i) => (
+              <span
+                key={i}
+                style={{ height: `${h}px` }}
+                className={`w-[2.5px] rounded-full ${
+                  isMine ? "bg-white" : "bg-[var(--ig-primary-text)]"
+                }`}
+              />
+            ))}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {playing && (
+            <button
+              type="button"
+              onClick={cycleRate}
+              className={`px-1.5 h-[18px] rounded-full text-[10px] font-bold tabular-nums leading-none transition-colors ${
                 isMine
-                  ? filled
-                    ? "bg-white"
-                    : "bg-white/45"
-                  : filled
-                  ? "bg-[var(--ig-primary-text)]"
-                  : "bg-[var(--ig-secondary-text)]/40"
+                  ? "bg-white/20 hover:bg-white/30 text-white"
+                  : "bg-[var(--ig-primary-text)]/10 hover:bg-[var(--ig-primary-text)]/18 text-[var(--ig-primary-text)]"
               }`}
-            />
-          );
-        })}
+              title={isZh ? "切换倍速" : "Playback speed"}
+            >
+              {rate}x
+            </button>
+          )}
+          <span className="text-[12px] font-medium tabular-nums opacity-90 min-w-[22px] text-right">
+            {label}
+          </span>
+        </div>
       </div>
-      <span className="text-[11px] font-semibold tabular-nums opacity-85 shrink-0">
-        {label}
-      </span>
+
+      {/* WeChat-style Speech-to-Text Result Card */}
+      {transcriptState?.open && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="max-w-[280px] rounded-[14px] px-3 py-2 bg-[var(--ig-secondary-bg)] border border-[var(--ig-subtle-border)] text-[13px] leading-[19px] text-[var(--ig-primary-text)] shadow-sm select-text"
+        >
+          {transcriptState.loading ? (
+            <div className="flex items-center gap-1.5 text-[12px] text-[var(--ig-secondary-text)]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--ig-secondary-text)] animate-pulse" />
+              <span>{isZh ? "正在转换文字..." : "Transcribing..."}</span>
+            </div>
+          ) : transcriptState.text ? (
+            <div className="space-y-1.5">
+              <p className="whitespace-pre-wrap break-words">{transcriptState.text}</p>
+              <div className="flex items-center justify-between gap-3 pt-0.5 text-[11px] text-[var(--ig-secondary-text)]">
+                <span>{isZh ? "语音转文字" : "Transcribed"}</span>
+                {onCollapseTranscript && (
+                  <button
+                    type="button"
+                    onClick={onCollapseTranscript}
+                    className="hover:text-[var(--ig-primary-text)] transition-colors"
+                  >
+                    {isZh ? "收起" : "Hide"}
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-3 text-[12px] text-[var(--ig-secondary-text)]">
+              <span>{isZh ? "未识别到语音文字" : "No speech detected"}</span>
+              {onCollapseTranscript && (
+                <button
+                  type="button"
+                  onClick={onCollapseTranscript}
+                  className="hover:text-[var(--ig-primary-text)] transition-colors shrink-0"
+                >
+                  {isZh ? "收起" : "Hide"}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -178,7 +385,8 @@ function InboxContent() {
   const [inputText, setInputText] = useState("");
   const [filterText, setFilterText] = useState("");
   const [sending, setSending] = useState(false);
-  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [uploadingMediaType, setUploadingMediaType] = useState<null | "photo" | "voice">(null);
+  const uploadingPhoto = uploadingMediaType !== null;
   const [sendError, setSendError] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerTab, setPickerTab] = useState<ChatPickerTab>("emoji");
@@ -186,12 +394,30 @@ function InboxContent() {
   const [selectedMsgId, setSelectedMsgId] = useState<string | null>(null);
   const [reactMenuMsgId, setReactMenuMsgId] = useState<string | null>(null);
   const [replyTarget, setReplyTarget] = useState<MessageDTO | null>(null);
+
+  // Close WeChat-style message popover on outside click or Escape
+  useEffect(() => {
+    if (!reactMenuMsgId) return;
+    const close = () => setReactMenuMsgId(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setReactMenuMsgId(null);
+    };
+    window.addEventListener("click", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [reactMenuMsgId]);
   const [peerLastReadAt, setPeerLastReadAt] = useState<string | null>(null);
   const [peerTyping, setPeerTyping] = useState(false);
   const [callState, setCallState] = useState<null | "audio" | "video">(null);
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSec, setRecordingSec] = useState(0);
   const [lightboxImageUrl, setLightboxImageUrl] = useState<string | null>(null);
+  const [voiceTranscripts, setVoiceTranscripts] = useState<
+    Record<string, { open: boolean; loading: boolean; text: string; empty?: boolean }>
+  >({});
 
   const typingExpireTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTypingSentRef = useRef(0);
@@ -200,6 +426,8 @@ function InboxContent() {
   const audioChunksRef = useRef<Blob[]>([]);
   const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const recordingSecRef = useRef(0);
+  const speechRecRef = useRef<{ stop: () => void } | null>(null);
+  const recordedTranscriptRef = useRef("");
 
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -517,12 +745,65 @@ function InboxContent() {
       recorder.start();
       mediaRecorderRef.current = recorder;
       recordingSecRef.current = 0;
+      recordedTranscriptRef.current = "";
       setRecordingSec(0);
       setIsRecording(true);
       recordTimerRef.current = setInterval(() => {
         recordingSecRef.current += 1;
         setRecordingSec(recordingSecRef.current);
       }, 1000);
+
+      // Run browser SpeechRecognition alongside recording to capture real transcript for "转文字"
+      try {
+        const w = window as unknown as {
+          SpeechRecognition?: new () => {
+            lang: string;
+            continuous: boolean;
+            interimResults: boolean;
+            onresult: ((e: { results: ArrayLike<{ 0?: { transcript?: string } }> }) => void) | null;
+            onerror: (() => void) | null;
+            start: () => void;
+            stop: () => void;
+          };
+          webkitSpeechRecognition?: new () => {
+            lang: string;
+            continuous: boolean;
+            interimResults: boolean;
+            onresult: ((e: { results: ArrayLike<{ 0?: { transcript?: string } }> }) => void) | null;
+            onerror: (() => void) | null;
+            start: () => void;
+            stop: () => void;
+          };
+        };
+        const SpeechRecCtor = w.SpeechRecognition || w.webkitSpeechRecognition;
+        if (SpeechRecCtor) {
+          const rec = new SpeechRecCtor();
+          rec.lang =
+            locale === "zh-TW"
+              ? "zh-TW"
+              : locale === "en"
+              ? "en-US"
+              : locale === "ja"
+              ? "ja-JP"
+              : locale === "ko"
+              ? "ko-KR"
+              : "zh-CN";
+          rec.continuous = true;
+          rec.interimResults = true;
+          rec.onresult = (ev) => {
+            let full = "";
+            for (let i = 0; i < ev.results.length; i++) {
+              full += ev.results[i]?.[0]?.transcript || "";
+            }
+            recordedTranscriptRef.current = full.trim();
+          };
+          rec.onerror = () => {};
+          rec.start();
+          speechRecRef.current = rec;
+        }
+      } catch {
+        // non-fatal if browser doesn't support SpeechRecognition
+      }
     } catch {
       flashSendError(t.direct.micPermissionHint);
     }
@@ -532,6 +813,14 @@ function InboxContent() {
     if (recordTimerRef.current) {
       clearInterval(recordTimerRef.current);
       recordTimerRef.current = null;
+    }
+    if (speechRecRef.current) {
+      try {
+        speechRecRef.current.stop();
+      } catch {
+        // ignore
+      }
+      speechRecRef.current = null;
     }
     const recorder = mediaRecorderRef.current;
     mediaRecorderRef.current = null;
@@ -556,7 +845,8 @@ function InboxContent() {
     const blob = await finalize();
     if (!shouldSend || blob.size === 0) return;
 
-    setUploadingPhoto(true);
+    const capturedTranscript = recordedTranscriptRef.current.trim();
+    setUploadingMediaType("voice");
     try {
       const file = new File([blob], `voice-${Date.now()}.webm`, {
         type: blob.type || "audio/webm",
@@ -565,14 +855,74 @@ function InboxContent() {
       if (uploaded.file?.url) {
         await sendMessage({
           mediaUrl: uploaded.file.url,
-          content: `__VOICE__:${dur}`,
+          content: encodeVoicePayload(dur, capturedTranscript),
           messageType: "TEXT",
         });
       }
     } catch {
       flashSendError(t.createModal.uploadFailed);
     } finally {
-      setUploadingPhoto(false);
+      setUploadingMediaType(null);
+    }
+  };
+
+  const handleToggleVoiceTranscript = async (
+    msgId: string,
+    mediaUrl: string | null | undefined,
+    embeddedTranscript: string
+  ) => {
+    const existing = voiceTranscripts[msgId];
+    if (existing?.open) {
+      setVoiceTranscripts((prev) => ({
+        ...prev,
+        [msgId]: { ...existing, open: false },
+      }));
+      return;
+    }
+    if (existing?.text) {
+      setVoiceTranscripts((prev) => ({
+        ...prev,
+        [msgId]: { ...existing, open: true },
+      }));
+      return;
+    }
+    setVoiceTranscripts((prev) => ({
+      ...prev,
+      [msgId]: { open: true, loading: true, text: "" },
+    }));
+    if (embeddedTranscript) {
+      window.setTimeout(() => {
+        setVoiceTranscripts((prev) => ({
+          ...prev,
+          [msgId]: { open: true, loading: false, text: embeddedTranscript },
+        }));
+      }, 260);
+      return;
+    }
+    if (!mediaUrl) {
+      setVoiceTranscripts((prev) => ({
+        ...prev,
+        [msgId]: { open: true, loading: false, text: "", empty: true },
+      }));
+      return;
+    }
+    try {
+      const res = await fetch("/api/direct/transcribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mediaUrl, locale }),
+      });
+      const data = res.ok ? await res.json() : null;
+      const text = typeof data?.transcript === "string" ? data.transcript.trim() : "";
+      setVoiceTranscripts((prev) => ({
+        ...prev,
+        [msgId]: { open: true, loading: false, text, empty: !text },
+      }));
+    } catch {
+      setVoiceTranscripts((prev) => ({
+        ...prev,
+        [msgId]: { open: true, loading: false, text: "", empty: true },
+      }));
     }
   };
 
@@ -580,7 +930,7 @@ function InboxContent() {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file || !activeConvId) return;
-    setUploadingPhoto(true);
+    setUploadingMediaType("photo");
     setSendError(null);
     try {
       const data = await uploadMedia("messages", file);
@@ -593,7 +943,7 @@ function InboxContent() {
     } catch {
       flashSendError(t.createModal.uploadFailed);
     } finally {
-      setUploadingPhoto(false);
+      setUploadingMediaType(null);
     }
   };
 
@@ -696,9 +1046,12 @@ function InboxContent() {
       isMyLast,
       locale
     );
+    const voicePreview = formatVoicePreview(conv.lastMessage?.content, locale);
     const rawPreview =
       callPreview
         ? callPreview
+        : voicePreview
+        ? voicePreview
         : conv.lastMessage?.messageType === "IMAGE"
         ? t.direct.sentPhoto
         : conv.lastMessage?.messageType === "STICKER"
@@ -1407,8 +1760,21 @@ function InboxContent() {
                       }
                     }
                   }
-                  return messages.map((m) => {
+                  return messages.map((m, idx) => {
                     const isMine = m.senderId === user.id;
+                    const prevMsg = messages[idx - 1];
+                    const nextMsg = messages[idx + 1];
+                    const curTime = new Date(m.createdAt).getTime();
+                    const sameAsPrev = Boolean(
+                      prevMsg &&
+                        prevMsg.senderId === m.senderId &&
+                        curTime - new Date(prevMsg.createdAt).getTime() < 5 * 60_000
+                    );
+                    const sameAsNext = Boolean(
+                      nextMsg &&
+                        nextMsg.senderId === m.senderId &&
+                        new Date(nextMsg.createdAt).getTime() - curTime < 5 * 60_000
+                    );
                     const reactionEntries = Object.values(m.reactions || {});
                     const reactionList =
                       reactionEntries.length > 0
@@ -1416,70 +1782,74 @@ function InboxContent() {
                         : m.isLiked
                         ? ["❤️"]
                         : [];
-                    const isVoiceMsg =
-                      Boolean(m.mediaUrl) &&
-                      typeof m.content === "string" &&
-                      m.content.startsWith("__VOICE__:");
-                    const voiceDuration = isVoiceMsg
-                      ? Number(m.content!.slice("__VOICE__:".length)) || 1
-                      : 0;
+                    const voicePayload =
+                      Boolean(m.mediaUrl) ? parseVoicePayload(m.content) : null;
+                    const isVoiceMsg = Boolean(voicePayload);
+                    const voiceDuration = voicePayload?.durationSec || 1;
+                    const voiceTranscript = voicePayload?.transcript || "";
 
                     return (
-                      <div key={m.id} className="space-y-1">
+                      <div
+                        key={m.id}
+                        className={`${sameAsPrev ? "mt-1" : "mt-3.5"} ${
+                          reactionList.length > 0 ? "mb-3.5" : ""
+                        }`}
+                      >
                         <div
-                          className={`group flex items-end gap-2.5 ${
+                          className={`group flex items-end gap-2 ${
                             isMine ? "justify-end" : "justify-start"
                           }`}
                         >
                           {!isMine && (
-                            <div className="shrink-0 mb-[1px]">
-                              <UserAvatar
-                                src={m.sender.avatarUrl}
-                                alt={m.sender.username}
-                                size={34}
-                              />
+                            <div className="w-[30px] shrink-0 mb-[1px] flex justify-center">
+                              {!sameAsNext ? (
+                                <UserAvatar
+                                  src={m.sender.avatarUrl}
+                                  alt={m.sender.username}
+                                  size={30}
+                                />
+                              ) : null}
                             </div>
                           )}
 
                           {isMine && (
                             <div
                               className={`${
-                                selectedMsgId === m.id || reactMenuMsgId === m.id
+                                reactMenuMsgId === m.id
                                   ? "opacity-100"
                                   : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"
-                              } flex items-center gap-1 transition-opacity`}
+                              } flex items-center transition-opacity self-center`}
                             >
                               <button
                                 type="button"
-                                onClick={() => setReplyTarget(m)}
-                                className="text-[11px] text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)] px-1 py-1"
-                                title={t.direct.replyAction}
-                              >
-                                ↩
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setReactMenuMsgId((prev) => (prev === m.id ? null : m.id))
-                                }
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setReactMenuMsgId((prev) => (prev === m.id ? null : m.id));
+                                }}
                                 className="w-7 h-7 rounded-full flex items-center justify-center text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
-                                title={t.direct.emojiTab}
+                                title={locale.startsWith("zh") ? "更多操作" : "More actions"}
+                                aria-label="Message actions"
                               >
-                                <EmojiIcon size={16} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleUnsendMessage(m.id)}
-                                className="px-2 h-7 rounded-full text-[11px] font-medium whitespace-nowrap text-[var(--ig-secondary-text)] hover:text-[var(--ig-destructive)] hover:bg-[var(--ig-hover-bg)] transition-colors"
-                              >
-                                {t.direct.unsend}
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                                  <circle cx="5" cy="12" r="2" />
+                                  <circle cx="12" cy="12" r="2" />
+                                  <circle cx="19" cy="12" r="2" />
+                                </svg>
                               </button>
                             </div>
                           )}
 
                           <div
-                            onClick={() => {
-                              if (isMine) {
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setReactMenuMsgId((prev) => (prev === m.id ? null : m.id));
+                            }}
+                            onClick={(e) => {
+                              if (reactMenuMsgId === m.id) {
+                                e.stopPropagation();
+                                setReactMenuMsgId(null);
+                              } else {
                                 setSelectedMsgId((prev) => (prev === m.id ? null : m.id));
                               }
                             }}
@@ -1497,40 +1867,146 @@ function InboxContent() {
                             }}
                             onDoubleClick={() => reactToMessage(m.id, "❤️")}
                             title={t.direct.doubleClickLike}
-                            className="relative max-w-[68%] cursor-pointer select-text"
+                            className="relative max-w-[78%] sm:max-w-[68%] cursor-pointer select-text"
                           >
-                            {/* Floating Multi-Emoji Reaction Bar */}
-                            {reactMenuMsgId === m.id && (
-                              <div
-                                onClick={(e) => e.stopPropagation()}
-                                className={`absolute -top-12 ${
-                                  isMine ? "right-0" : "left-0"
-                                } z-30 flex items-center gap-0.5 px-2 py-1.5 rounded-full bg-[var(--ig-elevated-bg)] border border-[var(--ig-subtle-border)] shadow-xl whitespace-nowrap`}
-                              >
-                                {REACTION_EMOJIS.map((em) => (
-                                  <button
-                                    key={em}
-                                    type="button"
-                                    onClick={() => reactToMessage(m.id, em)}
-                                    className="w-8 h-8 rounded-full hover:bg-[var(--ig-hover-bg)] flex items-center justify-center hover:scale-125 transition-transform shrink-0"
-                                  >
-                                    <HiFiEmoji emoji={em} size={22} />
-                                  </button>
-                                ))}
-                                <span className="w-[1px] h-4 bg-[var(--ig-separator)] mx-1 shrink-0" />
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setReplyTarget(m);
-                                    setReactMenuMsgId(null);
-                                    chatInputRef.current?.focus();
-                                  }}
-                                  className="px-2.5 h-7 rounded-full hover:bg-[var(--ig-hover-bg)] text-[12px] font-semibold text-[var(--ig-primary-text)] whitespace-nowrap shrink-0 transition-colors"
+                            {/* WeChat-Style Dark Popover Action Menu */}
+                            {reactMenuMsgId === m.id && (() => {
+                              const canCopyText =
+                                m.messageType === "TEXT" &&
+                                Boolean(m.content) &&
+                                !isVoiceMsg &&
+                                !parseCallRecord(m.content);
+                              const placeBelow = idx === 0;
+                              return (
+                                <div
+                                  onClick={(e) => e.stopPropagation()}
+                                  className={`absolute ${
+                                    placeBelow ? "top-full mt-2.5" : "bottom-full mb-2.5"
+                                  } ${
+                                    isMine ? "right-0" : "left-0"
+                                  } z-40 rounded-[12px] bg-[#2c2c2e] text-white shadow-[0_10px_30px_rgba(0,0,0,0.45)] border border-white/10 px-2.5 py-2 whitespace-nowrap`}
                                 >
-                                  {t.direct.replyAction}
-                                </button>
-                              </div>
-                            )}
+                                  {/* Row 1: Quick Emoji Reactions */}
+                                  <div className="flex items-center justify-center gap-0.5 pb-1.5">
+                                    {REACTION_EMOJIS.map((em) => (
+                                      <button
+                                        key={em}
+                                        type="button"
+                                        onClick={() => reactToMessage(m.id, em)}
+                                        className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center active:scale-90 hover:scale-115 transition-transform shrink-0"
+                                      >
+                                        <HiFiEmoji emoji={em} size={20} />
+                                      </button>
+                                    ))}
+                                  </div>
+
+                                  <div className="h-[1px] bg-white/10 -mx-1 mb-1.5" />
+
+                                  {/* Row 2: WeChat Icon-Over-Label Actions */}
+                                  <div className="flex items-center justify-around gap-1">
+                                    {canCopyText && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          if (m.content) {
+                                            navigator.clipboard?.writeText(m.content).catch(() => {});
+                                          }
+                                          setReactMenuMsgId(null);
+                                        }}
+                                        className="min-w-[52px] px-2 py-1.5 rounded-lg hover:bg-white/10 active:bg-white/15 flex flex-col items-center gap-1 transition-colors"
+                                      >
+                                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                          <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                                          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                                        </svg>
+                                        <span className="text-[11px] leading-none text-white/95">
+                                          {locale.startsWith("zh") ? "复制" : "Copy"}
+                                        </span>
+                                      </button>
+                                    )}
+
+                                    {isVoiceMsg && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setReactMenuMsgId(null);
+                                          void handleToggleVoiceTranscript(
+                                            m.id,
+                                            m.mediaUrl,
+                                            voiceTranscript
+                                          );
+                                        }}
+                                        className="min-w-[52px] px-2 py-1.5 rounded-lg hover:bg-white/10 active:bg-white/15 flex flex-col items-center gap-1 transition-colors"
+                                      >
+                                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                          <path d="M4 7V4h16v3" />
+                                          <path d="M9 20h6" />
+                                          <path d="M12 4v16" />
+                                        </svg>
+                                        <span className="text-[11px] leading-none text-white/95">
+                                          {voiceTranscripts[m.id]?.open
+                                            ? locale.startsWith("zh")
+                                              ? "收起文字"
+                                              : "Hide text"
+                                            : locale.startsWith("zh")
+                                            ? "转文字"
+                                            : "To text"}
+                                        </span>
+                                      </button>
+                                    )}
+
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setReplyTarget(m);
+                                        setReactMenuMsgId(null);
+                                        chatInputRef.current?.focus();
+                                      }}
+                                      className="min-w-[52px] px-2 py-1.5 rounded-lg hover:bg-white/10 active:bg-white/15 flex flex-col items-center gap-1 transition-colors"
+                                    >
+                                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                        <polyline points="9 14 4 9 9 4" />
+                                        <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
+                                      </svg>
+                                      <span className="text-[11px] leading-none text-white/95">
+                                        {locale.startsWith("zh") ? "引用" : t.direct.replyAction}
+                                      </span>
+                                    </button>
+
+                                    {isMine && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setReactMenuMsgId(null);
+                                          void handleUnsendMessage(m.id);
+                                        }}
+                                        className="min-w-[52px] px-2 py-1.5 rounded-lg hover:bg-white/10 active:bg-white/15 flex flex-col items-center gap-1 transition-colors"
+                                      >
+                                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                          <path d="M3 7v6h6" />
+                                          <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
+                                        </svg>
+                                        <span className="text-[11px] leading-none text-white/95">
+                                          {t.direct.unsend}
+                                        </span>
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  {/* Pointer Triangle */}
+                                  <span
+                                    aria-hidden="true"
+                                    className={`absolute ${
+                                      placeBelow
+                                        ? "-top-[5px] border-t border-l"
+                                        : "-bottom-[5px] border-b border-r"
+                                    } ${
+                                      isMine ? "right-5" : "left-5"
+                                    } w-2.5 h-2.5 bg-[#2c2c2e] border-white/10 rotate-45`}
+                                  />
+                                </div>
+                              );
+                            })()}
 
                             {/* Quoted Reply Preview Block */}
                             {m.replyTo && (
@@ -1571,6 +2047,17 @@ function InboxContent() {
                                 src={m.mediaUrl}
                                 durationSec={voiceDuration}
                                 isMine={isMine}
+                                locale={locale}
+                                transcriptState={voiceTranscripts[m.id]}
+                                onCollapseTranscript={() =>
+                                  setVoiceTranscripts((prev) => ({
+                                    ...prev,
+                                    [m.id]: {
+                                      ...(prev[m.id] || { loading: false, text: "" }),
+                                      open: false,
+                                    },
+                                  }))
+                                }
                               />
                             ) : m.messageType === "IMAGE" && m.mediaUrl ? (
                               <button
@@ -1618,6 +2105,50 @@ function InboxContent() {
                               (() => {
                                 const callRec = parseCallRecord(m.content)!;
                                 const info = getCallRecordDisplay(callRec, isMine, locale);
+                                const callIcon =
+                                  callRec.mode === "video" ? (
+                                    <svg
+                                      width="18"
+                                      height="18"
+                                      viewBox="0 0 24 24"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      strokeWidth="1.8"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                      className={`shrink-0 ${
+                                        info.isAlert && !isMine ? "text-[#ED4956]" : "opacity-90"
+                                      }`}
+                                    >
+                                      {isMine ? (
+                                        <>
+                                          <rect x="8" y="6" width="14" height="12" rx="2.2" />
+                                          <polygon points="2 8.5 8 12 2 15.5 2 8.5" />
+                                        </>
+                                      ) : (
+                                        <>
+                                          <rect x="2" y="6" width="14" height="12" rx="2.2" />
+                                          <polygon points="22 8.5 16 12 22 15.5 22 8.5" />
+                                        </>
+                                      )}
+                                    </svg>
+                                  ) : (
+                                    <svg
+                                      width="16"
+                                      height="16"
+                                      viewBox="0 0 24 24"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      strokeWidth="1.85"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                      className={`shrink-0 ${
+                                        info.isAlert && !isMine ? "text-[#ED4956]" : "opacity-90"
+                                      }`}
+                                    >
+                                      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
+                                    </svg>
+                                  );
                                 return (
                                   <button
                                     type="button"
@@ -1625,50 +2156,18 @@ function InboxContent() {
                                       ev.stopPropagation();
                                       setCallState(callRec.mode);
                                     }}
-                                    className={`flex items-center gap-3 px-3.5 py-2.5 rounded-[20px] min-w-[186px] text-left transition-opacity hover:opacity-90 active:scale-[0.98] ${
+                                    title={info.title}
+                                    className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-[20px] text-[14px] leading-[20px] whitespace-nowrap transition-opacity hover:opacity-90 active:scale-[0.98] ${
                                       isMine
                                         ? "rounded-br-[6px] bg-[var(--ig-message-self)] text-white"
-                                        : "rounded-bl-[6px] bg-[var(--ig-message-other)] text-[var(--ig-primary-text)]"
+                                        : "rounded-bl-[6px] bg-[var(--ig-message-other)] text-[var(--ig-primary-text)] border border-[var(--ig-subtle-border)]/35"
                                     }`}
                                   >
-                                    <span
-                                      className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
-                                        info.isAlert
-                                          ? isMine
-                                            ? "bg-white/20 text-white"
-                                            : "bg-[#ED4956]/15 text-[#ED4956]"
-                                          : isMine
-                                          ? "bg-white/20 text-white"
-                                          : "bg-[var(--ig-primary-text)]/10 text-[var(--ig-primary-text)]"
-                                      }`}
-                                    >
-                                      {callRec.mode === "video" ? (
-                                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                          <polygon points="23 7 16 12 23 17 23 7" />
-                                          <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
-                                        </svg>
-                                      ) : (
-                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                          <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
-                                        </svg>
-                                      )}
+                                    {!isMine && callIcon}
+                                    <span className="tabular-nums font-normal">
+                                      {info.subtitle}
                                     </span>
-                                    <div className="min-w-0 flex-1">
-                                      <div className="text-[14px] font-semibold leading-[18px] truncate">
-                                        {info.title}
-                                      </div>
-                                      <div
-                                        className={`text-[12px] leading-[16px] mt-0.5 truncate ${
-                                          info.isAlert && !isMine
-                                            ? "text-[#ED4956] font-medium"
-                                            : isMine
-                                            ? "text-white/80"
-                                            : "text-[var(--ig-secondary-text)]"
-                                        }`}
-                                      >
-                                        {info.subtitle}
-                                      </div>
-                                    </div>
+                                    {isMine && callIcon}
                                   </button>
                                 );
                               })()
@@ -1700,7 +2199,9 @@ function InboxContent() {
                                   e.stopPropagation();
                                   setReactMenuMsgId((prev) => (prev === m.id ? null : m.id));
                                 }}
-                                className="absolute -bottom-2.5 right-2 bg-[var(--ig-primary-bg)] border border-[var(--ig-separator)] rounded-full px-1.5 py-0.5 text-[11px] shadow-sm flex items-center gap-0.5"
+                                className={`absolute -bottom-3 ${
+                                  isMine ? "left-2.5" : "right-2.5"
+                                } z-10 bg-[var(--ig-elevated-bg)] ring-2 ring-[var(--ig-primary-bg)] border border-[var(--ig-separator)]/70 rounded-full px-1.5 py-0.5 text-[11px] shadow-sm flex items-center gap-0.5`}
                               >
                                 <span className="inline-flex items-center gap-0.5">
                                   {reactionList.slice(0, 3).map((re, rIdx) => (
@@ -1717,27 +2218,28 @@ function InboxContent() {
                           </div>
 
                           {!isMine && (
-                            <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 flex items-center gap-0.5 transition-opacity">
+                            <div
+                              className={`${
+                                reactMenuMsgId === m.id
+                                  ? "opacity-100"
+                                  : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"
+                              } flex items-center transition-opacity self-center`}
+                            >
                               <button
                                 type="button"
-                                onClick={() =>
-                                  setReactMenuMsgId((prev) => (prev === m.id ? null : m.id))
-                                }
-                                className="w-7 h-7 rounded-full flex items-center justify-center text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
-                                title={t.direct.emojiTab}
-                              >
-                                <EmojiIcon size={16} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setReplyTarget(m);
-                                  chatInputRef.current?.focus();
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setReactMenuMsgId((prev) => (prev === m.id ? null : m.id));
                                 }}
-                                className="w-7 h-7 rounded-full flex items-center justify-center text-[12px] text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
-                                title={t.direct.replyAction}
+                                className="w-7 h-7 rounded-full flex items-center justify-center text-[var(--ig-secondary-text)] hover:text-[var(--ig-primary-text)] hover:bg-[var(--ig-hover-bg)] transition-colors"
+                                title={locale.startsWith("zh") ? "更多操作" : "More actions"}
+                                aria-label="Message actions"
                               >
-                                ↩
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                                  <circle cx="5" cy="12" r="2" />
+                                  <circle cx="12" cy="12" r="2" />
+                                  <circle cx="19" cy="12" r="2" />
+                                </svg>
                               </button>
                             </div>
                           )}
@@ -1819,7 +2321,20 @@ function InboxContent() {
                         : "bg-[var(--ig-secondary-bg)] text-[var(--ig-secondary-text)]"
                     }`}
                   >
-                    <span>{sendError || t.direct.uploadingPhoto}</span>
+                    <span>
+                      {sendError ||
+                        (uploadingMediaType === "voice"
+                          ? locale === "zh-TW"
+                            ? "正在傳送語音..."
+                            : locale === "zh-CN"
+                            ? "正在发送语音..."
+                            : locale === "ja"
+                            ? "音声を送信中..."
+                            : locale === "ko"
+                            ? "음성 메시지 전송 중..."
+                            : "Sending voice message..."
+                          : t.direct.uploadingPhoto)}
+                    </span>
                     {sendError && (
                       <button
                         type="button"
@@ -1840,9 +2355,27 @@ function InboxContent() {
                         {fmt(t.direct.replyingToMsg, { name: replyTarget.sender.username })}
                       </div>
                       <div className="text-[var(--ig-secondary-text)] truncate">
-                        {replyTarget.content?.startsWith("__VOICE__:")
-                          ? t.direct.voiceMessage
-                          : replyTarget.content || replyTarget.messageType}
+                        {replyTarget.content?.startsWith("__VOICE__:") ? (
+                          t.direct.voiceMessage
+                        ) : parseCallRecord(replyTarget.content) ? (
+                          formatCallRecordPreview(
+                            replyTarget.content,
+                            replyTarget.sender.id === user.id,
+                            locale
+                          )
+                        ) : replyTarget.messageType === "HEART" ? (
+                          <EmojiText text="❤️" size={14} />
+                        ) : replyTarget.messageType === "STICKER" ? (
+                          locale.startsWith("zh") ? "[贴纸]" : "[Sticker]"
+                        ) : replyTarget.messageType === "IMAGE" ? (
+                          t.direct.sentPhoto
+                        ) : replyTarget.messageType === "POST_SHARE" ? (
+                          t.direct.sharedPost
+                        ) : replyTarget.content ? (
+                          <EmojiText text={replyTarget.content} size={14} />
+                        ) : (
+                          replyTarget.messageType
+                        )}
                       </div>
                     </div>
                     <button
